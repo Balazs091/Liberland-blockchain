@@ -124,9 +124,6 @@ contract CompanyRegistry is ICompanyRegistry, KernelModule {
             updatedAt: currentTimestamp
         });
         _companyByNameHash[input.nameHash] = companyId;
-        if (input.registrationNumberHash != bytes32(0)) {
-            _companyByRegistrationNumberHash[input.registrationNumberHash] = companyId;
-        }
         if (!isResubmission) {
             _companyIds.push(companyId);
         }
@@ -162,9 +159,6 @@ contract CompanyRegistry is ICompanyRegistry, KernelModule {
         companyRecord.status = CompanyTypes.CompanyStatus.Rejected;
         companyRecord.updatedAt = uint64(block.timestamp);
         delete _companyByNameHash[companyRecord.nameHash];
-        if (companyRecord.registrationNumberHash != bytes32(0)) {
-            delete _companyByRegistrationNumberHash[companyRecord.registrationNumberHash];
-        }
 
         emit CompanyStatusUpdated(companyId, companyRecord.status, reasonHash, companyRecord.updatedAt);
     }
@@ -433,13 +427,6 @@ contract CompanyRegistry is ICompanyRegistry, KernelModule {
         if (registrationNumberHash == bytes32(0)) {
             revert InvalidRegistrationNumber(registrationNumberHash);
         }
-        if (
-            companyRecord.registrationNumberHash != bytes32(0)
-                && companyRecord.registrationNumberHash != registrationNumberHash
-        ) {
-            revert InvalidRegistrationNumber(registrationNumberHash);
-        }
-
         bytes32 existingCompanyId = _companyByRegistrationNumberHash[registrationNumberHash];
         if (existingCompanyId != bytes32(0) && existingCompanyId != companyRecord.companyId) {
             revert RegistrationNumberAlreadyRegistered(registrationNumberHash, existingCompanyId);

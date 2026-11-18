@@ -13,7 +13,7 @@ import {IOfficePermissionPolicy} from "../interfaces/IOfficePermissionPolicy.sol
 import {IOfficeRegistry} from "../interfaces/IOfficeRegistry.sol";
 import {KernelModuleIds} from "../libraries/KernelModuleIds.sol";
 import {GovernanceTypes} from "../types/GovernanceTypes.sol";
-import {IdentityTypes} from "../types/IdentityTypes.sol";
+import {VerifiedOfficer} from "../libraries/VerifiedOfficer.sol";
 import {LandTypes} from "../types/LandTypes.sol";
 import {OfficeTypes} from "../types/OfficeTypes.sol";
 
@@ -28,6 +28,7 @@ contract LandRegistryApp is ILandRegistryApp, EIP712 {
     uint256 private constant _MAX_DISPUTE_APPROVAL_DURATION = 14 days;
 
     ILandRegistry private immutable _landRegistry;
+    IConstitutionKernel private immutable _kernel;
     IOfficeRegistry private immutable _officeRegistry;
     bytes32 private immutable _landOfficeId;
     mapping(bytes32 titleId => uint256 nonce) private _titleTransferNonces;
@@ -57,6 +58,7 @@ contract LandRegistryApp is ILandRegistryApp, EIP712 {
         }
 
         _landRegistry = ILandRegistry(landRegistryAddress);
+        _kernel = IConstitutionKernel(_landRegistry.kernel());
         _officeRegistry = IOfficeRegistry(officeRegistryAddress);
         _landOfficeId = landOfficeId_;
     }
@@ -428,16 +430,15 @@ contract LandRegistryApp is ILandRegistryApp, EIP712 {
     }
 
     function _disputeAuthorityContext() private view returns (IIdentityRegistry identityRegistry, uint64 activatedAt) {
-        IConstitutionKernel kernel = IConstitutionKernel(_landRegistry.kernel());
-        GovernanceTypes.ModuleRecord memory authority = kernel.getModuleRecord(KernelModuleIds.LAND_REGISTRY_AUTHORITY);
-        GovernanceTypes.ModuleRecord memory land = kernel.getModuleRecord(KernelModuleIds.LAND_REGISTRY);
-        GovernanceTypes.ModuleRecord memory office = kernel.getModuleRecord(KernelModuleIds.OFFICE_REGISTRY);
+        GovernanceTypes.ModuleRecord memory authority = _kernel.getModuleRecord(KernelModuleIds.LAND_REGISTRY_AUTHORITY);
+        GovernanceTypes.ModuleRecord memory land = _kernel.getModuleRecord(KernelModuleIds.LAND_REGISTRY);
+        GovernanceTypes.ModuleRecord memory office = _kernel.getModuleRecord(KernelModuleIds.OFFICE_REGISTRY);
         if (
             authority.moduleAddress != address(this) || land.moduleAddress != address(_landRegistry)
                 || office.moduleAddress != address(_officeRegistry)
         ) revert InactiveLandDisputeAuthority(address(this));
 
-        GovernanceTypes.ModuleRecord memory identity = kernel.getModuleRecord(KernelModuleIds.IDENTITY_REGISTRY);
+        GovernanceTypes.ModuleRecord memory identity = _kernel.getModuleRecord(KernelModuleIds.IDENTITY_REGISTRY);
         activatedAt = authority.activatedAt;
         if (land.activatedAt > activatedAt) activatedAt = land.activatedAt;
         if (office.activatedAt > activatedAt) activatedAt = office.activatedAt;
@@ -450,13 +451,8 @@ contract LandRegistryApp is ILandRegistryApp, EIP712 {
         view
         returns (bytes32 personId)
     {
-        IdentityTypes.WalletLink memory link = identityRegistry.getWalletLink(officer);
-        if (link.personId == bytes32(0) || link.status != IdentityTypes.WalletLinkStatus.Active) {
-            revert InvalidLandDisputeOfficer(officer);
-        }
-        (IdentityTypes.VerificationStatus verificationStatus,,,) = identityRegistry.getCitizenshipSummary(link.personId);
-        if (verificationStatus != IdentityTypes.VerificationStatus.Verified) revert InvalidLandDisputeOfficer(officer);
-        return link.personId;
+        personId = VerifiedOfficer.personId(identityRegistry, officer);
+        if (personId == bytes32(0)) revert InvalidLandDisputeOfficer(officer);
     }
 
     function _disputeClerkAuthorization(
@@ -538,6 +534,9 @@ contract LandRegistryApp is ILandRegistryApp, EIP712 {
         view
         returns (OfficeTypes.OfficeRole officeRole)
     {
+        if (_kernel.getModule(KernelModuleIds.OFFICE_REGISTRY) != address(_officeRegistry)) {
+            revert InvalidOfficeRegistry(address(_officeRegistry));
+        }
         OfficeTypes.OfficeRecord memory officeRecord = _officeRegistry.getOfficeRecord(_landOfficeId);
         if (officeRecord.officeId == bytes32(0) || officeRecord.kind != OfficeTypes.OfficeKind.LandRegistryOffice) {
             revert InvalidLandRegistryOffice(_landOfficeId);
@@ -550,13 +549,10 @@ contract LandRegistryApp is ILandRegistryApp, EIP712 {
     }
 
     function _currentOfficePermissionPolicy() private view returns (IOfficePermissionPolicy policy) {
-        return IOfficePermissionPolicy(
-            IConstitutionKernel(_landRegistry.kernel()).getModule(KernelModuleIds.OFFICE_PERMISSION_POLICY)
-        );
+        return IOfficePermissionPolicy(_kernel.getModule(KernelModuleIds.OFFICE_PERMISSION_POLICY));
     }
 
     function _currentLandPartyPolicy() private view returns (ILandPartyPolicy policy) {
-        return
-            ILandPartyPolicy(IConstitutionKernel(_landRegistry.kernel()).getModule(KernelModuleIds.LAND_PARTY_POLICY));
+        return ILandPartyPolicy(_kernel.getModule(KernelModuleIds.LAND_PARTY_POLICY));
     }
 }

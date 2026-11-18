@@ -171,7 +171,7 @@ interface ILandRegistry is IKernelModule {
         LandTypes.RecordAnchor calldata finalAnchor,
         bytes32 transactionId
     ) external;
-    /// @notice Records a chained revision of an active parcel.
+    /// @notice Records a chained revision of an active parcel. Its footprint stays fixed while encumbered.
     function reviseParcel(
         bytes32 parcelId,
         uint64 expectedRevision,

@@ -85,10 +85,11 @@ contract LandPartyPolicy is ILandPartyPolicy {
     /// @inheritdoc ILandPartyPolicy
     function canAcquireLand(LandTypes.PartyRef calldata party) external view returns (bool eligible) {
         if (party.namespace == _PERSON_NAMESPACE) {
-            (IdentityTypes.VerificationStatus verificationStatus,,,) = _identityRegistry.getCitizenshipSummary(party.id);
-            return _identityRegistry.identityExists(party.id)
+            IIdentityRegistry identities = _currentIdentityRegistry();
+            (IdentityTypes.VerificationStatus verificationStatus,,,) = identities.getCitizenshipSummary(party.id);
+            return identities.identityExists(party.id)
                 && verificationStatus == IdentityTypes.VerificationStatus.Verified
-                && _identityRegistry.activeWalletOf(party.id) != address(0);
+                && identities.activeWalletOf(party.id) != address(0);
         }
         if (party.namespace == LandTypes.COMPANY_NAMESPACE) {
             (CompanyTypes.CompanyStatus status, uint32 activeDirectorCount) =
@@ -97,14 +98,15 @@ contract LandPartyPolicy is ILandPartyPolicy {
                     || status == CompanyTypes.CompanyStatus.ComplianceWarning) && activeDirectorCount != 0;
         }
         if (party.namespace == _OFFICE_NAMESPACE) {
-            OfficeTypes.OfficeRecord memory record = _officeRegistry.getOfficeRecord(party.id);
+            IOfficeRegistry offices = _currentOfficeRegistry();
+            OfficeTypes.OfficeRecord memory record = offices.getOfficeRecord(party.id);
             if (!record.active || record.admin == address(0)) {
                 return false;
             }
             if (record.adminPersonId == bytes32(0)) {
-                return _officeRegistry.isOfficeAdminAppointment(party.id, record.admin);
+                return offices.isOfficeAdminAppointment(party.id, record.admin);
             }
-            return _identityRegistry.activeWalletOf(record.adminPersonId) != address(0)
+            return _currentIdentityRegistry().activeWalletOf(record.adminPersonId) != address(0)
                 && (record.adminAuthorizationEndsAt == 0 || block.timestamp < record.adminAuthorizationEndsAt);
         }
         return false;
@@ -120,33 +122,49 @@ contract LandPartyPolicy is ILandPartyPolicy {
             return false;
         }
         if (party.namespace == _PERSON_NAMESPACE) {
-            return _identityRegistry.identityExists(party.id) && _identityRegistry.activeWalletOf(party.id) == signer;
+            IIdentityRegistry identities = _currentIdentityRegistry();
+            return identities.identityExists(party.id) && identities.activeWalletOf(party.id) == signer;
         }
         if (party.namespace == LandTypes.COMPANY_NAMESPACE) {
             ICompanyRegistry companies = _currentCompanyRegistry();
             return companies.companyExists(party.id) && companies.getDirector(party.id, signer).active;
         }
         if (party.namespace == _OFFICE_NAMESPACE) {
-            return _officeRegistry.officeExists(party.id) && _officeRegistry.isOfficeAdminAppointment(party.id, signer);
+            IOfficeRegistry offices = _currentOfficeRegistry();
+            return offices.officeExists(party.id) && offices.isOfficeAdminAppointment(party.id, signer);
         }
         return false;
     }
 
     function _partyExists(LandTypes.PartyRef calldata party) private view returns (bool exists) {
         if (party.namespace == _PERSON_NAMESPACE) {
-            return _identityRegistry.identityExists(party.id);
+            return _currentIdentityRegistry().identityExists(party.id);
         }
         if (party.namespace == LandTypes.COMPANY_NAMESPACE) {
             return _currentCompanyRegistry().companyExists(party.id);
         }
         if (party.namespace == _OFFICE_NAMESPACE) {
-            return _officeRegistry.officeExists(party.id);
+            return _currentOfficeRegistry().officeExists(party.id);
         }
         return false;
     }
 
     function _partyKey(LandTypes.PartyRef calldata party) private pure returns (bytes32 key) {
         return keccak256(abi.encode(party.namespace, party.id));
+    }
+
+    function _currentIdentityRegistry() private view returns (IIdentityRegistry) {
+        if (_kernel.getModule(KernelModuleIds.IDENTITY_REGISTRY) != address(_identityRegistry)) {
+            revert InvalidIdentityRegistry(address(_identityRegistry));
+        }
+        return _identityRegistry;
+    }
+
+    function _currentOfficeRegistry() private view returns (IOfficeRegistry) {
+        if (_kernel.getModule(KernelModuleIds.OFFICE_REGISTRY) != address(_officeRegistry)) {
+            revert InvalidOfficeRegistry(address(_officeRegistry));
+        }
+        return _officeRegistry;
     }
 
     function _currentCompanyRegistry() private view returns (ICompanyRegistry) {

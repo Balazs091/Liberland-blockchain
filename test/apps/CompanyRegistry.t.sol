@@ -62,6 +62,7 @@ contract CompanyRegistryTest is Test {
             COMPANY_REGISTRY_OFFICE_ID
         );
 
+        kernel.bootstrapSetModule(KernelModuleIds.OFFICE_REGISTRY, address(officeRegistry));
         kernel.bootstrapSetModule(KernelModuleIds.OFFICE_REGISTRY_AUTHORITY, address(this));
         kernel.bootstrapSetModule(KernelModuleIds.OFFICE_PERMISSION_POLICY, address(officePermissionPolicy));
         kernel.bootstrapSetModule(KernelModuleIds.COMPANY_REGISTRY, address(companyRegistry));
@@ -144,6 +145,36 @@ contract CompanyRegistryTest is Test {
         assertEq(filingRecord.companyId, COMPANY_ID);
         assertEq(uint256(filingRecord.filingType), uint256(CompanyTypes.FilingType.Compliance));
         assertEq(filingRecord.filedBy, COMPANY_CLERK);
+    }
+
+    function test_OnlyApprovalAssignsAnOfficialNumber() public {
+        companyRegistryApp.submitIncorporation(COMPANY_ID, _companyInput("first", REGISTRATION_NUMBER_HASH));
+        companyRegistryApp.submitIncorporation(COMPANY_TWO_ID, _companyInput("second", REGISTRATION_NUMBER_HASH));
+        assertEq(companyRegistry.companyByRegistrationNumberHash(REGISTRATION_NUMBER_HASH), bytes32(0));
+
+        vm.startPrank(COMPANY_ADMIN);
+        companyRegistryApp.approveCompany(COMPANY_TWO_ID, REGISTRATION_NUMBER_HASH);
+        vm.expectPartialRevert(ICompanyRegistry.RegistrationNumberAlreadyRegistered.selector);
+        companyRegistryApp.approveCompany(COMPANY_ID, REGISTRATION_NUMBER_HASH);
+        companyRegistryApp.rejectCompany(COMPANY_ID, keccak256("rejected"));
+        vm.stopPrank();
+        assertEq(companyRegistry.companyByRegistrationNumberHash(REGISTRATION_NUMBER_HASH), COMPANY_TWO_ID);
+        companyRegistryApp.submitIncorporation(COMPANY_ID, _companyInput("first", keccak256("requested")));
+        vm.prank(COMPANY_ADMIN);
+        companyRegistryApp.approveCompany(COMPANY_ID, REGISTRATION_TWO_NUMBER_HASH);
+        assertEq(companyRegistry.companyByRegistrationNumberHash(REGISTRATION_TWO_NUMBER_HASH), COMPANY_ID);
+    }
+
+    function test_CompanyApprovalRequiresTheCurrentOfficeRegistry() public {
+        companyRegistryApp.submitIncorporation(COMPANY_ID, _companyInput("company", 0));
+        kernel.governanceUpdateModule(KernelModuleIds.OFFICE_REGISTRY, address(new OfficeRegistry(address(kernel))));
+        vm.prank(COMPANY_ADMIN);
+        vm.expectPartialRevert(ICompanyRegistryApp.InvalidOfficeRegistry.selector);
+        companyRegistryApp.approveCompany(COMPANY_ID, REGISTRATION_NUMBER_HASH);
+        kernel.governanceUpdateModule(KernelModuleIds.OFFICE_REGISTRY, address(officeRegistry));
+        vm.prank(COMPANY_ADMIN);
+        companyRegistryApp.approveCompany(COMPANY_ID, REGISTRATION_NUMBER_HASH);
+        assertEq(companyRegistry.companyByRegistrationNumberHash(REGISTRATION_NUMBER_HASH), COMPANY_ID);
     }
 
     function test_RejectsUnauthorizedOfficeAction() public {

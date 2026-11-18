@@ -7,6 +7,7 @@ import {ERC1271WalletMock} from "@openzeppelin/contracts/mocks/ERC1271WalletMock
 
 import {LandRegistryApp} from "../../contracts/apps/LandRegistryApp.sol";
 import {ConstitutionKernel} from "../../contracts/core/ConstitutionKernel.sol";
+import {ILandPartyPolicy} from "../../contracts/interfaces/ILandPartyPolicy.sol";
 import {ILandRegistry} from "../../contracts/interfaces/ILandRegistry.sol";
 import {ILandRegistryApp} from "../../contracts/interfaces/ILandRegistryApp.sol";
 import {KernelModuleIds} from "../../contracts/libraries/KernelModuleIds.sol";
@@ -974,6 +975,74 @@ contract LandRegistryTest is Test {
         assertEq(landRegistry.activeDisputeCountOf(PARCEL_ID), 0);
     }
 
+    function test_AuthorityCutoversPauseOrdinaryLandWritesAndStaleSigners() public {
+        LandTypes.PartyRef memory person = _personParty(SELLER_PERSON_ID);
+        LandTypes.PartyRef memory office = LandTypes.PartyRef(landPartyPolicy.officeNamespace(), LAND_OFFICE_ID);
+        assertTrue(landPartyPolicy.isAuthorizedSigner(office, LAND_ADMIN));
+        assertTrue(landPartyPolicy.isAuthorizedSigner(person, seller));
+
+        kernel.governanceUpdateModule(KernelModuleIds.IDENTITY_REGISTRY, address(new IdentityRegistry(address(kernel))));
+        vm.expectPartialRevert(ILandPartyPolicy.InvalidIdentityRegistry.selector);
+        landPartyPolicy.canAcquireLand(person);
+        vm.expectPartialRevert(ILandPartyPolicy.InvalidIdentityRegistry.selector);
+        landPartyPolicy.isAuthorizedSigner(person, seller);
+
+        kernel.governanceUpdateModule(KernelModuleIds.OFFICE_REGISTRY, address(new OfficeRegistry(address(kernel))));
+        vm.expectPartialRevert(ILandPartyPolicy.InvalidOfficeRegistry.selector);
+        landPartyPolicy.isAuthorizedSigner(office, LAND_ADMIN);
+        LandTypes.ParcelInput memory draft = _parcelInput("parcel", "draft", keccak256("survey"));
+        vm.prank(LAND_ADMIN);
+        vm.expectPartialRevert(ILandRegistryApp.InvalidOfficeRegistry.selector);
+        landRegistryApp.submitParcelDraft(PARCEL_ID, draft, keccak256("draft"));
+
+        kernel.governanceUpdateModule(KernelModuleIds.OFFICE_REGISTRY, address(officeRegistry));
+        kernel.governanceUpdateModule(KernelModuleIds.IDENTITY_REGISTRY, address(identityRegistry));
+        assertTrue(landPartyPolicy.isAuthorizedSigner(person, seller));
+        assertTrue(landPartyPolicy.isAuthorizedSigner(office, LAND_ADMIN));
+        vm.prank(LAND_ADMIN);
+        landRegistryApp.submitParcelDraft(PARCEL_ID, draft, keccak256("draft"));
+    }
+
+    function test_EncumberedParcelAllowsRecordCorrectionsAndLocksTheFootprint() public {
+        _activateParcelWithTitle(PARCEL_ID, TITLE_ID, "parcel.one", _personParty(SELLER_PERSON_ID));
+        LandTypes.EncumbranceInput memory lien = LandTypes.EncumbranceInput({
+            titleId: TITLE_ID,
+            typeCode: keccak256("mortgage"),
+            beneficiary: _personParty(BUYER_PERSON_ID),
+            anchor: _anchor("mortgage", landRegistry.getTitle(TITLE_ID).versionHash),
+            validUntil: 0
+        });
+        vm.startPrank(LAND_ADMIN);
+        landRegistryApp.registerEncumbrance(ENCUMBRANCE_ID, lien, keccak256("register"));
+        LandTypes.ParcelRecord memory record = landRegistry.getParcel(PARCEL_ID);
+        LandTypes.ParcelInput memory revised = _parcelInput("parcel.one", "correction", record.versionHash);
+        revised.spatialDataHash = record.spatialDataHash;
+        landRegistryApp.reviseParcel(PARCEL_ID, record.revision, revised, keccak256("metadata"));
+        record = landRegistry.getParcel(PARCEL_ID);
+        revised.anchor.lineageHash = record.versionHash;
+        revised.areaSquareMeters++;
+        vm.expectPartialRevert(ILandRegistry.ParcelTransferLocked.selector);
+        landRegistryApp.reviseParcel(PARCEL_ID, record.revision, revised, keccak256("area"));
+        revised.areaSquareMeters = record.areaSquareMeters;
+        revised.coordinateReferenceSystemHash = keccak256("other CRS");
+        vm.expectPartialRevert(ILandRegistry.ParcelTransferLocked.selector);
+        landRegistryApp.reviseParcel(PARCEL_ID, record.revision, revised, keccak256("CRS"));
+        revised.coordinateReferenceSystemHash = record.coordinateReferenceSystemHash;
+        revised.spatialType = LandTypes.SpatialType.PointRadius;
+        vm.expectPartialRevert(ILandRegistry.ParcelTransferLocked.selector);
+        landRegistryApp.reviseParcel(PARCEL_ID, record.revision, revised, keccak256("type"));
+        revised.spatialType = record.spatialType;
+        revised.spatialDataHash = keccak256("new footprint");
+        vm.expectPartialRevert(ILandRegistry.ParcelTransferLocked.selector);
+        landRegistryApp.reviseParcel(PARCEL_ID, record.revision, revised, keccak256("geometry"));
+        landRegistryApp.releaseEncumbrance(
+            ENCUMBRANCE_ID, _anchor("release", lien.anchor.contentHash), keccak256("release")
+        );
+        landRegistryApp.reviseParcel(PARCEL_ID, record.revision, revised, keccak256("geometry"));
+        vm.stopPrank();
+        assertEq(landRegistry.getParcel(PARCEL_ID).spatialDataHash, revised.spatialDataHash);
+    }
+
     function test_OfficePointerCutoverAndSameTimestampRollbackInvalidateDisputeApproval() public {
         _openTitledDispute();
         bytes32 transactionId = keccak256("accept");
@@ -981,7 +1050,7 @@ contract LandRegistryTest is Test {
         OfficeRegistry successor = new OfficeRegistry(address(kernel));
         kernel.governanceUpdateModule(KernelModuleIds.OFFICE_REGISTRY, address(successor));
         vm.prank(LAND_ADMIN);
-        vm.expectPartialRevert(ILandRegistryApp.InactiveLandDisputeAuthority.selector);
+        vm.expectPartialRevert(ILandRegistryApp.InvalidOfficeRegistry.selector);
         landRegistryApp.acceptDispute(DISPUTE_ID, 0, transactionId, LAND_CLERK);
 
         kernel.governanceUpdateModule(KernelModuleIds.OFFICE_REGISTRY, address(officeRegistry));

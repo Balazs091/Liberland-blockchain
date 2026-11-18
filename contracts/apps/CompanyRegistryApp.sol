@@ -14,6 +14,7 @@ import {OfficeTypes} from "../types/OfficeTypes.sol";
 /// @notice Public incorporation submission and office-authorized company registry workflows.
 contract CompanyRegistryApp is ICompanyRegistryApp {
     ICompanyRegistry private immutable _companyRegistry;
+    IConstitutionKernel private immutable _kernel;
     IOfficeRegistry private immutable _officeRegistry;
     bytes32 private immutable _companyRegistryOfficeId;
 
@@ -37,6 +38,7 @@ contract CompanyRegistryApp is ICompanyRegistryApp {
         }
 
         _companyRegistry = ICompanyRegistry(companyRegistryAddress);
+        _kernel = IConstitutionKernel(_companyRegistry.kernel());
         _officeRegistry = IOfficeRegistry(officeRegistryAddress);
         _companyRegistryOfficeId = companyRegistryOfficeId_;
     }
@@ -156,6 +158,9 @@ contract CompanyRegistryApp is ICompanyRegistryApp {
 
     function _requireCompanyRegistryOfficeAction(address caller) private view {
         OfficeTypes.OfficeActionClass actionClass = OfficeTypes.OfficeActionClass.ManageCompanyRegistry;
+        if (_kernel.getModule(KernelModuleIds.OFFICE_REGISTRY) != address(_officeRegistry)) {
+            revert InvalidOfficeRegistry(address(_officeRegistry));
+        }
         OfficeTypes.OfficeRecord memory officeRecord = _officeRegistry.getOfficeRecord(_companyRegistryOfficeId);
         if (officeRecord.officeId == bytes32(0) || officeRecord.kind != OfficeTypes.OfficeKind.CompanyRegistryOffice) {
             revert InvalidCompanyRegistryOffice(_companyRegistryOfficeId);
@@ -168,8 +173,6 @@ contract CompanyRegistryApp is ICompanyRegistryApp {
     }
 
     function _currentOfficePermissionPolicy() private view returns (IOfficePermissionPolicy policy) {
-        return IOfficePermissionPolicy(
-            IConstitutionKernel(_companyRegistry.kernel()).getModule(KernelModuleIds.OFFICE_PERMISSION_POLICY)
-        );
+        return IOfficePermissionPolicy(_kernel.getModule(KernelModuleIds.OFFICE_PERMISSION_POLICY));
     }
 }

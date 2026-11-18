@@ -162,6 +162,13 @@ contract LandRegistry is ILandRegistry, KernelModule {
         if (parcelRecord.status != LandTypes.ParcelStatus.Active) {
             revert InvalidParcelStatus(parcelRecord.status);
         }
+        if (
+            _activeEncumbranceCounts[parcelId] != 0
+                && (input.spatialDataHash != parcelRecord.spatialDataHash
+                    || input.areaSquareMeters != parcelRecord.areaSquareMeters
+                    || input.coordinateReferenceSystemHash != parcelRecord.coordinateReferenceSystemHash
+                    || input.spatialType != parcelRecord.spatialType)
+        ) revert ParcelTransferLocked(parcelId);
         _requireLineage(input.anchor.lineageHash, parcelRecord.versionHash);
         _validateExistingParcelUpdate(parcelId, input);
         _writeParcelInput(parcelRecord, input);

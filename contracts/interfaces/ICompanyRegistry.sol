@@ -98,6 +98,7 @@ interface ICompanyRegistry is IKernelModule {
     function getFiling(bytes32 filingId) external view returns (CompanyTypes.FilingRecord memory record);
     function companyExists(bytes32 companyId) external view returns (bool exists);
     function companyByNameHash(bytes32 nameHash) external view returns (bytes32 companyId);
+    /// @notice Returns the company assigned this official number at approval.
     function companyByRegistrationNumberHash(bytes32 registrationNumberHash) external view returns (bytes32 companyId);
     function shareBalanceOf(bytes32 companyId, bytes32 classId, address holder) external view returns (uint256 balance);
     function totalCompanyCount() external view returns (uint256 count);

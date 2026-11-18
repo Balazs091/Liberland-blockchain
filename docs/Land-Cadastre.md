@@ -42,7 +42,7 @@ current director may still sign a disposition with an eligible buyer. While the 
 Registry Office can record a replacement director before removing the last one. Historical cases with no authorized
 signer still need an approved succession process before import.
 
-Company identity facts are office-mediated: a public incorporation submission is only pending; it grants no
+An applicant may propose a registration number. Only office approval assigns and reserves an official number. A public incorporation submission grants no
 director or land-acquisition authority. Pending submissions cannot accumulate directors, share classes, shares or
 filings that survive rejection and resubmission. Compliance filings remain possible for previously approved
 suspended or dissolving companies. Company-office administrators and clerks can record directors under the current
@@ -50,6 +50,10 @@ office permission policy; land registrars must treat that fact source as an oper
 
 Person acquisition checks read the fixed-size citizenship summary, identity existence and active-wallet link.
 They do not copy the person's unrelated dynamic metadata URI into a land-authorization call.
+
+Ordinary land and company office actions require the office registry used by the app to match the kernel. A replacement pauses those actions until governance installs the matching app or restores the registry. Land signer checks also require the policy’s source for that party to be current.
+
+An active encumbrance locks the parcel geometry, coordinate system, spatial type and area. Registrars may correct the administrative record and its document references while preserving those four fields.
 
 ## Versioned records
 
