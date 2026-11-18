@@ -16,9 +16,9 @@ from pathlib import Path
 # Current manual triage: docs/Static-Analysis-Triage.md.
 EXPECTED_COUNTS = {
     "High": 6,
-    "Medium": 78,
-    "Low": 354,
-    "Informational": 182,
+    "Medium": 79,
+    "Low": 355,
+    "Informational": 184,
     "Optimization": 0,
 }
 

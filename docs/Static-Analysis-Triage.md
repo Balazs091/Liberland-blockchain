@@ -3,6 +3,17 @@
 Reproduce the unsuppressed Slither scan and compare the full fingerprint multiset, including repeated findings.
 Assess each report against the code and record any change to the baseline. See [Auditor Handoff](Auditor-Handoff.md).
 
+## Authority and registry changes, 18 November 2026
+
+The unsuppressed scan produced 624 reports with 619 distinct fingerprints. Slither classifies six as High, 79 as Medium, 355 as Low and 184 as Informational. Compared with `7f3066b`, 18 report instances were added or changed and 14 were removed or changed. All six High fingerprints match. Rechecked the wallet-funded DecisionApp transfers against its new canonical authority checks and the source's continuing right to revoke consent.
+
+| Changed reports | Review |
+| --- | --- |
+| Medium equality and unused fields | The land digest rejects a missing record by comparing the dispute ID with zero. Both supplier entry points reject a zero share result before transferring funds. The officer and land eligibility checks select verification status from the identity summary. |
+| Medium revision and callbacks | Financial rulings deliberately use a zero person revision and bind the exact lot or award and Justice activation. The former candidacy fallback was removed. The identity callback still synchronizes each person's revision. The four pool callback reports now name the bounded supplier entry points. Borrow, repay, liquidate and absorb retain their reentrancy guards. Both forms of supplier call enter the same guarded implementation. |
+| Low deadline, digest and event ordering | Closed-vote certification checks that the immutable voting deadline has passed. Office-held land checks appointment expiry. The dispute digest reads a timestamped record and compares its ID and status. Justice consumes the award or restoration receipt before settlement and emits the decision event on success. Failed settlement rolls back the receipt. Rejected company applications no longer touch the official number index. |
+| Informational loops and pragma | The Justice activation counter advances on each Justice app change. The setup authority alone controls bootstrap batches. Governed bundles are bounded and require distinct slots. The pragma inventory adds the shared verified-officer library, pinned to 0.8.38. |
+
 ## Land disputes and Congress mandate baseline
 
 Slither 0.11.6 reports 620 unsuppressed instances and 615 distinct fingerprints. The breakdown is 6 High,
