@@ -109,7 +109,7 @@ interface IJusticeCompensation is IKernelModule {
     function fundRestoration(bytes32 awardId, uint128 amount) external;
 
     /// @notice Credits the original subject using only this award's allocated restoration funding.
-    /// @dev Only the canonical JusticeApp may call; it must authenticate a separate exact restoration effect.
+    /// @dev The current JusticeApp may settle this escrow’s funded awards even after escrow retirement.
     function restore(bytes32 awardId, uint128 amount) external;
 
     /// @notice Pulls all assigned awards/restoration to the caller's current active identity wallet.

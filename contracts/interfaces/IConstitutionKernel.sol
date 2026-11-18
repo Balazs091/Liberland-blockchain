@@ -26,6 +26,9 @@ interface IConstitutionKernel {
     /// @return authority The current bootstrap authority.
     function bootstrapAuthority() external view returns (address authority);
 
+    /// @notice Returns the sequence of Justice app activations, including a return to a previous address.
+    function justiceActivation() external view returns (uint256);
+
     /// @notice Returns the full module record for a module identifier.
     /// @param moduleId The module identifier.
     /// @return moduleRecord The stored module record.

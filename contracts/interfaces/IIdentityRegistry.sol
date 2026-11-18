@@ -106,6 +106,9 @@ interface IIdentityRegistry is IKernelModule {
     /// @return revision The number of electorate-relevant identity mutations recorded for the person.
     function electorateRevisionOf(bytes32 personId) external view returns (uint256 revision);
 
+    /// @notice Returns the number of citizenship status changes, independent of wallet links.
+    function citizenshipRevisionOf(bytes32 personId) external view returns (uint256);
+
     /// @notice Returns the aggregate number of electorate-relevant identity mutations.
     /// @return count The source mutation count mirrored by a ready electorate registry.
     function electorateMutationCount() external view returns (uint256 count);

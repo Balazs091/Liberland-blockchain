@@ -122,8 +122,16 @@ contract JusticeApp is IJusticeApp, KernelModule, EIP712 {
 
     /// @inheritdoc IJusticeApp
     function decisionStateRevision(JusticeTypes.Action action, bytes32 personId) public view returns (uint256) {
-        if (action == JusticeTypes.Action.Recover) return _decisions.recoveryRevisionOf(personId);
-        return _identity.electorateRevisionOf(personId);
+        uint256 revision;
+        if (action == JusticeTypes.Action.Recover) {
+            revision = _decisions.recoveryRevisionOf(personId);
+        } else if (action == JusticeTypes.Action.Admit || action == JusticeTypes.Action.RecognizeAdulthood) {
+            revision = _identity.electorateRevisionOf(personId);
+        } else if (action != JusticeTypes.Action.Compensate && action != JusticeTypes.Action.RestoreMerits) {
+            revision = _identity.citizenshipRevisionOf(personId);
+        }
+        // Financial decisions bind the stable person and exact escrow lot or award in the signed effect.
+        return uint256(keccak256(abi.encode(_kernel.justiceActivation(), revision)));
     }
 
     /// @inheritdoc IJusticeApp
@@ -260,9 +268,9 @@ contract JusticeApp is IJusticeApp, KernelModule, EIP712 {
     ) external {
         bytes32 digest = _validate(decision, keccak256(abi.encode(effect)), approvals.publicReasonURI);
         _verifyCouncilPanel(decision, digest, approvals);
-        _decisions.consume(decision.decisionId);
         if (decision.action == JusticeTypes.Action.Compensate) {
             _waitForNotice(decision.noticeAt, _NOTICE);
+            _decisions.consumeAward(decision.decisionId);
             _compensation.award(
                 decision.decisionId,
                 effect.referenceId,
@@ -273,11 +281,14 @@ contract JusticeApp is IJusticeApp, KernelModule, EIP712 {
                 effect.termsHash
             );
         } else if (decision.action == JusticeTypes.Action.RestoreMerits) {
+            IJusticeCompensation escrow = IJusticeCompensation(_decisions.awardEscrowOf(effect.referenceId));
             if (
-                effect.beneficiary != bytes32(0) || effect.cutoffBlock != 0 || effect.termsHash != bytes32(0)
-                    || _compensation.getAward(effect.referenceId).subject != decision.personId
+                address(escrow) == address(0) || effect.beneficiary != bytes32(0) || effect.cutoffBlock != 0
+                    || effect.termsHash != bytes32(0)
+                    || escrow.getAward(effect.referenceId).subject != decision.personId
             ) revert InvalidEffect();
-            _compensation.restore(effect.referenceId, effect.amount);
+            _decisions.consume(decision.decisionId);
+            escrow.restore(effect.referenceId, effect.amount);
         } else {
             revert InvalidEffect();
         }

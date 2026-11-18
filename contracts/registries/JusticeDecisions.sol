@@ -7,8 +7,9 @@ import {KernelModuleIds} from "../libraries/KernelModuleIds.sol";
 
 /// @notice Stable decision records shared by successive justice applications.
 contract JusticeDecisions is IJusticeDecisions, KernelModule {
-    /// @inheritdoc IJusticeDecisions
-    mapping(bytes32 decisionId => bool consumed) public used;
+    // An award stores its issuing escrow in the replay receipt. Other decisions use a non-contract sentinel.
+    address private constant _NON_AWARD = address(1);
+    mapping(bytes32 decisionId => address receipt) private _receipts;
 
     /// @inheritdoc IJusticeDecisions
     mapping(bytes32 subject => mapping(bytes32 member => bool signed)) public admittedBy;
@@ -23,9 +24,23 @@ contract JusticeDecisions is IJusticeDecisions, KernelModule {
 
     /// @inheritdoc IJusticeDecisions
     function consume(bytes32 decisionId) external {
-        _requireApp();
-        if (used[decisionId]) revert DecisionAlreadyUsed(decisionId);
-        used[decisionId] = true;
+        _consume(decisionId, _NON_AWARD);
+    }
+
+    /// @inheritdoc IJusticeDecisions
+    function consumeAward(bytes32 decisionId) external {
+        _consume(decisionId, _kernel.getModule(KernelModuleIds.JUSTICE_COMPENSATION));
+    }
+
+    /// @inheritdoc IJusticeDecisions
+    function used(bytes32 decisionId) external view returns (bool) {
+        return _receipts[decisionId] != address(0);
+    }
+
+    /// @inheritdoc IJusticeDecisions
+    function awardEscrowOf(bytes32 decisionId) external view returns (address) {
+        address receipt = _receipts[decisionId];
+        return receipt == _NON_AWARD ? address(0) : receipt;
     }
 
     /// @inheritdoc IJusticeDecisions
@@ -56,6 +71,12 @@ contract JusticeDecisions is IJusticeDecisions, KernelModule {
     function advanceRecovery(bytes32 subject) external {
         _requireApp();
         ++recoveryRevisionOf[subject];
+    }
+
+    function _consume(bytes32 decisionId, address receipt) private {
+        _requireApp();
+        if (_receipts[decisionId] != address(0)) revert DecisionAlreadyUsed(decisionId);
+        _receipts[decisionId] = receipt;
     }
 
     function _requireApp() private view {

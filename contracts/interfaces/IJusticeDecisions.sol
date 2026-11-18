@@ -33,6 +33,12 @@ interface IJusticeDecisions is IKernelModule {
     /// @notice Consumes a decision in the same transaction as its effect.
     function consume(bytes32 decisionId) external;
 
+    /// @notice Consumes a compensation decision and records the canonical escrow that issued the award.
+    function consumeAward(bytes32 decisionId) external;
+
+    /// @notice Returns the escrow where an award was issued, or zero for other decisions and unused IDs.
+    function awardEscrowOf(bytes32 decisionId) external view returns (address);
+
     /// @notice Records the Commission members who approved an admission.
     function recordAdmission(bytes32 subject, bytes32[] calldata members) external;
 }

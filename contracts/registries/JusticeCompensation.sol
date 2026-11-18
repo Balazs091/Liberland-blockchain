@@ -118,6 +118,7 @@ contract JusticeCompensation is IJusticeCompensation, KernelModule, ReentrancyGu
         uint48 cutoffBlock,
         bytes32 termsHash
     ) external nonReentrant {
+        _requireCurrent();
         _requireJustice();
         _requireAmount(amount);
         if (awardId == bytes32(0) || _awards[awardId].lotId != bytes32(0)) revert InvalidAward(awardId);
@@ -192,7 +193,6 @@ contract JusticeCompensation is IJusticeCompensation, KernelModule, ReentrancyGu
     }
 
     function _requireJustice() private view {
-        _requireCurrent();
         if (msg.sender != _kernel.getModule(KernelModuleIds.JUSTICE_APP)) {
             revert UnauthorizedJusticeCaller(msg.sender);
         }

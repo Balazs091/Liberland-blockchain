@@ -167,6 +167,36 @@ contract JusticeAppTest is Test {
         assertFalse(membership.isRestrictedNow(SUBJECT, MembershipTypes.Right.Political));
     }
 
+    function test_WalletRotationPreservesPersonRulingsButCitizenshipTransitionsInvalidateThem() external {
+        vm.warp(SERVED + 21 days);
+        JusticeTypes.MembershipEffect memory effect = JusticeTypes.MembershipEffect(0, 0, SERVED + 35 days, 1);
+        JusticeTypes.Decision memory order =
+            _decision(JusticeTypes.Action.Restrict, "order", SUBJECT, abi.encode(effect));
+        JusticeTypes.Approvals memory orderApprovals = _approvals(order, 1, 4);
+        JusticeTypes.Decision memory second =
+            _decision(JusticeTypes.Action.Restrict, "second", SUBJECT, abi.encode(effect));
+        JusticeTypes.Approvals memory secondApprovals = _approvals(second, 1, 4);
+        JusticeTypes.IdentityEffect memory annulment = _identityEffect(address(0));
+        JusticeTypes.Decision memory annul =
+            _decision(JusticeTypes.Action.Annul, "annul", SUBJECT, abi.encode(annulment));
+        JusticeTypes.Approvals memory annulApprovals = _approvals(annul, 4, 7);
+
+        _rotateSubject();
+        app.executeMembership(order, effect, orderApprovals);
+        app.executeIdentity(annul, annulment, annulApprovals);
+        _restoreCitizenship(SUBJECT, annul.decisionId);
+        vm.expectRevert(IJusticeApp.InvalidDecision.selector);
+        app.executeMembership(second, effect, secondApprovals);
+        assertFalse(decisions.used(second.decisionId));
+    }
+
+    function _rotateSubject() private {
+        vm.prank(vm.addr(12));
+        bytes32 request = writer.requestWalletMigration(vm.addr(15), uint64(block.timestamp + 1 days));
+        vm.prank(vm.addr(15));
+        writer.acceptWalletMigration(SUBJECT, request);
+    }
+
     function test_CitizenshipLifecycleUsesIndependentApprovals() external {
         bytes32 applicant = bytes32(uint256(14));
         JusticeTypes.IdentityEffect memory effect = _identityEffect(vm.addr(14));
@@ -297,11 +327,33 @@ contract JusticeAppTest is Test {
         _install(_rosters());
         vm.expectRevert(IJusticeApp.InactiveJustice.selector);
         retired.executeMembership(d, effect, original);
-        vm.expectRevert(abi.encodeWithSelector(IJusticeApp.InvalidApproval.selector, bytes32(uint256(1))));
+        vm.expectRevert(IJusticeApp.InvalidDecision.selector);
         app.executeMembership(d, effect, original);
+        d.stateRevision = app.decisionStateRevision(d.action, d.personId);
         JusticeTypes.Approvals memory reSigned = _approvals(d, 1, 4);
         vm.expectRevert(abi.encodeWithSelector(IJusticeDecisions.DecisionAlreadyUsed.selector, d.decisionId));
         app.executeMembership(d, effect, reSigned);
+    }
+
+    function test_SameAddressJusticeReactivationRequiresFreshSignaturesEvenInSameBlock() external {
+        vm.warp(SERVED + 21 days);
+        JusticeTypes.MembershipEffect memory effect = JusticeTypes.MembershipEffect(0, 0, SERVED + 35 days, 1);
+        JusticeTypes.Decision memory order =
+            _decision(JusticeTypes.Action.Restrict, "order", SUBJECT, abi.encode(effect));
+        JusticeTypes.Approvals memory approvals = _approvals(order, 1, 4);
+        JusticeApp original = app;
+        _install(_rosters());
+        kernel.governanceUpdateModule(KernelModuleIds.JUSTICE_APP, address(original));
+        kernel.governanceUpdateModule(KernelModuleIds.IDENTITY_WRITER, address(original));
+        app = original;
+
+        vm.expectRevert(IJusticeApp.InvalidDecision.selector);
+        app.executeMembership(order, effect, approvals);
+        order.stateRevision = app.decisionStateRevision(order.action, order.personId);
+        vm.expectPartialRevert(IJusticeApp.InvalidApproval.selector);
+        app.executeMembership(order, effect, approvals);
+        app.executeMembership(order, effect, _approvals(order, 1, 4));
+        assertTrue(membership.isRestrictedNow(SUBJECT, MembershipTypes.Right.Political));
     }
 
     function test_CompensationAndRestorationUseSeparateFundedEffects() external {
@@ -316,7 +368,10 @@ contract JusticeAppTest is Test {
             JusticeTypes.FinancialEffect("lot", BENEFICIARY, 20 ether, 100, "terms");
         JusticeTypes.Decision memory award =
             _decision(JusticeTypes.Action.Compensate, "award", SUBJECT, abi.encode(effect));
-        app.executeFinancial(award, effect, _approvals(award, 1, 4));
+        JusticeTypes.Approvals memory awardApprovals = _approvals(award, 1, 4);
+        _rotateSubject();
+        app.executeFinancial(award, effect, awardApprovals);
+        assertEq(decisions.awardEscrowOf(award.decisionId), address(compensation));
         assertEq(compensation.claimableOf(BENEFICIARY), 20 ether);
 
         effect = JusticeTypes.FinancialEffect("award", 0, 20 ether, 0, 0);
@@ -332,9 +387,23 @@ contract JusticeAppTest is Test {
         assertFalse(decisions.used(restore.decisionId));
         token.approve(address(compensation), 20 ether);
         compensation.fundRestoration("award", 20 ether);
-        app.executeFinancial(restore, effect, approvals);
-        assertEq(compensation.claimableOf(SUBJECT), 20 ether);
-        assertEq(compensation.claimableOf(BENEFICIARY), 20 ether);
+        JusticeCompensation original = compensation;
+        JusticeApp retired = app;
+        compensation = new JusticeCompensation(address(kernel), address(token), address(identities));
+        kernel.governanceUpdateModule(KernelModuleIds.JUSTICE_COMPENSATION, address(compensation));
+        _install(_rosters());
+        vm.prank(address(retired));
+        vm.expectPartialRevert(IJusticeCompensation.UnauthorizedJusticeCaller.selector);
+        original.restore(award.decisionId, 20 ether);
+        restore.stateRevision = app.decisionStateRevision(restore.action, restore.personId);
+        app.executeFinancial(restore, effect, _approvals(restore, 1, 4));
+        assertEq(original.claimableOf(SUBJECT), 20 ether);
+        assertEq(original.claimableOf(BENEFICIARY), 20 ether);
+        assertEq(compensation.totalLiabilities(), 0);
+        vm.prank(vm.addr(15));
+        original.claim();
+        assertEq(token.balanceOf(vm.addr(15)), 20 ether);
+        assertEq(decisions.awardEscrowOf(restore.decisionId), address(0));
     }
 
     function _install(bytes32[][5] memory rosters) private {

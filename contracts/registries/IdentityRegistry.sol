@@ -14,11 +14,16 @@ contract IdentityRegistry is IIdentityRegistry, KernelModule {
     uint256 private constant _ELECTORATE_SYNC_GAS_LIMIT = 500_000;
     uint256 private constant _ELECTORATE_SYNC_GAS_RESERVE = 50_000;
 
+    struct PersonRevisions {
+        uint128 electorate;
+        uint128 citizenship;
+    }
+
     mapping(bytes32 personId => IdentityTypes.IdentityRecord identityRecord) private _identityRecords;
     mapping(address wallet => IdentityTypes.WalletLink walletLink) private _walletLinks;
     mapping(bytes32 personId => uint256 count) private _activeWalletCounts;
     mapping(bytes32 personId => address wallet) private _activeWallets;
-    mapping(bytes32 personId => uint256 revision) private _electorateRevisions;
+    mapping(bytes32 personId => PersonRevisions) private _revisions;
     bytes32[] private _identityIds;
     uint256 private _electorateMutationCount;
 
@@ -82,7 +87,12 @@ contract IdentityRegistry is IIdentityRegistry, KernelModule {
 
     /// @inheritdoc IIdentityRegistry
     function electorateRevisionOf(bytes32 personId) external view returns (uint256 revision) {
-        return _electorateRevisions[personId];
+        return _revisions[personId].electorate;
+    }
+
+    /// @inheritdoc IIdentityRegistry
+    function citizenshipRevisionOf(bytes32 personId) external view returns (uint256) {
+        return _revisions[personId].citizenship;
     }
 
     /// @inheritdoc IIdentityRegistry
@@ -148,6 +158,7 @@ contract IdentityRegistry is IIdentityRegistry, KernelModule {
         );
 
         if (previousStatus != recordInput.citizenshipStatus) {
+            ++_revisions[personId].citizenship;
             emit CitizenshipStatusUpdated(
                 personId, previousStatus, recordInput.citizenshipStatus, updatedAt, msg.sender
             );
@@ -247,7 +258,7 @@ contract IdentityRegistry is IIdentityRegistry, KernelModule {
         if (gasleft() < requiredGas) {
             revert InsufficientElectorateSyncGas(gasleft(), requiredGas);
         }
-        uint256 personRevision = ++_electorateRevisions[personId];
+        uint256 personRevision = ++_revisions[personId].electorate;
         uint256 mutationCount = ++_electorateMutationCount;
         emit ElectorateSourceRevisionAdvanced(personId, personRevision, mutationCount);
 

@@ -58,10 +58,13 @@ and application address. The ABI exposes `decisionDigest` and `destinationConsen
 in `JusticeTypes.Decision`, with `action` encoded as `uint8`. Compute `effectHash` as
 `keccak256(abi.encode(effect))` with the typed entry point's effect tuple, and `reasonHash` as the Keccak hash
 of the UTF-8 URI. Use unpredictable unique decision IDs and sort each body's signatures by ascending person
-ID. Read `stateRevision` using `decisionStateRevision`. For recovery it changes only when an exceptional
-recovery succeeds. The decision replaces the named person's current active link, so the holder of the
-compromised key cannot defeat recovery by moving that link first. Use the identity revision for other identity
-decisions and the specified order or membership revision for membership effects. Admission also binds the
+ID. Read `stateRevision` using `decisionStateRevision`. Every change of the registered Justice app starts
+a new signing period, even if governance returns to a previous app in the same block. Read the revision
+again and collect fresh signatures. Within one period, admission and adulthood recognition follow identity
+and wallet changes. Exceptional recovery follows completed recoveries for the same person. Annulment,
+citizenship restoration and membership decisions follow changes of citizenship status. Membership relief
+also checks the specified order or membership revision. Financial rulings bind the exact lot or award.
+A person can change their active wallet while a person-directed ruling is pending. Admission also binds the
 presidency sequence and the ABI hash of the current Interior Minister record. A recipient signs the separate
 destination digest.
 
@@ -121,8 +124,11 @@ Compensation runs in a separate LLM escrow. A person deposits a fixed lot with a
 An award identifies one lot and an earlier completed-block cutoff. Later deposits are separate lots.
 The first final award to execute uses the available balance. After expiry the depositor may withdraw what
 remains. Beneficiaries claim from their current active wallet. Restoration funding is an irrevocable,
-award-specific allocation and awaits a separate approved restoration. Existing pooled stake, loans and
-collateral remain in their original ledgers.
+award-specific allocation and awaits a separate approved restoration. If the escrow changes, the current
+Council and Panel can still approve restoration of an existing funded award. The stable decision receipt
+identifies its issuing escrow. The subject claims the restored LLM there using their current wallet.
+A retired escrow accepts no new lots, awards or funding. Preserve the decision ledger and its award receipts
+when replacing the app or escrow. Existing pooled stake, loans and collateral remain in their original ledgers.
 
 ## Fresh genesis and review
 

@@ -38,7 +38,7 @@ interface IJusticeApp is IKernelModule {
     /// @notice Returns the configured size and membership of a body.
     function bodyMembership(JusticeTypes.Body body, bytes32 personId) external view returns (uint256 size, bool member);
 
-    /// @notice Returns the relevant current revision to bind in a decision.
+    /// @notice Returns the signing revision for the current Justice activation and action-specific subject state.
     function decisionStateRevision(JusticeTypes.Action action, bytes32 personId) external view returns (uint256);
 
     /// @notice Returns the EIP-712 digest to sign for the exact decision.

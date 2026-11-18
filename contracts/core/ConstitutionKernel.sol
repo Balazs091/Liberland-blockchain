@@ -25,6 +25,9 @@ contract ConstitutionKernel is IConstitutionKernel {
 
     address private _bootstrapAuthority;
 
+    /// @inheritdoc IConstitutionKernel
+    uint256 public justiceActivation;
+
     /// @param bootstrapAuthority_ Temporary setup authority used only for initial module registration.
     constructor(address bootstrapAuthority_) {
         if (bootstrapAuthority_ == address(0)) {
@@ -175,6 +178,7 @@ contract ConstitutionKernel is IConstitutionKernel {
 
         GovernanceTypes.ModuleRecord storage currentRecord = _moduleRecords[moduleId];
         uint64 timestamp = uint64(block.timestamp);
+        if (moduleId == KernelModuleIds.JUSTICE_APP) ++justiceActivation;
 
         if (currentRecord.moduleAddress == address(0)) {
             if (!allowRegistration) {
