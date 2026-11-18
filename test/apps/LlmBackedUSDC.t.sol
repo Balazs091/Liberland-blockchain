@@ -206,6 +206,24 @@ abstract contract LlmBackedUSDCFixture is Test {
 
 /// @notice Covers USDC lending backed by active LLM above the captured retained floor.
 contract LlmBackedUSDCTest is LlmBackedUSDCFixture {
+    function test_SuppliersCanBoundMintedAndBurnedShares() public {
+        uint256 assets = 100 * USDC_UNIT;
+        usdc.mint(LP, assets);
+        uint256 sharesBefore = lendingPool.balanceOf(LP);
+        vm.startPrank(LP);
+        usdc.approve(address(lendingPool), assets);
+        vm.expectPartialRevert(IUSDCLendingPoolApp.ShareLimitViolated.selector);
+        lendingPool.depositWithMinShares(assets, LP, assets + 1);
+        assertEq(lendingPool.balanceOf(LP), sharesBefore);
+        assertEq(lendingPool.depositWithMinShares(assets, LP, assets), assets);
+        vm.expectPartialRevert(IUSDCLendingPoolApp.ShareLimitViolated.selector);
+        lendingPool.withdrawWithMaxShares(assets, LP, assets - 1);
+        assertEq(lendingPool.withdrawWithMaxShares(assets, LP, assets), assets);
+        vm.stopPrank();
+        assertEq(lendingPool.balanceOf(LP), sharesBefore);
+        assertEq(usdc.balanceOf(LP), assets);
+    }
+
     function test_MaxBorrowableUsesAccruedAggregateCapBeforeCheckpoint() public {
         vm.startPrank(address(stakeAuthority));
         stakeRegistry.increaseStake(BORROWER_PERSON_ID, 4_000_000 * ONE_LLM);

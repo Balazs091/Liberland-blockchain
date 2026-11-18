@@ -28,6 +28,7 @@ interface IUSDCLendingPoolApp {
     error UnexpectedAssetAmount(uint256 expectedAmount, uint256 actualAmount);
     error WalletNotActive(address wallet);
     error ZeroShares();
+    error ShareLimitViolated(uint256 actualShares, uint256 limit);
     error RetiredLendingPool();
     error ForeignLoanBook(bytes32 personId, address pool);
 
@@ -130,11 +131,19 @@ interface IUSDCLendingPoolApp {
     /// @return shares The minted LP shares.
     function deposit(uint256 assets, address receiver) external returns (uint256 shares);
 
+    /// @notice Deposits assets only if the receiver gets at least minShares.
+    function depositWithMinShares(uint256 assets, address receiver, uint256 minShares) external returns (uint256 shares);
+
     /// @notice Burns LP shares and withdraws USDC from available liquidity.
     /// @param assets The USDC amount to withdraw.
     /// @param receiver The account receiving USDC.
     /// @return shares The burned LP shares.
     function withdraw(uint256 assets, address receiver) external returns (uint256 shares);
+
+    /// @notice Withdraws assets only if the caller burns at most maxShares.
+    function withdrawWithMaxShares(uint256 assets, address receiver, uint256 maxShares)
+        external
+        returns (uint256 shares);
 
     /// @notice Borrows only through the current jointly authorized pool against unencumbered or its own collateral.
     /// @param amount The USDC amount to borrow.

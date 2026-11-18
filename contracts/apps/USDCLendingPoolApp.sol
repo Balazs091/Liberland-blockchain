@@ -280,7 +280,16 @@ contract USDCLendingPoolApp is ERC20, ReentrancyGuard, IUSDCLendingPoolApp {
     }
 
     /// @inheritdoc IUSDCLendingPoolApp
-    function deposit(uint256 assets, address receiver) external nonReentrant returns (uint256 shares) {
+    function deposit(uint256 assets, address receiver) external returns (uint256 shares) {
+        return depositWithMinShares(assets, receiver, 0);
+    }
+
+    /// @inheritdoc IUSDCLendingPoolApp
+    function depositWithMinShares(uint256 assets, address receiver, uint256 minShares)
+        public
+        nonReentrant
+        returns (uint256 shares)
+    {
         _requireAmount(assets);
         _requireReceiver(receiver);
         _accrueInterest();
@@ -291,6 +300,7 @@ contract USDCLendingPoolApp is ERC20, ReentrancyGuard, IUSDCLendingPoolApp {
             revert ZeroShares();
         }
 
+        if (shares < minShares) revert ShareLimitViolated(shares, minShares);
         _pullUsdc(msg.sender, assets);
         _mint(receiver, shares);
         _checkpointAccrualConfiguration(true);
@@ -299,8 +309,17 @@ contract USDCLendingPoolApp is ERC20, ReentrancyGuard, IUSDCLendingPoolApp {
     }
 
     /// @inheritdoc IUSDCLendingPoolApp
+    function withdraw(uint256 assets, address receiver) external returns (uint256 shares) {
+        return withdrawWithMaxShares(assets, receiver, type(uint256).max);
+    }
+
+    /// @inheritdoc IUSDCLendingPoolApp
     /// @dev A debt-free book needs no future rate/risk terms to return available cash to its share owners.
-    function withdraw(uint256 assets, address receiver) external nonReentrant returns (uint256 shares) {
+    function withdrawWithMaxShares(uint256 assets, address receiver, uint256 maxShares)
+        public
+        nonReentrant
+        returns (uint256 shares)
+    {
         _requireAmount(assets);
         _requireReceiver(receiver);
         _accrueInterest(_totalScaledDebt != 0);
@@ -314,6 +333,7 @@ contract USDCLendingPoolApp is ERC20, ReentrancyGuard, IUSDCLendingPoolApp {
         if (shares == 0) {
             revert ZeroShares();
         }
+        if (shares > maxShares) revert ShareLimitViolated(shares, maxShares);
         uint256 senderShares = balanceOf(msg.sender);
         if (senderShares < shares) {
             revert InsufficientShares(msg.sender, senderShares, shares);
