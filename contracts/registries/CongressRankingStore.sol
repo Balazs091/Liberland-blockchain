@@ -12,8 +12,8 @@ import {KernelModuleIds} from "../libraries/KernelModuleIds.sol";
 contract CongressRankingStore is ICongressRankingStore {
     struct Entry {
         address candidate;
-        int256 votes;
         uint64 appliedAt;
+        int256 votes;
         bytes32 personId;
     }
 
