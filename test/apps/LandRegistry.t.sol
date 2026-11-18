@@ -1069,6 +1069,30 @@ contract LandRegistryTest is Test {
         assertEq(landRegistry.activeDisputeCountOf(PARCEL_ID), 1);
     }
 
+    function test_DisputeStateHashMatchesThePublicRecordVersions() public {
+        _openTitledDispute();
+        _assertDisputeHash();
+        bytes32 transactionId = keccak256("accept");
+        _approveDispute(LAND_CLERK, ILandRegistryApp.DisputeAction.Accept, 0, transactionId);
+        vm.prank(LAND_ADMIN);
+        landRegistryApp.acceptDispute(DISPUTE_ID, 0, transactionId, LAND_CLERK);
+        _assertDisputeHash();
+    }
+
+    function _assertDisputeHash() private view {
+        bytes32 titleId = landRegistry.activeTitleOfParcel(PARCEL_ID);
+        bytes32 expected = keccak256(
+            abi.encode(
+                landRegistry.getDispute(DISPUTE_ID),
+                landRegistry.getParcel(PARCEL_ID).versionHash,
+                landRegistry.getTitle(titleId).versionHash,
+                landRegistry.activeDisputeCountOf(PARCEL_ID)
+            )
+        );
+        assertEq(landRegistryApp.disputeStateHash(DISPUTE_ID), expected);
+        assertEq(landRegistry.disputeStateHash(DISPUTE_ID), expected);
+    }
+
     function _openTitledDispute() private {
         _activateParcelWithTitle(PARCEL_ID, TITLE_ID, "parcel.one", _personParty(SELLER_PERSON_ID));
         _fileDispute();

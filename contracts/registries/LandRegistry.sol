@@ -37,6 +37,20 @@ contract LandRegistry is ILandRegistry, KernelModule {
     constructor(address kernelAddress) KernelModule(kernelAddress) {}
 
     /// @inheritdoc ILandRegistry
+    function disputeStateHash(bytes32 disputeId) external view returns (bytes32 stateHash) {
+        LandTypes.DisputeRecord memory dispute = _disputes[disputeId];
+        if (dispute.disputeId == bytes32(0)) revert DisputeNotFound(disputeId);
+        if (dispute.status != LandTypes.DisputeStatus.Filed && dispute.status != LandTypes.DisputeStatus.Accepted) {
+            revert InvalidDisputeStatus(dispute.status);
+        }
+        bytes32 parcelId = dispute.parcelId;
+        bytes32 titleId = _activeTitleOfParcel[parcelId];
+        bytes32 titleVersion = titleId == bytes32(0) ? bytes32(0) : _titles[titleId].versionHash;
+        return
+            keccak256(abi.encode(dispute, _parcels[parcelId].versionHash, titleVersion, _activeDisputeCounts[parcelId]));
+    }
+
+    /// @inheritdoc ILandRegistry
     function getParcel(bytes32 parcelId) external view returns (LandTypes.ParcelRecord memory record) {
         return _parcels[parcelId];
     }

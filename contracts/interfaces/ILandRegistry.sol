@@ -115,6 +115,9 @@ interface ILandRegistry is IKernelModule {
         address recordedBy
     );
 
+    /// @notice Commits to an open dispute and the parcel and title state used by both officials.
+    function disputeStateHash(bytes32 disputeId) external view returns (bytes32 stateHash);
+
     /// @notice Returns the maximum source/child count for one structural parcel operation.
     function MAX_PARCELS_PER_OPERATION() external view returns (uint256 maximum);
 

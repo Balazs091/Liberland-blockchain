@@ -292,22 +292,7 @@ contract LandRegistryApp is ILandRegistryApp, EIP712 {
 
     /// @inheritdoc ILandRegistryApp
     function disputeStateHash(bytes32 disputeId) public view returns (bytes32 stateHash) {
-        LandTypes.DisputeRecord memory dispute = _landRegistry.getDispute(disputeId);
-        if (dispute.disputeId == bytes32(0)) revert ILandRegistry.DisputeNotFound(disputeId);
-        if (dispute.status != LandTypes.DisputeStatus.Filed && dispute.status != LandTypes.DisputeStatus.Accepted) {
-            revert ILandRegistry.InvalidDisputeStatus(dispute.status);
-        }
-        bytes32 parcelId = dispute.parcelId;
-        bytes32 titleId = _landRegistry.activeTitleOfParcel(parcelId);
-        bytes32 titleVersion = titleId == bytes32(0) ? bytes32(0) : _landRegistry.getTitle(titleId).versionHash;
-        return keccak256(
-            abi.encode(
-                dispute,
-                _landRegistry.getParcel(parcelId).versionHash,
-                titleVersion,
-                _landRegistry.activeDisputeCountOf(parcelId)
-            )
-        );
+        return _landRegistry.disputeStateHash(disputeId);
     }
 
     /// @inheritdoc ILandRegistryApp
