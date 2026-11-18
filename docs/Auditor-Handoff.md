@@ -84,6 +84,18 @@ transfer nonces and collect fresh app-bound signatures and dispute approvals aft
 the block time to advance beyond module activation and binds each approval to the current module and clerk
 authority. See [Land Cadastre](Land-Cadastre.md).
 
+## November remediation
+
+Review this candidate against `7f3066b` for the following changes.
+
+- The staking vault checks its identity and stake registries before accepting or releasing funds. Finance payouts bind proposer and approver to distinct verified people and recheck their authority at routing. The former DecisionApp can no longer execute an approved wallet transfer once governance replaces it.
+- Open elections and referenda verify that their pinned rules can still read the intended identity, stake and eligibility sources. Test a partial count, a configuration change during voting and restoration of the original sources. An elapsed referendum can have its closed tally certified before the source changes, preserving a voted rollback subject to the ordinary veto and timelock. Appointment-policy errors stop the operation.
+- A membership or annulment ruling follows the person through wallet rotation. Fresh Justice activation invalidates prior signatures, including after a rollback. The current app can settle a funded restoration in the escrow that issued the award. Check expiry, consent, standing authority and the one-use receipt at each boundary.
+- Ordinary land and company office writes require the current office registry. The land policy checks its signer sources. An encumbered parcel permits administrative corrections while its spatial data, coordinate system, type and area remain fixed.
+- Public incorporation applications can propose an official number. The office allocates it on approval. Suppliers can set minimum or maximum share amounts for pool transactions. Both mainnet genesis stages require an explicit choice between collective justice and legacy civic review.
+
+This is a fresh-genesis candidate. Its packed records, kernel activation counter and new registry and voting-policy methods require compatible code. Before replacing any deployed system, verify its storage and ABI, settle or migrate existing awards, reconcile identities and complete open votes. Production lending still requires an economic decision about the fixed valuation and the time needed to sell liquidated stake.
+
 ## Reproduce the checks
 
 Use Forge 1.9.0, Solidity 0.8.38, Slither 0.11.6 and crytic-compile 0.4.2 with the pinned dependencies.
@@ -146,7 +158,7 @@ Count the single-predicate result even though it has no grouped `invariant_count
 Run the synthetic genesis and upgrade checks from the submitted source.
 
 ```bash
-JUSTICE_ENABLED=false bash scripts/rehearse-local-genesis.sh
+bash scripts/rehearse-local-genesis.sh
 bash scripts/rehearse-sepolia-governed.sh
 bash scripts/rehearse-sepolia-foundation.sh
 forge test --match-path test/scripts/DeployGenesis.t.sol --match-test test_DeploySeedsDeterministicGenesisBeforeSeal -vv
