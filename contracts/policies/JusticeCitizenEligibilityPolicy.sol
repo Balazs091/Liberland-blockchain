@@ -5,6 +5,7 @@ import {CitizenEligibilityPolicy} from "./CitizenEligibilityPolicy.sol";
 import {IConstitutionKernel} from "../interfaces/IConstitutionKernel.sol";
 import {IMembershipRegistry} from "../interfaces/IMembershipRegistry.sol";
 import {KernelModuleIds} from "../libraries/KernelModuleIds.sol";
+import {IdentityTypes} from "../types/IdentityTypes.sol";
 import {MembershipTypes} from "../types/MembershipTypes.sol";
 
 /// @notice Explicit production rules for membership removal, welfare and scoped political restrictions.
@@ -69,17 +70,22 @@ contract JusticeCitizenEligibilityPolicy is CitizenEligibilityPolicy {
 
     /// @inheritdoc CitizenEligibilityPolicy
     function isCitizenInGoodStanding(address wallet) public view override returns (bool eligible) {
-        return super.isCitizenInGoodStanding(wallet)
-            && !_membership.isRestrictedNow(
-            _identityRegistry.resolveWalletToPersonId(wallet), MembershipTypes.Right.Political
-        );
+        return _canParticipate(wallet, false);
     }
 
     /// @inheritdoc CitizenEligibilityPolicy
     function isEligibleForAppointment(address wallet) public view override returns (bool eligible) {
-        return isCitizenInGoodStanding(wallet)
-            && !_membership.isRestrictedNow(
-            _identityRegistry.resolveWalletToPersonId(wallet), MembershipTypes.Right.AppointmentEligibility
-        );
+        return _canParticipate(wallet, true);
+    }
+
+    function _canParticipate(address wallet, bool appointment) private view returns (bool) {
+        if (wallet == address(0)) return false;
+        IdentityTypes.WalletLink memory link = _identityRegistry.getWalletLink(wallet);
+        if (link.status != IdentityTypes.WalletLinkStatus.Active || link.personId == bytes32(0)) return false;
+        if (
+            !isCitizenOnCivicRoll(link.personId)
+                || _membership.isRestrictedNow(link.personId, MembershipTypes.Right.Political)
+        ) return false;
+        return !appointment || !_membership.isRestrictedNow(link.personId, MembershipTypes.Right.AppointmentEligibility);
     }
 }
