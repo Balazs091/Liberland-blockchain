@@ -20,6 +20,10 @@ interface ILandRegistryApp {
         bytes32 authorizationHash;
     }
 
+    /// @notice Propagated by the registry when computing the two-officer dispute commitment.
+    error DisputeNotFound(bytes32 disputeId);
+    /// @notice Propagated by the registry for a dispute that can no longer be acted on.
+    error InvalidDisputeStatus(LandTypes.DisputeStatus status);
     error StaleTransferParcelVersion(bytes32 parcelId, bytes32 expectedVersionHash, bytes32 currentVersionHash);
     error InvalidLandPartyPolicy(address policyAddress);
     error InvalidLandRegistry(address registryAddress);
