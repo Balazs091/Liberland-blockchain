@@ -70,6 +70,26 @@ Keep the plan registry stable during routine upgrades. Its address is part of ea
 same entries into another registry does not preserve their IDs or authorise already-open ballots/actions. Drain or
 explicitly preserve that registry's pending plans before replacing it, including any pre-opened rollback plan.
 
+### Ballot source changes
+
+Complete open Congress counts and referenda before replacing the identity, stake or Justice membership ledger.
+Check scheduled nomination and voting windows, the current term's pending runner-up claims, and the voting
+policies pinned to those records. Replacing an electorate checkpoint registry or election policy alone can
+preserve an open vote when its original snapshot remains readable and its live eligibility sources still work.
+
+For a rollback ballot whose source ledger will change, let voting end before executing the forward change.
+Anyone can then call `ReferendumRegistry.certifyClosedVoting(id)` and check `closedVotingCertified(id)`.
+The registry verifies the original voting sources against the current app and records that the tally has closed.
+After the cutover the normal finalization can use that tally, subject to the original quorum, veto, routing and
+timelock checks. Keep the same referendum registry for that process. An open vote cannot be certified.
+
+If a cutover interrupts a process, preserve its receipts and ranking progress. The apps reject further counting or
+uncertified finalization while the pinned live sources are incompatible. Restore the original compatible configuration through
+governance to resume. Check whether voters missed part of their voting window. Restoration does not extend deadlines.
+An affected referendum can be submitted again under the ordinary rules. A Congress rerun requires a lawfully approved
+transition that preserves the previous term and the interrupted record. There is no operator reset. Rehearse the
+repair path before executing a ledger change.
+
 ## Incident procedure
 
 ### Establish what actually failed

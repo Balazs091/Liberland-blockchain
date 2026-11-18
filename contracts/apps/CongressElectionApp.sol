@@ -129,7 +129,7 @@ contract CongressElectionApp is ICongressElectionApp {
     function applyAsCandidate(uint256 cycleId, bytes32 applicationHash, string calldata applicationURI) external {
         ElectionTypes.CongressCycleRecord memory cycleRecord = _getCycleOrRevert(cycleId);
         _requireNominationWindow(cycleId, cycleRecord);
-        if (!_cyclePolicy(cycleRecord).isEligibleCandidate(msg.sender)) {
+        if (!_validatedCyclePolicy(cycleRecord).isEligibleCandidate(msg.sender)) {
             revert NotEligibleCandidate(msg.sender);
         }
 
@@ -145,6 +145,7 @@ contract CongressElectionApp is ICongressElectionApp {
     function withdrawCandidacy(uint256 cycleId) external {
         ElectionTypes.CongressCycleRecord memory cycleRecord = _getCycleOrRevert(cycleId);
         _requireNominationWindow(cycleId, cycleRecord);
+        _validatedCyclePolicy(cycleRecord);
 
         bytes32 personId = _identityRegistry.resolveWalletToPersonId(msg.sender);
         if (personId == bytes32(0) || _identityRegistry.activeWalletOf(personId) != msg.sender) {
@@ -161,7 +162,7 @@ contract CongressElectionApp is ICongressElectionApp {
             revert InvalidBallotLength(candidates.length, allocations.length);
         }
 
-        ICongressElectionPolicy policy = _cyclePolicy(cycleRecord);
+        ICongressElectionPolicy policy = _validatedCyclePolicy(cycleRecord);
         uint48 snapshotBlock = cycleRecord.votingPowerSnapshotBlock;
         uint256 weight = policy.votingWeightAt(msg.sender, snapshotBlock);
         if (weight == 0) {
@@ -186,6 +187,7 @@ contract CongressElectionApp is ICongressElectionApp {
     function clearBallot(uint256 cycleId) external {
         ElectionTypes.CongressCycleRecord memory cycleRecord = _getCycleOrRevert(cycleId);
         _requireVotingWindow(cycleId, cycleRecord);
+        _validatedCyclePolicy(cycleRecord);
 
         _congressCandidateRegistry.clearBallot(cycleId, msg.sender);
     }
@@ -208,7 +210,7 @@ contract CongressElectionApp is ICongressElectionApp {
         if (block.timestamp < cycleRecord.votingEnd) {
             revert ElectionNotEnded(cycleId, cycleRecord.votingEnd, uint64(block.timestamp));
         }
-        ICongressElectionPolicy policy = _cyclePolicy(cycleRecord);
+        ICongressElectionPolicy policy = _validatedCyclePolicy(cycleRecord);
 
         // At most 32 candidates enter the durable heap per transaction; nomination and scores are closed.
         ICongressRankingStore ranking = ICongressRankingStore(_congressCandidateRegistry.rankingStore());
@@ -315,7 +317,7 @@ contract CongressElectionApp is ICongressElectionApp {
     function _findNextEligibleRunnerUp() private view returns (bool found, uint256 runnerUpIndex) {
         ElectionTypes.CongressOfficeTerm memory term = _congressCandidateRegistry.getCurrentOfficeTerm();
         uint256 cycleId = term.cycleId;
-        ICongressElectionPolicy policy = _cyclePolicy(_congressCandidateRegistry.getCycle(cycleId));
+        ICongressElectionPolicy policy = _validatedCyclePolicy(_congressCandidateRegistry.getCycle(cycleId));
         uint256 runnerUpCount = _congressCandidateRegistry.getRunnerUpCount(cycleId);
 
         for (uint256 index = term.nextRunnerUpIndex; index < runnerUpCount; ++index) {
@@ -361,6 +363,8 @@ contract CongressElectionApp is ICongressElectionApp {
                 votingPowerPolicyAddress, policyElectorateRegistry, address(electorateRegistry)
             );
         }
+        IVotingPowerPolicy(votingPowerPolicyAddress)
+            .requireBallotConfiguration(address(_kernel), address(_identityRegistry));
         electorateRegistry.snapshotAtCurrentEpoch(votingPowerSnapshotBlock);
         _congressCandidateRegistry.createCycle(
             cycleId,
@@ -525,12 +529,14 @@ contract CongressElectionApp is ICongressElectionApp {
         return ICongressElectionPolicy(_kernel.getModule(KernelModuleIds.CONGRESS_ELECTION_POLICY));
     }
 
-    function _cyclePolicy(ElectionTypes.CongressCycleRecord memory cycleRecord)
+    function _validatedCyclePolicy(ElectionTypes.CongressCycleRecord memory cycleRecord)
         private
-        pure
+        view
         returns (ICongressElectionPolicy policy)
     {
-        return ICongressElectionPolicy(cycleRecord.policy);
+        policy = ICongressElectionPolicy(cycleRecord.policy);
+        IVotingPowerPolicy(policy.votingPowerPolicy())
+            .requireBallotConfiguration(address(_kernel), address(_identityRegistry));
     }
 
     /// @dev Using the last completed block makes the snapshot immune to later transactions in the creation block.

@@ -85,13 +85,14 @@ contract JusticeCreditSeparationTest is LlmBackedUSDCFixture {
         lendingPool.borrow(1);
     }
 
-    function testLegacyPolicyWithoutNewMethodsRetainsCreditAndCandidateBehavior() public {
+    function testLegacyCreditPolicyStillSupportsBorrowingButCannotApproveAppointments() public {
         JusticeLegacyPolicyStub eligible = new JusticeLegacyPolicyStub(MINIMUM_RETAINED_STAKE, true);
         kernel.bootstrapSetModule(KernelModuleIds.CITIZEN_ELIGIBILITY_POLICY, address(eligible));
         CandidateEligibilityPolicy candidate = new CandidateEligibilityPolicy(
             address(identityRegistry), address(stakeRegistry), address(eligible), MINIMUM_RETAINED_STAKE
         );
-        assertTrue(candidate.isEligibleCandidate(BORROWER));
+        vm.expectRevert();
+        candidate.isEligibleCandidate(BORROWER);
         assertGt(lendingPool.maxBorrowable(BORROWER_PERSON_ID), 0);
         vm.prank(BORROWER);
         lendingPool.borrow(100 * USDC_UNIT);
@@ -100,7 +101,8 @@ contract JusticeCreditSeparationTest is LlmBackedUSDCFixture {
         candidate = new CandidateEligibilityPolicy(
             address(identityRegistry), address(stakeRegistry), address(ineligible), MINIMUM_RETAINED_STAKE
         );
-        assertFalse(candidate.isEligibleCandidate(BORROWER));
+        vm.expectRevert();
+        candidate.isEligibleCandidate(BORROWER);
         assertEq(lendingPool.maxBorrowable(BORROWER_PERSON_ID), 0);
         vm.expectRevert(abi.encodeWithSelector(IUSDCLendingPoolApp.BorrowerNotEligible.selector, BORROWER_PERSON_ID));
         vm.prank(BORROWER);

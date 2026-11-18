@@ -71,13 +71,7 @@ contract CandidateEligibilityPolicy is ICandidateEligibilityPolicy {
 
     /// @inheritdoc ICandidateEligibilityPolicy
     function isEligibleCandidate(address wallet) external view returns (bool eligible) {
-        bool appointmentEligible;
-        try _citizenEligibilityPolicy.isEligibleForAppointment(wallet) returns (bool allowed) {
-            appointmentEligible = allowed;
-        } catch {
-            appointmentEligible = _citizenEligibilityPolicy.isCitizenInGoodStanding(wallet);
-        }
-        if (!appointmentEligible) {
+        if (!_citizenEligibilityPolicy.isEligibleForAppointment(wallet)) {
             return false;
         }
 

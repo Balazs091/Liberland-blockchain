@@ -66,6 +66,24 @@
   },
   {
     "type": "function",
+    "name": "requireBallotConfiguration",
+    "inputs": [
+      {
+        "name": "kernel",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "receiptIdentity",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "stakeRegistry",
     "inputs": [],
     "outputs": [

@@ -17,6 +17,8 @@ import {IVotingPowerPolicy} from "../../contracts/interfaces/IVotingPowerPolicy.
 import {KernelModuleIds} from "../../contracts/libraries/KernelModuleIds.sol";
 import {MockModule} from "../../contracts/mocks/MockModule.sol";
 import {CandidateEligibilityPolicy} from "../../contracts/policies/CandidateEligibilityPolicy.sol";
+import {MembershipRegistry} from "../../contracts/registries/MembershipRegistry.sol";
+import {JusticeCitizenEligibilityPolicy} from "../../contracts/policies/JusticeCitizenEligibilityPolicy.sol";
 import {CitizenEligibilityPolicy} from "../../contracts/policies/CitizenEligibilityPolicy.sol";
 import {CongressElectionPolicy} from "../../contracts/policies/CongressElectionPolicy.sol";
 import {UnstakingPolicy} from "../../contracts/policies/UnstakingPolicy.sol";
@@ -110,6 +112,7 @@ abstract contract CongressElectionFixture is Test {
         );
 
         kernel.bootstrapSetModule(KernelModuleIds.IDENTITY_REGISTRY, address(identityRegistry));
+        kernel.bootstrapSetModule(KernelModuleIds.STAKE_REGISTRY, address(stakeRegistry));
     }
 
     function _deployCongressElectionSystem() internal {
@@ -735,6 +738,58 @@ contract CongressElectionsTest is CongressElectionFixture {
 
         assertEq(congressCandidateRegistry.getCycle(cycleId).policy, address(congressElectionPolicy));
         assertEq(congressCandidateRegistry.getBallotReceipt(cycleId, WALLET_ONE).ballotWeight, 9_000);
+    }
+
+    function testCountKeepsItsPlaceAcrossMembershipRegistryMaintenance() public {
+        MembershipRegistry membership = new MembershipRegistry(address(kernel), address(identityRegistry));
+        kernel.bootstrapSetModule(KernelModuleIds.MEMBERSHIP_REGISTRY, address(membership));
+        kernel.bootstrapSetModule(KernelModuleIds.JUSTICE_APP, address(this));
+        kernel.bootstrapSetModule(KernelModuleIds.IDENTITY_WRITER, address(this));
+        JusticeCitizenEligibilityPolicy justice = new JusticeCitizenEligibilityPolicy(
+            address(identityRegistry), address(stakeRegistry), MINIMUM_CITIZEN_STAKE, address(membership)
+        );
+        kernel.bootstrapSetModule(KernelModuleIds.CITIZEN_ELIGIBILITY_POLICY, address(justice));
+        CandidateEligibilityPolicy candidates = new CandidateEligibilityPolicy(
+            address(identityRegistry), address(stakeRegistry), address(justice), MINIMUM_CANDIDATE_STAKE
+        );
+        VotingPowerPolicy votes = new VotingPowerPolicy(
+            address(identityRegistry), address(stakeRegistry), address(justice), address(electorateRegistry)
+        );
+        CongressElectionPolicy rules = new CongressElectionPolicy(
+            address(candidates),
+            address(votes),
+            SEAT_COUNT,
+            RUNNER_UP_COUNT,
+            MAX_CANDIDATE_COUNT,
+            CANDIDATE_BOND_REQUIREMENT,
+            MINIMUM_NOMINATION_DURATION,
+            MINIMUM_VOTING_DURATION,
+            MAX_SCHEDULE_LEAD_TIME,
+            ELECTION_CYCLE_DURATION
+        );
+        kernel.bootstrapSetModule(KernelModuleIds.CONGRESS_ELECTION_POLICY, address(rules));
+        electorateRegistry.rebuild(0, identityRegistry.totalIdentityCount());
+        vm.roll(block.number + 1);
+        (uint256 cycle, ElectionTypes.CongressCycleRecord memory record) = _createCycle();
+        vm.warp(record.nominationStart);
+        _applyCandidate(cycle, WALLET_ONE, "first");
+        _applyCandidate(cycle, WALLET_TWO, "second");
+        vm.warp(record.votingEnd);
+        congressElectionApp.finalizeElection(cycle, 1);
+        ElectionTypes.FinalizationProgress memory progress = _rankingProgress(cycle);
+        assertEq(progress.processedCount, 1);
+
+        MembershipRegistry replacement = new MembershipRegistry(address(kernel), address(identityRegistry));
+        kernel.bootstrapSetModule(KernelModuleIds.MEMBERSHIP_REGISTRY, address(replacement));
+        vm.expectRevert(abi.encodeWithSelector(VotingPowerPolicy.InvalidPolicy.selector, address(justice)));
+        congressElectionApp.finalizeElection(cycle, 1);
+        assertEq(_rankingProgress(cycle).processedCount, progress.processedCount);
+        assertEq(congressElectionApp.currentCongressCycleId(), 0);
+
+        kernel.bootstrapSetModule(KernelModuleIds.MEMBERSHIP_REGISTRY, address(membership));
+        congressElectionApp.finalizeElection(cycle);
+        assertTrue(congressElectionApp.isCongressMember(WALLET_ONE));
+        assertTrue(congressElectionApp.isCongressMember(WALLET_TWO));
     }
 
     function test_CreateCycleRejectsVotingPolicyBoundToPreviousElectorate() public {

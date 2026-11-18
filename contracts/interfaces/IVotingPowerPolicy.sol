@@ -20,6 +20,12 @@ interface IVotingPowerPolicy {
     /// @return registryAddress The pinned electorate registry address.
     function electorateRegistry() external view returns (address registryAddress);
 
+    /// @notice Reverts when a ballot's receipt ledger or current eligibility sources cannot support this policy.
+    /// @dev The electorate registry stays pinned for historical checkpoints.
+    /// @param kernel The ballot application's governance kernel.
+    /// @param receiptIdentity The identity registry used to key voter receipts.
+    function requireBallotConfiguration(address kernel, address receiptIdentity) external view;
+
     /// @notice Returns the governance voting power for a wallet.
     /// @param wallet The wallet to evaluate.
     /// @return power The resolved voting power.

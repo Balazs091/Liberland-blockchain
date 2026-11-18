@@ -2,10 +2,12 @@
 pragma solidity 0.8.38;
 
 import {ICitizenEligibilityPolicy} from "../interfaces/ICitizenEligibilityPolicy.sol";
+import {IConstitutionKernel} from "../interfaces/IConstitutionKernel.sol";
 import {IElectorateRegistry} from "../interfaces/IElectorateRegistry.sol";
 import {IIdentityRegistry} from "../interfaces/IIdentityRegistry.sol";
 import {IStakeRegistry} from "../interfaces/IStakeRegistry.sol";
 import {IVotingPowerPolicy} from "../interfaces/IVotingPowerPolicy.sol";
+import {KernelModuleIds} from "../libraries/KernelModuleIds.sol";
 
 /// @title VotingPowerPolicy
 /// @notice Computes governance voting power from active political stake for eligible wallets.
@@ -47,6 +49,11 @@ contract VotingPowerPolicy is IVotingPowerPolicy {
             revert InvalidRegistry(electorateRegistryAddress);
         }
 
+        if (
+            ICitizenEligibilityPolicy(citizenEligibilityPolicyAddress).identityRegistry() != identityRegistryAddress
+                || ICitizenEligibilityPolicy(citizenEligibilityPolicyAddress).stakeRegistry() != stakeRegistryAddress
+        ) revert InvalidPolicy(citizenEligibilityPolicyAddress);
+
         _identityRegistry = IIdentityRegistry(identityRegistryAddress);
         _stakeRegistry = IStakeRegistry(stakeRegistryAddress);
         _citizenEligibilityPolicy = ICitizenEligibilityPolicy(citizenEligibilityPolicyAddress);
@@ -71,6 +78,20 @@ contract VotingPowerPolicy is IVotingPowerPolicy {
     /// @inheritdoc IVotingPowerPolicy
     function electorateRegistry() external view returns (address registryAddress) {
         return address(_electorateRegistry);
+    }
+
+    /// @inheritdoc IVotingPowerPolicy
+    function requireBallotConfiguration(address kernel, address receiptIdentity) external view {
+        if (
+            receiptIdentity != address(_identityRegistry)
+                || IConstitutionKernel(kernel).getModule(KernelModuleIds.IDENTITY_REGISTRY) != receiptIdentity
+        ) revert InvalidRegistry(receiptIdentity);
+        if (IConstitutionKernel(kernel).getModule(KernelModuleIds.STAKE_REGISTRY) != address(_stakeRegistry)) {
+            revert InvalidRegistry(address(_stakeRegistry));
+        }
+        if (!_citizenEligibilityPolicy.electorateConfigurationValid()) {
+            revert InvalidPolicy(address(_citizenEligibilityPolicy));
+        }
     }
 
     /// @inheritdoc IVotingPowerPolicy

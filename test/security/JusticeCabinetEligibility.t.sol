@@ -58,12 +58,12 @@ contract JusticeCabinetEligibilityTest is CabinetAppTest {
         assertEq(executiveRegistry.getMinister(ExecutiveTypes.MinistryKind.Finance).minister, MIN_A);
     }
 
-    function testJusticeLegacyPolicyWithoutAppointmentMethodStillWorks() public {
+    function testCabinetRequiresTheAppointmentSelectorEvenWhenOrdinaryStandingIsTrue() public {
         kernel.bootstrapSetModule(KernelModuleIds.CITIZEN_ELIGIBILITY_POLICY, address(new JusticeLegacyCabinetPolicy()));
-        _appointPmWithVotes(PM_CANDIDATE, 4);
-        _appointMinister(ExecutiveTypes.MinistryKind.Finance, MIN_A);
-        assertEq(executiveRegistry.primeMinister(), PM_CANDIDATE);
-        assertEq(executiveRegistry.getMinister(ExecutiveTypes.MinistryKind.Finance).minister, MIN_A);
+        vm.expectRevert();
+        vm.prank(CM1);
+        cabinetApp.voteForPrimeMinister(PM_CANDIDATE);
+        assertEq(executiveRegistry.primeMinister(), address(0));
     }
 
     function _enableJusticePolicy() private returns (MembershipRegistry membership) {

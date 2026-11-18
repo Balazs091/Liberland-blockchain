@@ -44,6 +44,38 @@
   },
   {
     "type": "function",
+    "name": "certifyClosedVoting",
+    "inputs": [
+      {
+        "name": "referendumId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "closedVotingCertified",
+    "inputs": [
+      {
+        "name": "referendumId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "certified",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "createBudgetApprovalReferendum",
     "inputs": [
       {
@@ -809,6 +841,19 @@
   },
   {
     "type": "event",
+    "name": "ClosedVotingCertified",
+    "inputs": [
+      {
+        "name": "referendumId",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "ReferendumCanceled",
     "inputs": [
       {
@@ -1105,6 +1150,17 @@
       }
     ],
     "anonymous": false
+  },
+  {
+    "type": "error",
+    "name": "InactiveReferendumRegistry",
+    "inputs": [
+      {
+        "name": "registry",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
   },
   {
     "type": "error",

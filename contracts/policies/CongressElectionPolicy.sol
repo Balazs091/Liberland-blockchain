@@ -60,6 +60,13 @@ contract CongressElectionPolicy is ICongressElectionPolicy {
         if (votingPowerPolicyAddress == address(0) || votingPowerPolicyAddress.code.length == 0) {
             revert InvalidPolicy(votingPowerPolicyAddress);
         }
+        ICandidateEligibilityPolicy candidates = ICandidateEligibilityPolicy(candidateEligibilityPolicyAddress);
+        IVotingPowerPolicy votes = IVotingPowerPolicy(votingPowerPolicyAddress);
+        if (
+            candidates.identityRegistry() != votes.identityRegistry()
+                || candidates.stakeRegistry() != votes.stakeRegistry()
+                || candidates.citizenEligibilityPolicy() != votes.citizenEligibilityPolicy()
+        ) revert InvalidPolicy(candidateEligibilityPolicyAddress);
         if (seatCount_ == 0 || runnerUpCount_ == 0 || uint256(seatCount_) + uint256(runnerUpCount_) > 32) {
             revert InvalidCandidateCount(seatCount_, runnerUpCount_, maxCandidateCount_);
         }
@@ -91,8 +98,8 @@ contract CongressElectionPolicy is ICongressElectionPolicy {
             revert InvalidCycleDuration(cycleDuration_, minimumNominationDuration_, minimumVotingDuration_);
         }
 
-        _candidateEligibilityPolicy = ICandidateEligibilityPolicy(candidateEligibilityPolicyAddress);
-        _votingPowerPolicy = IVotingPowerPolicy(votingPowerPolicyAddress);
+        _candidateEligibilityPolicy = candidates;
+        _votingPowerPolicy = votes;
         _seatCount = seatCount_;
         _runnerUpCount = runnerUpCount_;
         _candidateBondRequirement = candidateBondRequirement_;

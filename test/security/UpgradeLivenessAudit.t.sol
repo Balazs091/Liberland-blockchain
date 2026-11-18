@@ -116,7 +116,14 @@ contract UpgradeLivenessReferendumFixture {
         record.referendumId = id;
         record.referendumClass = ReferendumTypes.ReferendumClass.Legislation;
         record.referendumPolicy = address(this);
+        record.votingPowerPolicy = address(this);
     }
+
+    function closedVotingCertified(bytes32) external pure returns (bool) {
+        return false;
+    }
+
+    function requireBallotConfiguration(address, address) external pure {}
 
     function evaluateOutcome(
         ReferendumTypes.ReferendumClass,

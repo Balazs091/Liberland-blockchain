@@ -196,6 +196,38 @@ contract PredeploymentGovernanceReviewTest is Test {
         assertTrue(referenda.referendumExists(app.createCitizenLegislationReferendum(newLaw)));
     }
 
+    function testClosedGovernanceVoteCanRestoreItsOwnStakeLedgerAfterCutover() public {
+        ReferendumTypes.ModuleGovernanceProposal memory rollback =
+            _module("reconcile-stake", KernelModuleIds.STAKE_REGISTRY, address(stake));
+        vm.prank(ALICE);
+        bytes32 id = app.createCitizenModuleGovernanceReferendum(rollback);
+        _vote(id, ALICE);
+        _vote(id, BOB);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IReferendumRegistry.ReferendumNotReady.selector, id, rollback.endTime, uint64(block.timestamp)
+            )
+        );
+        referenda.certifyClosedVoting(id);
+
+        StakeRegistry replacement = new StakeRegistry(address(kernel));
+        bytes32 forward = _approveModule("replace-stake", KernelModuleIds.STAKE_REGISTRY, address(replacement));
+        uint256 votes = referenda.getReferendum(id).forVotes;
+        assertGe(block.timestamp, rollback.endTime);
+        referenda.certifyClosedVoting(id);
+        assertTrue(referenda.closedVotingCertified(id));
+        _execute(forward);
+        assertEq(kernel.getModule(KernelModuleIds.STAKE_REGISTRY), address(replacement));
+        vm.expectRevert();
+        _vote(id, ALICE);
+        app.finalizeReferendum(id);
+        assertEq(referenda.getReferendum(id).forVotes, votes);
+        bytes32 inverse = referenda.getReferendumResult(id).enactmentActionId;
+        assertEq(timelock.getAction(inverse).targetModuleAddress, address(replacement));
+        _execute(inverse);
+        assertEq(kernel.getModule(KernelModuleIds.STAKE_REGISTRY), address(stake));
+    }
+
     function test_DedicatedElectionPolicyProposalCanPreauthorizeOriginalAddressRollback() public {
         ReferendumTypes.CongressElectionPolicyProposal memory p = ReferendumTypes.CongressElectionPolicyProposal({
             proposalMetadataHash: keccak256("preopened-election-rollback-metadata"),

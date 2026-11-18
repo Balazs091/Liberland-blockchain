@@ -605,6 +605,70 @@ contract ReferendaTest is Test {
         assertEq(referendumRegistry.getVoteReceipt(activeReferendumId, PERSON_ONE_ID).weight, 6_000);
     }
 
+    function testReplacementReferendumAppCannotUseAnotherLedgerForExistingReceipts() public {
+        bytes32 id = _createCitizenReferendum(WALLET_ONE, _defaultProposal("receipt", "proposal", "law"));
+        IdentityRegistry other = new IdentityRegistry(address(kernel));
+        ReferendumApp replacement = new ReferendumApp(
+            address(other),
+            address(legislationRegistry),
+            address(referendumRegistry),
+            address(referendumPolicy),
+            address(router),
+            address(votingPowerPolicy)
+        );
+        vm.prank(address(timelock));
+        kernel.governanceUpdateModule(KernelModuleIds.REFERENDUM_REGISTRY_AUTHORITY, address(replacement));
+        vm.expectRevert(abi.encodeWithSelector(VotingPowerPolicy.InvalidRegistry.selector, address(other)));
+        vm.prank(WALLET_ONE);
+        replacement.castVote(id, ReferendumTypes.VoteOption.For);
+        assertFalse(referendumRegistry.hasVoted(id, PERSON_ONE_ID));
+    }
+
+    function testOpenReferendumKeepsReceiptsAndBlocksFinalizationDuringIdentityCutover() public {
+        ReferendumTypes.LegislationProposal memory proposal = _defaultProposal("maintained-source", "proposal", "law");
+        bytes32 referendumId = _createCitizenReferendum(WALLET_ONE, proposal);
+        vm.prank(WALLET_ONE);
+        referendumApp.castVote(referendumId, ReferendumTypes.VoteOption.For);
+
+        IdentityRegistry next = new IdentityRegistry(address(kernel));
+        vm.prank(address(timelock));
+        kernel.governanceUpdateModule(KernelModuleIds.IDENTITY_REGISTRY, address(next));
+        vm.expectRevert(abi.encodeWithSelector(VotingPowerPolicy.InvalidRegistry.selector, address(identityRegistry)));
+        vm.prank(WALLET_TWO);
+        referendumApp.castVote(referendumId, ReferendumTypes.VoteOption.For);
+        assertFalse(referendumRegistry.hasVoted(referendumId, PERSON_TWO_ID));
+        assertEq(referendumRegistry.getVoteReceipt(referendumId, PERSON_ONE_ID).weight, 6_000);
+
+        vm.prank(address(timelock));
+        kernel.governanceUpdateModule(KernelModuleIds.IDENTITY_REGISTRY, address(identityRegistry));
+        vm.prank(WALLET_TWO);
+        referendumApp.castVote(referendumId, ReferendumTypes.VoteOption.For);
+        vm.warp(proposal.endTime);
+        vm.mockCall(
+            address(citizenEligibilityPolicy),
+            abi.encodeCall(citizenEligibilityPolicy.electorateConfigurationValid, ()),
+            abi.encode(false)
+        );
+        vm.expectRevert(
+            abi.encodeWithSelector(VotingPowerPolicy.InvalidPolicy.selector, address(citizenEligibilityPolicy))
+        );
+        referendumRegistry.certifyClosedVoting(referendumId);
+        assertFalse(referendumRegistry.closedVotingCertified(referendumId));
+        vm.expectRevert(
+            abi.encodeWithSelector(VotingPowerPolicy.InvalidPolicy.selector, address(citizenEligibilityPolicy))
+        );
+        referendumApp.finalizeReferendum(referendumId);
+        assertEq(
+            uint8(referendumRegistry.getReferendum(referendumId).status), uint8(ReferendumTypes.ReferendumStatus.Active)
+        );
+        vm.clearMockedCalls();
+        referendumApp.finalizeReferendum(referendumId);
+        assertEq(
+            uint8(referendumRegistry.getReferendum(referendumId).status),
+            uint8(ReferendumTypes.ReferendumStatus.Succeeded)
+        );
+    }
+
     function test_ElectorateCheckpoint_RejectsUnknownPermissionlessSync() public {
         bytes32 unknownPersonId = keccak256("not-an-identity");
         vm.expectRevert(abi.encodeWithSelector(IElectorateRegistry.UnknownElectoratePerson.selector, unknownPersonId));

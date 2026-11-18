@@ -359,8 +359,9 @@ contract ReferendumApp is IReferendumApp {
 
         // Receipts are person-keyed so a citizen cannot vote twice by rotating their active wallet mid-referendum.
         bytes32 personId = _identityRegistry.resolveWalletToPersonId(msg.sender);
-        uint256 weight = IVotingPowerPolicy(referendumRecord.votingPowerPolicy)
-            .votingPowerAt(msg.sender, referendumRecord.votingPowerSnapshotBlock);
+        IVotingPowerPolicy votingPolicy = IVotingPowerPolicy(referendumRecord.votingPowerPolicy);
+        _requireBallotConfiguration(votingPolicy);
+        uint256 weight = votingPolicy.votingPowerAt(msg.sender, referendumRecord.votingPowerSnapshotBlock);
         if (weight == 0) {
             revert NoVotingPower(msg.sender);
         }
@@ -378,6 +379,9 @@ contract ReferendumApp is IReferendumApp {
             revert ReferendumNotEnded(referendumId, referendumRecord.endTime, uint64(block.timestamp));
         }
         _requireNoPendingSenateVeto(referendumId, referendumRecord);
+        if (!_referendumRegistry.closedVotingCertified(referendumId)) {
+            _requireBallotConfiguration(IVotingPowerPolicy(referendumRecord.votingPowerPolicy));
+        }
 
         ReferendumTypes.PolicyOutcome memory outcome = IReferendumPolicy(referendumRecord.referendumPolicy)
             .evaluateOutcome(
@@ -593,7 +597,12 @@ contract ReferendumApp is IReferendumApp {
                 address(votingPolicy), policyElectorateRegistry, address(electorateRegistry)
             );
         }
+        _requireBallotConfiguration(votingPolicy);
         return electorateRegistry.snapshotAtCurrentEpoch(snapshotBlock);
+    }
+
+    function _requireBallotConfiguration(IVotingPowerPolicy votingPolicy) private view {
+        votingPolicy.requireBallotConfiguration(_governanceRouter.kernel(), address(_identityRegistry));
     }
 
     function _storeLegislationReferendumProposal(

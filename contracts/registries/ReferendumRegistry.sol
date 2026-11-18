@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.38;
 
+import {IReferendumApp} from "../interfaces/IReferendumApp.sol";
+import {IVotingPowerPolicy} from "../interfaces/IVotingPowerPolicy.sol";
 import {IReferendumRegistry} from "../interfaces/IReferendumRegistry.sol";
 import {KernelModule} from "../base/KernelModule.sol";
 import {KernelModuleIds} from "../libraries/KernelModuleIds.sol";
@@ -15,7 +17,12 @@ contract ReferendumRegistry is IReferendumRegistry, KernelModule {
     mapping(bytes32 referendumId => ReferendumTypes.ReferendumRecord referendumRecord) private _referendumRecords;
     mapping(bytes32 referendumId => ReferendumTypes.ReferendumResult referendumResult) private _referendumResults;
     mapping(bytes32 referendumId => ReferendumTypes.BudgetApprovalDetails budgetDetails) private _budgetApprovalDetails;
-    mapping(bytes32 referendumId => uint64 adoptionDelay) private _adoptionDelays;
+
+    struct Schedule {
+        uint64 adoptionDelay;
+        bool closedVotingCertified;
+    }
+    mapping(bytes32 referendumId => Schedule) private _schedules;
     mapping(bytes32 referendumId => mapping(bytes32 voterPersonId => ReferendumTypes.VoteReceipt receipt)) private
         _voteReceipts;
 
@@ -51,7 +58,33 @@ contract ReferendumRegistry is IReferendumRegistry, KernelModule {
 
     /// @inheritdoc IReferendumRegistry
     function adoptionDelayOf(bytes32 referendumId) external view returns (uint64 delaySeconds) {
-        return _adoptionDelays[referendumId];
+        return _schedules[referendumId].adoptionDelay;
+    }
+
+    /// @inheritdoc IReferendumRegistry
+    function closedVotingCertified(bytes32 referendumId) external view returns (bool certified) {
+        return _schedules[referendumId].closedVotingCertified;
+    }
+
+    /// @inheritdoc IReferendumRegistry
+    function certifyClosedVoting(bytes32 referendumId) external {
+        ReferendumTypes.ReferendumRecord storage record = _getActiveReferendum(referendumId);
+        if (block.timestamp < record.endTime) {
+            revert ReferendumNotReady(referendumId, record.endTime, uint64(block.timestamp));
+        }
+        IReferendumApp app = IReferendumApp(_kernel.getModule(KernelModuleIds.REFERENDUM_APP));
+        _requireRegistryAuthority(address(app));
+        if (
+            _kernel.getModule(KernelModuleIds.REFERENDUM_REGISTRY) != address(this)
+                || app.referendumRegistry() != address(this)
+        ) {
+            revert InactiveReferendumRegistry(address(this));
+        }
+        if (_schedules[referendumId].closedVotingCertified) return;
+        IVotingPowerPolicy(record.votingPowerPolicy)
+            .requireBallotConfiguration(address(_kernel), app.identityRegistry());
+        _schedules[referendumId].closedVotingCertified = true;
+        emit ClosedVotingCertified(referendumId);
     }
 
     /// @inheritdoc IReferendumRegistry
@@ -253,7 +286,7 @@ contract ReferendumRegistry is IReferendumRegistry, KernelModule {
             enactedMeasureId: bytes32(0),
             enactmentActionId: bytes32(0)
         });
-        _adoptionDelays[referendumId] = referendumInput.adoptionDelay;
+        _schedules[referendumId].adoptionDelay = referendumInput.adoptionDelay;
 
         emit ReferendumCreated(
             referendumId,

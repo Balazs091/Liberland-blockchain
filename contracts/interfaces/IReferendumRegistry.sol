@@ -7,6 +7,7 @@ import {ReferendumTypes} from "../types/ReferendumTypes.sol";
 /// @title IReferendumRegistry
 /// @notice Stable fact registry for referendum proposals, vote receipts, and result snapshots.
 interface IReferendumRegistry is IKernelModule {
+    error InactiveReferendumRegistry(address registry);
     error InvalidEnactedMeasureId(bytes32 referendumId, bytes32 measureId);
     error InvalidLegislationTier(uint8 legislationTier);
     error InvalidProposalMetadataHash(bytes32 metadataHash);
@@ -34,6 +35,17 @@ interface IReferendumRegistry is IKernelModule {
     error UnauthorizedReferendumRegistryCaller(address caller);
     error UnexpectedEnactedMeasureId(bytes32 referendumId, bytes32 measureId);
     error VotingClosed(bytes32 referendumId, uint64 startTime, uint64 endTime, uint64 currentTime);
+
+    event ClosedVotingCertified(bytes32 indexed referendumId);
+
+    /// @notice Records that voting is closed and its original live sources still match the current application.
+    /// @dev Anyone may certify. Certification does not approve the outcome, queue execution or affect vetoes.
+    /// @param referendumId The ended, active referendum.
+    function certifyClosedVoting(bytes32 referendumId) external;
+
+    /// @notice Returns whether closed voting was certified before replacing its source ledgers.
+    /// @param referendumId The referendum to inspect.
+    function closedVotingCertified(bytes32 referendumId) external view returns (bool certified);
 
     event ReferendumCreated(
         bytes32 indexed referendumId,
