@@ -11,7 +11,7 @@ The Sepolia demo is a separate deployment path documented in `docs/Sepolia-Demo-
 
 ## Justice genesis option
 
-Set `JUSTICE_ENABLED=true` for the collective justice profile. Provide the adopted charter and the five
+Both genesis stages require an explicit profile. Set `JUSTICE_ENABLED=true` for collective justice or `false` for legacy civic review. Provide the adopted charter and the five
 rosters of genesis person IDs using the justice variables in the environment example. Use the same charter
 and roster inputs for preparation and completion. Verify the identity writer, justice app, membership,
 decision and compensation addresses in the manifest. The legacy civic reviewers apply to the legacy
@@ -32,8 +32,11 @@ publication and evidence retention off-chain; different addresses alone are not 
 The manifest exports `civicAppealReview` and `civicReviewer0` through `civicReviewer4`. Verify the kernel's
 `CIVIC_APPEAL_AUTHORITY` pointer, the committee's `identityApp()` binding and all five `reviewerAt(i)` values.
 Appoint operational, independently controlled Identity and Finance clerks through the normal authorized workflow
-before starting two-officer cases or payments. A Finance clerk may approve or route a sensitive admin proposal;
-no officer can provide both approvals. See [Governance](Governance.md) for ruling deadlines and rotation.
+before starting two-officer cases or payments. For payouts, the proposer and approver each need the active wallet
+of a different verified person. Confirm both identities on the genesis roll or complete ordinary verification
+before the first payment. A Finance clerk can approve and route a sensitive admin proposal. If an officer uses a
+multisig, the appointing authority must verify that its signers cannot also control the other officer’s wallet.
+See [Governance](Governance.md) for ruling deadlines and rotation.
 
 For both deployment profiles, link the Land Office administrator to a verified identity's active wallet and appoint
 a Land Office clerk from a different verified identity with an independently controlled active wallet. Use the

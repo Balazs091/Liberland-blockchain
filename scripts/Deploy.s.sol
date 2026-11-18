@@ -395,7 +395,7 @@ contract Deploy is DeploymentScriptBase {
     }
 
     function _loadJusticeSettings() internal {
-        _justiceEnabled = vm.envOr("JUSTICE_ENABLED", false);
+        _justiceEnabled = vm.envBool("JUSTICE_ENABLED");
         if (!_justiceEnabled) return;
 
         uint256 termEndsAt = vm.envUint("JUSTICE_TERM_END_TIMESTAMP");

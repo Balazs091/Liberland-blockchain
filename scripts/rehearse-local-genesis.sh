@@ -26,6 +26,8 @@ export USDC_TOKEN='0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48'
 audit_usdc_runtime=$(forge inspect contracts/mocks/MockUSDC.sol:MockUSDC deployedBytecode)
 cast rpc anvil_setCode "$USDC_TOKEN" "$audit_usdc_runtime" --rpc-url "$audit_rpc" > ../evidence/rehearsal-usdc-fixture.json
 test "$(cast call "$LLM_TOKEN" 'totalSupply()(uint256)' --rpc-url "$audit_rpc" | cut -d ' ' -f 1)" = "$LLM_GENESIS_SUPPLY"
+# This rehearsal checks the legacy civic appeal committee after completion.
+export JUSTICE_ENABLED=false
 export FINANCE_ADMIN=$(printf '0x%040x' 4097)
 export IDENTITY_ADMIN=$(printf '0x%040x' 4098)
 export LAND_ADMIN=$(printf '0x%040x' 4099)
