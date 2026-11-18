@@ -20,6 +20,9 @@ the lending asset to canonical Ethereum L1 USDC. Exact token code/controller ver
 - Outbound transfers require the recipient's balance to increase by the exact requested amount; fee-on-transfer and
   otherwise non-exact assets revert instead of silently underpaying the recipient.
 - `ContributionReward` payouts are LLM-only, Finance-admin-proposed, independently officer-approved, evidence-backed, and use the sensitive queue delay.
+- The proposer and approver each sign from the active wallet of a different verified person. The executor rechecks
+  both identities and appointments before routing. Each approval records the identity registry, person and appointment
+  together. Reassigning a wallet to a new person requires fresh approval.
 - An office cancellation of a routed payout first cancels its queued timelock action; only then may `PayoutQueue`
   mark it canceled and release the budget commitment. If the Senate has already canceled the action,
   `OfficeExecutor.cancelPayout` instead synchronizes the existing cancellation, preserves the `Vetoed` outcome,
@@ -52,6 +55,10 @@ settlement after writer rotation; only the current accounting authority can make
 and original writer must obey the stable execution receipt: `releaseBudget` rejects a paid commitment, while
 `recordDisbursement` requires payment. Paid committed capacity can become spent, never released for reuse.
 
+Before replacing an office registry, finish or cancel pending requests. Office actions require the executor’s
+pinned office registry to remain current. After a replacement, switch to its compatible executor. Anyone can still
+synchronize a previously routed request on its original queue.
+
 Before queue/executor/vault replacement, inventory proposed and routed requests. `OfficeExecutor` immutably pins
 its queue, so moving only the kernel `PAYOUT_QUEUE` ID does not redirect it. Prefer completing/canceling requests
 before transition. Unexecuted actions pinned to a replaced vault cannot silently execute on its successor; cancel
@@ -75,6 +82,7 @@ LLM. Finance clerks cannot propose this class but may supply the independent app
 
 `LLMStakingVault` holds the LLM backing every redeemable active-stake unit in `StakeRegistry`.
 
+- deposits, credits and withdrawals require the vault and both its identity and stake registries to be current
 - deposits check the exact token balance delta
 - a person ID must already exist before stake can be credited
 - genesis credits can consume only already funded backing surplus
@@ -93,6 +101,8 @@ verify handoff before treating the successor as operational; a pointer vote alon
 ## Stake-backed lending pool
 
 `USDCLendingPoolApp` lets anyone supply stablecoins and lets currently eligible citizens borrow against active LLM stake above their required retained floor. Stake liens raise that floor, so borrowed-against stake cannot be unstaked or slashed. Anyone may call `repayFor(personId, amount)`, allowing debt repayment after the borrower's wallet is revoked or migrated.
+
+Suppliers can set the minimum shares they accept with `depositWithMinShares` and the maximum they will burn with `withdrawWithMaxShares`. The pool applies the limit after updating accrued interest. The two-argument deposit and withdrawal accept the execution-time exchange rate.
 
 Debt accounting uses per-person scaled debt under one global RAY (`1e27`) borrow index. Interest compounds
 deterministically through that index instead of being accrued independently per borrower. `currentDebtOf(personId)`
@@ -209,6 +219,11 @@ commitments after replacement, not reserve new budget capacity.
 
 See [Upgrade and Liveness](Upgrade-And-Liveness.md) for dependency closure, temporary transition availability,
 individually executable batch members and the retained governance recovery limits.
+
+Congress and ministry wallet-funded decisions require the current DecisionApp and identity registry, plus the
+current Congress or office registry for the respective decision. Congress office actions also require the current
+office registry. Before replacing DecisionApp, list pending decisions and revoke unspent token allowances. The
+source can still withdraw its explicit consent on the retired app. Prepare outstanding business on the successor.
 
 ## Ministry treasury
 

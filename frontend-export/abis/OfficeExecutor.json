@@ -447,6 +447,17 @@
   },
   {
     "type": "error",
+    "name": "InactiveOfficeRegistry",
+    "inputs": [
+      {
+        "name": "registry",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "InvalidBootstrapAuthority",
     "inputs": [
       {
@@ -528,6 +539,17 @@
         "name": "actionClass",
         "type": "uint8",
         "internalType": "enum OfficeTypes.OfficeActionClass"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "UnverifiedPayoutOfficer",
+    "inputs": [
+      {
+        "name": "officer",
+        "type": "address",
+        "internalType": "address"
       }
     ]
   }

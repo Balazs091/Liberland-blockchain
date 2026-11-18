@@ -138,11 +138,12 @@ Shared administration concentrates the powers of the appointed offices. The main
 distinct initial admin addresses and production operations require independent controllers; the registry does not
 enforce continuing cross-office separation. Different addresses alone do not prove independent control.
 
-Every Finance payout requires an immutable proposal plus `approvePayout` from a distinct current officer.
+Every Finance payout requires an immutable proposal plus `approvePayout` from a second officer. Both must act
+through the active wallets of distinct verified people.
 The original proposer's spending class, asset limits, exact policy reference and appointment must remain valid
 at routing. The second officer may be a clerk, including for admin-proposed sensitive payouts. Grants,
 contribution rewards and capital expenditure still require an admin proposal; ordinary clerk proposals retain
-their per-payout limits. Both known-person separation and appointment IDs are rechecked before routing.
+their per-payout limits. Routing rechecks the original people, their wallet links, verification and appointment IDs.
 The proposer or approver may withdraw the second approval before routing. Once routed, cancel the queued action
 through the existing cancellation path; revoking an officer alone does not cancel a historical queued action.
 

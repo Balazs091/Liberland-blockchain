@@ -15,6 +15,8 @@ interface IOfficeExecutor {
     error UnauthorizedOfficeAction(address caller, bytes32 officeId, OfficeTypes.OfficeActionClass actionClass);
     error OfficeActionOfficeMismatch(bytes32 expectedOfficeId, bytes32 actualOfficeId);
     error DistinctPayoutOfficerRequired(bytes32 requestId);
+    error UnverifiedPayoutOfficer(address officer);
+    error InactiveOfficeRegistry(address registry);
     error PayoutApprovalRequired(bytes32 requestId);
     error StalePayoutAuthorization(bytes32 requestId, address officer);
 
@@ -42,7 +44,7 @@ interface IOfficeExecutor {
     ) external returns (bytes32 actionId);
 
     function proposePayout(bytes32 officeId, TreasuryTypes.DisbursementRequestInput calldata input) external;
-    /// @notice Records a distinct current officer's approval of the exact immutable payout, including evidence.
+    /// @notice Records a second verified person's approval of the exact immutable payout, including evidence.
     /// @dev Sensitive payouts retain the proposing admin's spending authorization; the second reviewer may be a clerk.
     function approvePayout(bytes32 officeId, bytes32 requestId) external;
     /// @notice Withdraws a proposed payout's approval. The recorded approver or proposer may withdraw it.

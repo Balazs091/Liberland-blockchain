@@ -18,6 +18,8 @@ contract HighSeverityElectorateTest is IdentityStakePoliciesTest {
         LLMToken token = new LLMToken();
         LLMStakingVault vault =
             new LLMStakingVault(address(kernel), address(identityRegistry), address(stakeRegistry), address(token));
+        kernel.bootstrapSetModule(KernelModuleIds.IDENTITY_REGISTRY, address(identityRegistry));
+        kernel.bootstrapSetModule(KernelModuleIds.STAKE_REGISTRY, address(stakeRegistry));
         kernel.bootstrapSetModule(KernelModuleIds.LLM_STAKING_VAULT, address(vault));
         kernel.disableBootstrapAuthority();
         token.mint(address(vault), MINIMUM_CITIZEN_STAKE);

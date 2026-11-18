@@ -29,6 +29,7 @@ interface IDecisionApp {
     error MinistryOfficeNotFound(bytes32 officeId);
     error MinistryFundingAuthorityMismatch(address expectedAuthority, address configuredAuthority);
     error InvalidRegistry(address registryAddress);
+    error InactiveDecisionModule(bytes32 moduleId);
     error InvalidToken(address tokenAddress);
     error NoActiveCongressTerm();
     error NotActiveCongressMember(address caller);

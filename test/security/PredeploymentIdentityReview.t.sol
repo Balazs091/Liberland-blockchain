@@ -368,6 +368,8 @@ contract PredeploymentCabinetReviewTest is Test {
         LiberlandMerit token = new LiberlandMerit(address(this), 1e18);
         LLMStakingVault vault = new LLMStakingVault(address(kernel), address(identity), address(stake), address(token));
         decisions = new DecisionApp(address(congress), address(identity), address(offices), address(vault));
+        kernel.governanceRegisterModule(KernelModuleIds.OFFICE_REGISTRY, address(offices));
+        kernel.governanceRegisterModule(KernelModuleIds.CONGRESS_CANDIDATE_REGISTRY, address(congress));
         kernel.governanceRegisterModule(KernelModuleIds.DECISION_APP, address(decisions));
         decisionId = keccak256("predeployment.register-office");
         vm.prank(_member(1));

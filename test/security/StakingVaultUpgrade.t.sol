@@ -98,6 +98,22 @@ contract StakingVaultUpgradeTest is Test {
         assertEq(token.balanceOf(address(incompatible)), 0);
     }
 
+    function test_ActiveVaultRequiresBothCurrentLedgers() public {
+        kernel.governanceUpdateModule(KernelModuleIds.IDENTITY_REGISTRY, address(new IdentityRegistry(address(kernel))));
+        vm.prank(CITIZEN);
+        vm.expectRevert(abi.encodeWithSelector(ILLMStakingVault.InactiveStakingVault.selector, address(original)));
+        original.unstake();
+        kernel.governanceUpdateModule(KernelModuleIds.IDENTITY_REGISTRY, address(identities));
+        kernel.governanceUpdateModule(KernelModuleIds.STAKE_REGISTRY, address(new StakeRegistry(address(kernel))));
+        vm.expectRevert(abi.encodeWithSelector(ILLMStakingVault.InactiveStakingVault.selector, address(original)));
+        original.stakeFor(PERSON, 1);
+        assertEq(stakes.totalActiveStake(), token.balanceOf(address(original)));
+        kernel.governanceUpdateModule(KernelModuleIds.STAKE_REGISTRY, address(stakes));
+        vm.prank(CITIZEN);
+        (uint256 amount,) = original.unstake();
+        assertGt(amount, 0);
+    }
+
     function test_FactRegistryRepointNeedsSeparateMigrationNotThisHandoff() public {
         LLMStakingVault successor = _newVault();
         kernel.governanceUpdateModule(KernelModuleIds.LLM_STAKING_VAULT, address(successor));

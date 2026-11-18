@@ -1058,6 +1058,17 @@
   },
   {
     "type": "error",
+    "name": "InactiveDecisionModule",
+    "inputs": [
+      {
+        "name": "moduleId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "InvalidDecisionAction",
     "inputs": [
       {

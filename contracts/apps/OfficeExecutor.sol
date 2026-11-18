@@ -13,11 +13,13 @@ import {ITreasurySpendingPolicy} from "../interfaces/ITreasurySpendingPolicy.sol
 import {GovernanceTypes} from "../types/GovernanceTypes.sol";
 import {OfficeTypes} from "../types/OfficeTypes.sol";
 import {TreasuryTypes} from "../types/TreasuryTypes.sol";
+import {VerifiedOfficer} from "../libraries/VerifiedOfficer.sol";
 import {KernelModuleIds} from "../libraries/KernelModuleIds.sol";
 
 /// @title OfficeExecutor
 /// @notice Explicit office-role executor for office administration and treasury payout routing.
 contract OfficeExecutor is IOfficeExecutor {
+    IConstitutionKernel private immutable _kernel;
     IOfficeRegistry private immutable _officeRegistry;
     IPayoutQueue private immutable _payoutQueue;
     IGovernanceRouter private immutable _governanceRouter;
@@ -51,6 +53,7 @@ contract OfficeExecutor is IOfficeExecutor {
             revert InvalidBootstrapAuthority(bootstrapAuthority_);
         }
 
+        _kernel = IConstitutionKernel(IGovernanceRouter(governanceRouterAddress).kernel());
         _officeRegistry = IOfficeRegistry(officeRegistryAddress);
         _payoutQueue = IPayoutQueue(payoutQueueAddress);
         _governanceRouter = IGovernanceRouter(governanceRouterAddress);
@@ -67,6 +70,7 @@ contract OfficeExecutor is IOfficeExecutor {
         external
     {
         _requireBootstrapAuthority(msg.sender);
+        _requireCurrentOfficeRegistry();
         _officeRegistry.registerOffice(officeId, kind, name, admin);
     }
 
@@ -160,6 +164,7 @@ contract OfficeExecutor is IOfficeExecutor {
             noteURI: input.noteURI
         });
 
+        (, bytes32 authorizationId) = _payoutOfficerAuthorization(officeId, msg.sender);
         _payoutQueue.proposePayout(
             normalizedInput,
             uint64(block.timestamp)
@@ -167,7 +172,7 @@ contract OfficeExecutor is IOfficeExecutor {
                     officeId, officeRole, input.disbursementType, input.asset, input.amount
                 ),
             msg.sender,
-            _officeRegistry.authorizationId(officeId, msg.sender)
+            authorizationId
         );
     }
 
@@ -176,9 +181,8 @@ contract OfficeExecutor is IOfficeExecutor {
         _authorizeOfficeAction(officeId, msg.sender, OfficeTypes.OfficeActionClass.RoutePayout);
         TreasuryTypes.DisbursementRequest memory request = _payoutQueue.getDisbursementRequest(requestId);
         if (request.officeId != officeId) revert OfficeActionOfficeMismatch(officeId, request.officeId);
-        _requireCurrentPayoutProposer(request);
-        _requireDistinctPayoutOfficers(requestId, request.proposer, msg.sender);
-        _payoutQueue.setPayoutApproval(requestId, msg.sender, _officeRegistry.authorizationId(officeId, msg.sender));
+        bytes32 authorizationId = _reviewPayoutOfficers(request, msg.sender);
+        _payoutQueue.setPayoutApproval(requestId, msg.sender, authorizationId);
     }
 
     /// @inheritdoc IOfficeExecutor
@@ -197,13 +201,11 @@ contract OfficeExecutor is IOfficeExecutor {
         if (request.officeId != officeId) {
             revert OfficeActionOfficeMismatch(officeId, request.officeId);
         }
-        _requireCurrentPayoutProposer(request);
         if (request.approver == address(0)) revert PayoutApprovalRequired(requestId);
         _authorizeOfficeAction(officeId, request.approver, OfficeTypes.OfficeActionClass.RoutePayout);
-        if (_officeRegistry.authorizationId(officeId, request.approver) != request.approverAuthorizationId) {
+        if (_reviewPayoutOfficers(request, request.approver) != request.approverAuthorizationId) {
             revert StalePayoutAuthorization(requestId, request.approver);
         }
-        _requireDistinctPayoutOfficers(requestId, request.proposer, request.approver);
 
         GovernanceTypes.TreasuryDisbursementPayload memory payload = _payoutQueue.prepareRouting(requestId);
 
@@ -223,10 +225,15 @@ contract OfficeExecutor is IOfficeExecutor {
         _payoutQueue.confirmRouted(requestId, actionId);
     }
 
-    function _requireCurrentPayoutProposer(TreasuryTypes.DisbursementRequest memory request) private view {
+    function _reviewPayoutOfficers(TreasuryTypes.DisbursementRequest memory request, address approver)
+        private
+        view
+        returns (bytes32)
+    {
         (, OfficeTypes.OfficeRole role) =
             _authorizeOfficeAction(request.officeId, request.proposer, OfficeTypes.OfficeActionClass.ProposePayout);
-        if (_officeRegistry.authorizationId(request.officeId, request.proposer) != request.proposerAuthorizationId) {
+        (bytes32 proposerPerson, bytes32 proposerId) = _payoutOfficerAuthorization(request.officeId, request.proposer);
+        if (proposerId != request.proposerAuthorizationId) {
             revert StalePayoutAuthorization(request.requestId, request.proposer);
         }
         ITreasurySpendingPolicy policy = _currentTreasurySpendingPolicy();
@@ -239,17 +246,20 @@ contract OfficeExecutor is IOfficeExecutor {
         ) {
             revert StalePayoutAuthorization(request.requestId, request.proposer);
         }
+        (bytes32 approverPerson, bytes32 approverId) = _payoutOfficerAuthorization(request.officeId, approver);
+        if (proposerPerson == approverPerson) revert DistinctPayoutOfficerRequired(request.requestId);
+        return approverId;
     }
 
-    function _requireDistinctPayoutOfficers(bytes32 requestId, address proposer, address approver) private view {
-        if (proposer == approver) revert DistinctPayoutOfficerRequired(requestId);
-        IIdentityRegistry registry = IIdentityRegistry(
-            IConstitutionKernel(_officeRegistry.kernel()).getModule(KernelModuleIds.IDENTITY_REGISTRY)
-        );
-        bytes32 proposerPerson = registry.resolveWalletToPersonId(proposer);
-        if (proposerPerson != bytes32(0) && proposerPerson == registry.resolveWalletToPersonId(approver)) {
-            revert DistinctPayoutOfficerRequired(requestId);
-        }
+    function _payoutOfficerAuthorization(bytes32 officeId, address officer)
+        private
+        view
+        returns (bytes32 personId, bytes32 authorizationId)
+    {
+        IIdentityRegistry registry = IIdentityRegistry(_kernel.getModule(KernelModuleIds.IDENTITY_REGISTRY));
+        personId = VerifiedOfficer.personId(registry, officer);
+        if (personId == bytes32(0)) revert UnverifiedPayoutOfficer(officer);
+        authorizationId = keccak256(abi.encode(registry, personId, _officeRegistry.authorizationId(officeId, officer)));
     }
 
     /// @inheritdoc IOfficeExecutor
@@ -262,9 +272,7 @@ contract OfficeExecutor is IOfficeExecutor {
         }
 
         if (request.state == TreasuryTypes.DisbursementState.Queued) {
-            IActionTimelock timelock = IActionTimelock(
-                IConstitutionKernel(_governanceRouter.kernel()).getModule(KernelModuleIds.ACTION_TIMELOCK)
-            );
+            IActionTimelock timelock = IActionTimelock(_kernel.getModule(KernelModuleIds.ACTION_TIMELOCK));
             if (timelock.getActionState(request.actionId) == GovernanceTypes.ActionState.Canceled) {
                 // Preserve the external veto outcome and release its budget without attempting cancellation twice.
                 _payoutQueue.syncPayoutState(requestId);
@@ -280,6 +288,7 @@ contract OfficeExecutor is IOfficeExecutor {
         view
         returns (OfficeTypes.OfficeRecord memory officeRecord, OfficeTypes.OfficeRole officeRole)
     {
+        _requireCurrentOfficeRegistry();
         officeRecord = _officeRegistry.getOfficeRecord(officeId);
         officeRole = _officeRegistry.roleOf(officeId, caller);
 
@@ -296,6 +305,7 @@ contract OfficeExecutor is IOfficeExecutor {
         address caller,
         OfficeTypes.OfficeActionClass actionClass
     ) private view {
+        _requireCurrentOfficeRegistry();
         OfficeTypes.OfficeRecord memory officeRecord = _officeRegistry.getOfficeRecord(officeId);
         if (
             officeRecord.officeId == bytes32(0) || !_officeRegistry.isOfficeAdminAppointment(officeId, caller)
@@ -303,6 +313,12 @@ contract OfficeExecutor is IOfficeExecutor {
                     .isActionAuthorized(officeRecord.kind, OfficeTypes.OfficeRole.Admin, actionClass)
         ) {
             revert UnauthorizedOfficeAction(caller, officeId, actionClass);
+        }
+    }
+
+    function _requireCurrentOfficeRegistry() private view {
+        if (_kernel.getModule(KernelModuleIds.OFFICE_REGISTRY) != address(_officeRegistry)) {
+            revert InactiveOfficeRegistry(address(_officeRegistry));
         }
     }
 
@@ -316,14 +332,10 @@ contract OfficeExecutor is IOfficeExecutor {
     }
 
     function _currentOfficePermissionPolicy() private view returns (IOfficePermissionPolicy policy) {
-        return IOfficePermissionPolicy(
-            IConstitutionKernel(_governanceRouter.kernel()).getModule(KernelModuleIds.OFFICE_PERMISSION_POLICY)
-        );
+        return IOfficePermissionPolicy(_kernel.getModule(KernelModuleIds.OFFICE_PERMISSION_POLICY));
     }
 
     function _currentTreasurySpendingPolicy() private view returns (ITreasurySpendingPolicy policy) {
-        return ITreasurySpendingPolicy(
-            IConstitutionKernel(_governanceRouter.kernel()).getModule(KernelModuleIds.TREASURY_SPENDING_POLICY)
-        );
+        return ITreasurySpendingPolicy(_kernel.getModule(KernelModuleIds.TREASURY_SPENDING_POLICY));
     }
 }

@@ -54,11 +54,7 @@ contract LLMStakingVault is ILLMStakingVault, KernelModule, ReentrancyGuard {
     /// @inheritdoc ILLMStakingVault
     function handoffBacking() external nonReentrant returns (uint256 amount) {
         address successor = _kernel.getModule(KernelModuleIds.LLM_STAKING_VAULT);
-        if (
-            successor == address(this)
-                || _kernel.getModule(KernelModuleIds.IDENTITY_REGISTRY) != address(_identityRegistry)
-                || _kernel.getModule(KernelModuleIds.STAKE_REGISTRY) != address(_stakeRegistry)
-        ) revert IncompatibleVaultSuccessor(successor);
+        if (successor == address(this) || !_currentLedgers()) revert IncompatibleVaultSuccessor(successor);
         ILLMStakingVault nextVault = ILLMStakingVault(successor);
         if (
             nextVault.kernel() != address(_kernel) || nextVault.token() != address(_token)
@@ -197,9 +193,14 @@ contract LLMStakingVault is ILLMStakingVault, KernelModule, ReentrancyGuard {
     }
 
     function _requireCurrentVault() private view {
-        if (!_isModuleCaller(KernelModuleIds.LLM_STAKING_VAULT, address(this))) {
+        if (!_isModuleCaller(KernelModuleIds.LLM_STAKING_VAULT, address(this)) || !_currentLedgers()) {
             revert InactiveStakingVault(address(this));
         }
+    }
+
+    function _currentLedgers() private view returns (bool) {
+        return _kernel.getModule(KernelModuleIds.IDENTITY_REGISTRY) == address(_identityRegistry)
+            && _kernel.getModule(KernelModuleIds.STAKE_REGISTRY) == address(_stakeRegistry);
     }
 
     function _requireIdentity(bytes32 personId) private view {

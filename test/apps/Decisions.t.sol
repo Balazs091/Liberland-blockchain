@@ -83,6 +83,9 @@ contract DecisionsTest is Test {
         _registerIdentity(RECIPIENT_PERSON_ID, TREASURY_RECIPIENT);
         _registerOffice(FINANCE_OFFICE_ID, OfficeTypes.OfficeKind.MinistryOfFinance, "Ministry of Finance");
         kernel.bootstrapSetModule(KernelModuleIds.IDENTITY_REGISTRY, address(identityRegistry));
+        kernel.bootstrapSetModule(KernelModuleIds.OFFICE_REGISTRY, address(officeRegistry));
+        kernel.bootstrapSetModule(KernelModuleIds.STAKE_REGISTRY, address(stakeRegistry));
+        kernel.bootstrapSetModule(KernelModuleIds.CONGRESS_CANDIDATE_REGISTRY, address(congressCandidateRegistry));
         _registerIdentity(bytes32(uint256(1)), CONGRESS_MEMBER_ONE);
         _registerIdentity(bytes32(uint256(2)), CONGRESS_MEMBER_TWO);
         _registerIdentity(bytes32(uint256(3)), CONGRESS_MEMBER_THREE);
@@ -211,6 +214,41 @@ contract DecisionsTest is Test {
         assertEq(executed.executedBy, address(this));
     }
 
+    function test_RetiredDecisionAppRefusesExecutionAndPreservesSourceRevocation() public {
+        bytes32 decisionId = keccak256("decision.cutover");
+        vm.prank(CONGRESS_MEMBER_ONE);
+        decisionApp.createCongressTokenTransferDecision(
+            decisionId, CONGRESS_SOURCE, address(usdc), TREASURY_RECIPIENT, 1e6, keccak256("budget"), ""
+        );
+        vm.prank(CONGRESS_MEMBER_TWO);
+        decisionApp.supportCongressDecision(decisionId);
+        vm.prank(CONGRESS_SOURCE);
+        decisionApp.authorizeCongressDecisionSource(decisionId);
+        kernel.bootstrapSetModule(KernelModuleIds.DECISION_APP, address(new MockModule(keccak256("successor"))));
+        vm.expectRevert(
+            abi.encodeWithSelector(IDecisionApp.InactiveDecisionModule.selector, KernelModuleIds.DECISION_APP)
+        );
+        decisionApp.executeCongressDecision(decisionId);
+        vm.prank(CONGRESS_SOURCE);
+        decisionApp.revokeCongressDecisionSource(decisionId);
+        assertFalse(decisionApp.isCongressDecisionSourceAuthorized(decisionId));
+    }
+
+    function test_MinistryDecisionRequiresCurrentOfficeRegistry() public {
+        bytes32 decisionId = keccak256("decision.office-cutover");
+        vm.prank(MINISTER_OF_FINANCE);
+        decisionApp.prepareMinistryTokenTransferDecision(
+            FINANCE_OFFICE_ID, decisionId, address(usdc), TREASURY_RECIPIENT, 1e6, keccak256("budget"), ""
+        );
+        kernel.bootstrapSetModule(KernelModuleIds.OFFICE_REGISTRY, address(new OfficeRegistry(address(kernel))));
+        vm.prank(MINISTER_OF_FINANCE);
+        vm.expectRevert(
+            abi.encodeWithSelector(IDecisionApp.InactiveDecisionModule.selector, KernelModuleIds.OFFICE_REGISTRY)
+        );
+        decisionApp.executeMinistryDecision(decisionId);
+        assertEq(uint256(decisionApp.getDecision(decisionId).status), uint256(DecisionTypes.DecisionStatus.Prepared));
+    }
+
     function test_CongressDecision_SourceCanRevokeExactDecisionBeforeExecution() public {
         bytes32 decisionId = keccak256("decision.congress.revoked-source");
         uint256 amount = 100_000e6;
@@ -246,7 +284,6 @@ contract DecisionsTest is Test {
 
     function test_CongressDecision_FundsMinistryTreasuryAfterMajoritySupport() public {
         MinistryTreasury ministryTreasury = new MinistryTreasury(address(kernel));
-        kernel.bootstrapSetModule(KernelModuleIds.OFFICE_REGISTRY, address(officeRegistry));
         kernel.bootstrapSetModule(KernelModuleIds.MINISTRY_TREASURY, address(ministryTreasury));
         // DecisionApp is the Congress-decision funding authority the ministry treasury accepts.
         kernel.bootstrapSetModule(KernelModuleIds.MINISTRY_TREASURY_FUNDING_AUTHORITY, address(decisionApp));

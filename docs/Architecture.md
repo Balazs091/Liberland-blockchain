@@ -284,8 +284,8 @@ arbitrary token-call function; official rewards spend existing reserves. See [Pr
 
 Treasury spending uses an explicit per-asset policy allowlist. Budget approvals use Law-tier referenda but record
 budget envelopes, not LegislationRegistry entries. Ordinary public repeal therefore does not revoke an envelope
-or its queued payouts; this is the retained budget lifecycle. Payouts record an actual proposer and distinct approving officer, bound to their office appointments. Routing
-revalidates both appointments and the proposer's spending policy; known wallets of one person cannot approve twice. At execution, `TreasuryVault` independently matches the
+or its queued payouts; this is the retained budget lifecycle. Each payout records its proposer and a second approving officer. Both must use the active wallets of distinct
+verified people. Routing rechecks those identities, their appointments and the proposer's spending policy. At execution, `TreasuryVault` independently matches the
 request ID, budget ID, amount, and asset against the stable budget registry commitment and rejects tokens whose
 recipient balance delta is not the exact requested amount.
 

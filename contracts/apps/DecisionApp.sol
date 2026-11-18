@@ -26,6 +26,7 @@ import {OfficeTypes} from "../types/OfficeTypes.sol";
 contract DecisionApp is IDecisionApp, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
+    IConstitutionKernel private immutable _kernel;
     ICongressCandidateRegistry private immutable _congressCandidateRegistry;
     IIdentityRegistry private immutable _identityRegistry;
     IOfficeRegistry private immutable _officeRegistry;
@@ -74,10 +75,13 @@ contract DecisionApp is IDecisionApp, ReentrancyGuard {
             IIdentityRegistry(identityRegistryAddress).kernel() != kernelAddress
                 || IOfficeRegistry(officeRegistryAddress).kernel() != kernelAddress
                 || IStakeRegistry(stakeRegistryAddress).kernel() != kernelAddress
+                || stakingVault_.kernel() != kernelAddress
+                || stakingVault_.identityRegistry() != identityRegistryAddress
         ) {
             revert InvalidRegistry(address(0));
         }
 
+        _kernel = IConstitutionKernel(kernelAddress);
         _congressCandidateRegistry = congressCandidateRegistry_;
         _identityRegistry = IIdentityRegistry(identityRegistryAddress);
         _officeRegistry = IOfficeRegistry(officeRegistryAddress);
@@ -303,6 +307,9 @@ contract DecisionApp is IDecisionApp, ReentrancyGuard {
         }
 
         DecisionTypes.DecisionAction action = record.action;
+        if (action != DecisionTypes.DecisionAction.ERC20Transfer) {
+            _requireCurrentModule(KernelModuleIds.OFFICE_REGISTRY, address(_officeRegistry));
+        }
         if (
             action != DecisionTypes.DecisionAction.ERC20Transfer
                 && action != DecisionTypes.DecisionAction.RegisterOffice
@@ -328,8 +335,7 @@ contract DecisionApp is IDecisionApp, ReentrancyGuard {
             // Credit the office directly: the MinistryTreasury pulls the source's approved tokens in a single
             // transfer (this app is its gating funding authority, so only a Congress-approved decision can trigger
             // the pull). Resolving the treasury live means a governed repoint is honored without changing this app.
-            address ministryTreasury =
-                IConstitutionKernel(_congressCandidateRegistry.kernel()).getModule(KernelModuleIds.MINISTRY_TREASURY);
+            address ministryTreasury = _kernel.getModule(KernelModuleIds.MINISTRY_TREASURY);
             IMinistryTreasury(ministryTreasury).fund(record.officeId, record.token, record.source, record.amount);
         } else {
             // registerOffice is a trusted intra-system call into the OfficeRegistry (no external hooks); it
@@ -620,6 +626,7 @@ contract DecisionApp is IDecisionApp, ReentrancyGuard {
     }
 
     function _requireCongressDecisionTerm(DecisionTypes.DecisionRecord storage record) private view {
+        _requireDecisionAuthority(KernelModuleIds.CONGRESS_CANDIDATE_REGISTRY, address(_congressCandidateRegistry));
         uint256 currentCycleId = _congressCandidateRegistry.getCurrentOfficeTerm().cycleId;
         if (currentCycleId != record.congressCycleId) {
             revert CongressDecisionTermChanged(record.decisionId, record.congressCycleId, currentCycleId);
@@ -631,6 +638,7 @@ contract DecisionApp is IDecisionApp, ReentrancyGuard {
         view
         returns (OfficeTypes.OfficeRecord memory officeRecord)
     {
+        _requireDecisionAuthority(KernelModuleIds.OFFICE_REGISTRY, address(_officeRegistry));
         officeRecord = _officeRegistry.getOfficeRecord(officeId);
         OfficeTypes.OfficeRole role = _officeRegistry.roleOf(officeId, caller);
         if (role != OfficeTypes.OfficeRole.Admin && role != OfficeTypes.OfficeRole.Clerk) {
@@ -644,9 +652,20 @@ contract DecisionApp is IDecisionApp, ReentrancyGuard {
     }
 
     function _requireCurrentMinister(bytes32 officeId, address caller) private view {
+        _requireDecisionAuthority(KernelModuleIds.OFFICE_REGISTRY, address(_officeRegistry));
         if (_officeRegistry.roleOf(officeId, caller) != OfficeTypes.OfficeRole.Admin) {
             revert NotMinistrySigner(officeId, caller);
         }
+    }
+
+    function _requireDecisionAuthority(bytes32 registryId, address registry) private view {
+        _requireCurrentModule(KernelModuleIds.DECISION_APP, address(this));
+        _requireCurrentModule(KernelModuleIds.IDENTITY_REGISTRY, address(_identityRegistry));
+        _requireCurrentModule(registryId, registry);
+    }
+
+    function _requireCurrentModule(bytes32 moduleId, address expected) private view {
+        if (_kernel.getModule(moduleId) != expected) revert InactiveDecisionModule(moduleId);
     }
 
     function _validateTokenTransfer(address source, address token, address recipient, uint256 amount) private view {
@@ -684,12 +703,11 @@ contract DecisionApp is IDecisionApp, ReentrancyGuard {
         // Fail fast: the funding path must be wired before a decision is prepared, so Congress cannot approve a
         // FundMinistry decision that can never execute. getModule reverts if the treasury or the funding-authority
         // module is unregistered; then require this app is that authority (fund() enforces the same at execution).
-        IConstitutionKernel kernel = IConstitutionKernel(_congressCandidateRegistry.kernel());
-        address ministryTreasury = kernel.getModule(KernelModuleIds.MINISTRY_TREASURY);
+        address ministryTreasury = _kernel.getModule(KernelModuleIds.MINISTRY_TREASURY);
         if (ministryTreasury.code.length == 0) {
             revert InvalidRegistry(ministryTreasury);
         }
-        address fundingAuthority = kernel.getModule(KernelModuleIds.MINISTRY_TREASURY_FUNDING_AUTHORITY);
+        address fundingAuthority = _kernel.getModule(KernelModuleIds.MINISTRY_TREASURY_FUNDING_AUTHORITY);
         if (fundingAuthority != address(this)) {
             revert MinistryFundingAuthorityMismatch(address(this), fundingAuthority);
         }

@@ -118,6 +118,8 @@ contract TreasuryAndOfficesTest is Test {
     function setUp() public {
         _deployFoundation();
         _registerCitizen(SENATOR_ONE_PERSON_ID, SENATOR_ONE, 10_000);
+        _registerCitizen(bytes32(uint256(99)), MINISTER_OF_FINANCE, 1);
+        _registerCitizen(bytes32(uint256(100)), FINANCE_CLERK, 1);
         _registerCitizen(SENATOR_TWO_PERSON_ID, SENATOR_TWO, 12_000);
         presidentRegistry.setPresident(
             SENATOR_ONE,
@@ -829,8 +831,11 @@ contract TreasuryAndOfficesTest is Test {
         assertTrue(officeRegistry.isOfficeAdmin(IDENTITY_OFFICE_ID, SENATOR_ONE));
         assertTrue(officeRegistry.isOfficeAdmin(LAND_OFFICE_ID, SENATOR_ONE));
 
-        // Migration onto a wallet that already administers Finance must not hide the person's other offices.
+        // Migration onto a released wallet that administers Finance preserves the person's other offices.
         vm.startPrank(address(identityAuthority));
+        identityRegistry.setWalletLink(
+            bytes32(uint256(99)), MINISTER_OF_FINANCE, IdentityTypes.WalletLinkStatus.Revoked
+        );
         identityRegistry.setWalletLink(SENATOR_ONE_PERSON_ID, SENATOR_ONE, IdentityTypes.WalletLinkStatus.Revoked);
         identityRegistry.setWalletLink(
             SENATOR_ONE_PERSON_ID, MINISTER_OF_FINANCE, IdentityTypes.WalletLinkStatus.Active
@@ -917,17 +922,57 @@ contract TreasuryAndOfficesTest is Test {
     }
 
     function test_PayoutCannotUseTwoKnownWalletsOfOnePerson() public {
-        _registerCitizen(bytes32(uint256(99)), MINISTER_OF_FINANCE, 10_000);
+        _proposeReviewedOperations();
         vm.startPrank(address(identityAuthority));
+        identityRegistry.setWalletLink(bytes32(uint256(100)), FINANCE_CLERK, IdentityTypes.WalletLinkStatus.Revoked);
         identityRegistry.setWalletLink(
             bytes32(uint256(99)), MINISTER_OF_FINANCE, IdentityTypes.WalletLinkStatus.Revoked
         );
         identityRegistry.setWalletLink(bytes32(uint256(99)), FINANCE_CLERK, IdentityTypes.WalletLinkStatus.Active);
         vm.stopPrank();
-        _proposeReviewedOperations();
         vm.prank(FINANCE_CLERK);
-        vm.expectPartialRevert(IOfficeExecutor.DistinctPayoutOfficerRequired.selector);
+        vm.expectRevert(abi.encodeWithSelector(IOfficeExecutor.UnverifiedPayoutOfficer.selector, MINISTER_OF_FINANCE));
         officeExecutor.approvePayout(FINANCE_OFFICE_ID, PAYOUT_REQUEST_ID);
+    }
+
+    function test_PayoutRejectsUnregisteredAndRetiredOfficerWallets() public {
+        _proposeReviewedOperations();
+        address unregistered = address(0xFEFE);
+        vm.prank(MINISTER_OF_FINANCE);
+        officeExecutor.assignClerk(FINANCE_OFFICE_ID, unregistered);
+        vm.prank(unregistered);
+        vm.expectRevert(abi.encodeWithSelector(IOfficeExecutor.UnverifiedPayoutOfficer.selector, unregistered));
+        officeExecutor.approvePayout(FINANCE_OFFICE_ID, PAYOUT_REQUEST_ID);
+        _approvePayoutBySecondOfficer(PAYOUT_REQUEST_ID);
+        vm.prank(address(identityAuthority));
+        identityRegistry.setWalletLink(bytes32(uint256(100)), FINANCE_CLERK, IdentityTypes.WalletLinkStatus.Revoked);
+        vm.prank(MINISTER_OF_FINANCE);
+        vm.expectRevert(abi.encodeWithSelector(IOfficeExecutor.UnverifiedPayoutOfficer.selector, FINANCE_CLERK));
+        officeExecutor.routePayout(FINANCE_OFFICE_ID, PAYOUT_REQUEST_ID);
+
+        // A wallet reassigned to a different verified person needs that person's own approval.
+        _registerCitizen(bytes32(uint256(101)), FINANCE_CLERK, 1);
+        vm.prank(MINISTER_OF_FINANCE);
+        vm.expectPartialRevert(IOfficeExecutor.StalePayoutAuthorization.selector);
+        officeExecutor.routePayout(FINANCE_OFFICE_ID, PAYOUT_REQUEST_ID);
+        _approvePayoutBySecondOfficer(PAYOUT_REQUEST_ID);
+        vm.prank(MINISTER_OF_FINANCE);
+        officeExecutor.routePayout(FINANCE_OFFICE_ID, PAYOUT_REQUEST_ID);
+    }
+
+    function test_PayoutRequiresCurrentOfficeRegistry() public {
+        _proposeReviewedOperations();
+        _approvePayoutBySecondOfficer(PAYOUT_REQUEST_ID);
+        _replaceTreasuryModule(KernelModuleIds.OFFICE_REGISTRY, address(new OfficeRegistry(address(kernel))));
+        vm.prank(MINISTER_OF_FINANCE);
+        vm.expectRevert(
+            abi.encodeWithSelector(IOfficeExecutor.InactiveOfficeRegistry.selector, address(officeRegistry))
+        );
+        officeExecutor.routePayout(FINANCE_OFFICE_ID, PAYOUT_REQUEST_ID);
+        assertEq(
+            uint256(payoutQueue.getDisbursementRequest(PAYOUT_REQUEST_ID).state),
+            uint256(TreasuryTypes.DisbursementState.Proposed)
+        );
     }
 
     function test_PayoutOfficeReactivationDoesNotReviveOldProposal() public {
