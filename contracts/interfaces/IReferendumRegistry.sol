@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IKernelModule} from "./IKernelModule.sol";
 import {ReferendumTypes} from "../types/ReferendumTypes.sol";
@@ -106,6 +106,15 @@ interface IReferendumRegistry is IKernelModule {
     /// @param referendumId The referendum identifier to query.
     /// @return record The stored referendum record, or an empty record if unset.
     function getReferendum(bytes32 referendumId) external view returns (ReferendumTypes.ReferendumRecord memory record);
+
+    /// @notice Returns the pinned voting power policy and snapshot block. Reverts for an unknown referendum.
+    /// @param referendumId The referendum identifier to query.
+    /// @return votingPowerPolicy The policy selected at creation.
+    /// @return snapshotBlock The block used to determine vote weights.
+    function getVotingContext(bytes32 referendumId)
+        external
+        view
+        returns (address votingPowerPolicy, uint48 snapshotBlock);
 
     /// @notice Returns the stored vote receipt for a voter on a referendum.
     /// @param referendumId The referendum identifier to query.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {OfficeTypes} from "../types/OfficeTypes.sol";
 import {TreasuryTypes} from "../types/TreasuryTypes.sol";
@@ -37,6 +37,16 @@ interface ITreasurySpendingPolicy {
     /// @return assetLimit The asset spending configuration.
     function allowedAssetAt(uint256 index) external view returns (AssetSpendingLimit memory assetLimit);
 
+    /// @notice Checks one request and returns its current permission, delay and approval reference.
+    function quotePayout(
+        bytes32 officeId,
+        OfficeTypes.OfficeRole officeRole,
+        TreasuryTypes.DisbursementType disbursementType,
+        address asset,
+        uint256 amount
+    ) external view returns (bool allowed, uint64 delaySeconds, bytes32 policyReference);
+
+    /// @notice Checks the configured office, role, spending category, asset and amount.
     function isPayoutAllowed(
         bytes32 officeId,
         OfficeTypes.OfficeRole officeRole,

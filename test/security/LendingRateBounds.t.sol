@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {LlmBackedUSDCFixture, ConstantInterestRatePolicy} from "../apps/LlmBackedUSDC.t.sol";
 import {IUSDCLendingPoolApp} from "../../contracts/interfaces/IUSDCLendingPoolApp.sol";
@@ -9,7 +9,7 @@ import {KernelModuleIds} from "../../contracts/libraries/KernelModuleIds.sol";
 import {KinkedInterestRatePolicy} from "../../contracts/policies/KinkedInterestRatePolicy.sol";
 import {FixedLlmUsdcPriceOraclePolicy} from "../../contracts/policies/FixedLlmUsdcPriceOraclePolicy.sol";
 
-/// @notice Numerical configuration bounds and explicit underwater-liquidation semantics.
+/// @notice Checks rate limits, debt rounding and partial liquidation of underwater loans.
 contract LendingRateBoundsTest is LlmBackedUSDCFixture {
     function test_PoolRejectsWrongInterestRateScale() public {
         vm.mockCall(address(interestRatePolicy), abi.encodeCall(IInterestRatePolicy.ray, ()), abi.encode(uint256(1e18)));
@@ -137,7 +137,7 @@ contract LendingRateBoundsTest is LlmBackedUSDCFixture {
         usdc.approve(address(lendingPool), 4_348);
         lendingPool.liquidate(BORROWER_PERSON_ID, 4_347);
         // The first scaled-debt rounding leaves exactly enough collateral for one final paid micro-unit.
-        // The maximum quote needs a second unit of rounding headroom; only the effective amount is pulled.
+        // The maximum quote allows a second unit for rounding. The pool pulls only the amount used.
         (uint256 finalPaid,) = lendingPool.liquidate(BORROWER_PERSON_ID, 2);
         assertEq(finalPaid, 1);
         vm.stopPrank();
@@ -150,7 +150,7 @@ contract LendingRateBoundsTest is LlmBackedUSDCFixture {
     function test_UnderwaterPartialLiquidationRecoversAssetsDespiteWorseningRatio() public {
         vm.prank(BORROWER);
         lendingPool.borrow(1_000 * USDC_UNIT);
-        // A severe external repricing, not the partial repayment, makes the position insolvent first.
+        // The price change makes the position insolvent before partial repayment.
         FixedLlmUsdcPriceOraclePolicy repriced = new FixedLlmUsdcPriceOraclePolicy(address(usdc), 180_000);
         kernel.bootstrapSetModule(KernelModuleIds.LLM_USDC_PRICE_ORACLE_POLICY, address(repriced));
         uint256 healthBefore = lendingPool.healthFactorOf(BORROWER_PERSON_ID);

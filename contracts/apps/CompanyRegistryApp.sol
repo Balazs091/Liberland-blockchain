@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {ICompanyRegistry} from "../interfaces/ICompanyRegistry.sol";
 import {IConstitutionKernel} from "../interfaces/IConstitutionKernel.sol";
@@ -161,13 +161,13 @@ contract CompanyRegistryApp is ICompanyRegistryApp {
         if (_kernel.getModule(KernelModuleIds.OFFICE_REGISTRY) != address(_officeRegistry)) {
             revert InvalidOfficeRegistry(address(_officeRegistry));
         }
-        OfficeTypes.OfficeRecord memory officeRecord = _officeRegistry.getOfficeRecord(_companyRegistryOfficeId);
-        if (officeRecord.officeId == bytes32(0) || officeRecord.kind != OfficeTypes.OfficeKind.CompanyRegistryOffice) {
+        (OfficeTypes.OfficeKind kind,) = _officeRegistry.getOfficeStatus(_companyRegistryOfficeId);
+        if (kind != OfficeTypes.OfficeKind.CompanyRegistryOffice) {
             revert InvalidCompanyRegistryOffice(_companyRegistryOfficeId);
         }
 
         OfficeTypes.OfficeRole officeRole = _officeRegistry.roleOf(_companyRegistryOfficeId, caller);
-        if (!_currentOfficePermissionPolicy().isActionAuthorized(officeRecord.kind, officeRole, actionClass)) {
+        if (!_currentOfficePermissionPolicy().isActionAuthorized(kind, officeRole, actionClass)) {
             revert UnauthorizedCompanyRegistryOfficeAction(caller, _companyRegistryOfficeId, actionClass);
         }
     }

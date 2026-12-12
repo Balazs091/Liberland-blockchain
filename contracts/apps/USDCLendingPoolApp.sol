@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
-import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 
 import {IConstitutionKernel} from "../interfaces/IConstitutionKernel.sol";
 import {ICitizenEligibilityPolicy} from "../interfaces/ICitizenEligibilityPolicy.sol";
@@ -21,11 +21,10 @@ import {KernelModuleIds} from "../libraries/KernelModuleIds.sol";
 import {InterestRateBounds} from "../libraries/InterestRateBounds.sol";
 import {IdentityTypes} from "../types/IdentityTypes.sol";
 import {LendingTypes} from "../types/LendingTypes.sol";
-import {StakeTypes} from "../types/StakeTypes.sol";
 
 /// @title USDCLendingPoolApp
 /// @notice USDC lending app backed by active LLM stake above the retained citizenship floor.
-contract USDCLendingPoolApp is ERC20, ReentrancyGuard, IUSDCLendingPoolApp {
+contract USDCLendingPoolApp is ERC20, ReentrancyGuardTransient, IUSDCLendingPoolApp {
     using SafeERC20 for IERC20;
 
     struct RepaymentQuote {
@@ -68,13 +67,10 @@ contract USDCLendingPoolApp is ERC20, ReentrancyGuard, IUSDCLendingPoolApp {
     /// @param identityRegistryAddress The identity registry address.
     /// @param stakeRegistryAddress The stake registry address.
     /// @param stakeLienRegistryAddress The stake lien registry address.
-    /// @param borrowCap_ Maximum total USDC borrows for this v1 pool.
-    /// @dev The LLM/USDC price oracle is resolved live from the kernel (`LLM_USDC_PRICE_ORACLE_POLICY`), not fixed
-    ///      at construction, so governance can move from the launch manual oracle to a Uniswap V4 TWAP oracle by
-    ///      repointing that module without redeploying this pool. Every resolution re-checks that the oracle prices
-    ///      this pool's own USDC (`_priceOracle`), so a mis-scaled or wrong-asset oracle can never be used. The current
-    ///      citizenship floor applies when a loan begins and is snapshotted until that loan is closed, so a later
-    ///      floor increase cannot retroactively freeze liquidation.
+    /// @param borrowCap_ Maximum total USDC borrows.
+    /// @dev The pool checks the current oracle's asset address. Governance must verify quote units before
+    ///      installing an oracle. Each loan retains its opening citizenship floor until it closes, so a later
+    ///      increase cannot block liquidation.
     constructor(
         address kernelAddress,
         address usdcAddress,
@@ -236,8 +232,7 @@ contract USDCLendingPoolApp is ERC20, ReentrancyGuard, IUSDCLendingPoolApp {
         }
 
         ILendingRiskParameterPolicy.RiskParameters memory riskParams = _riskParameters();
-        uint256 maxDebt =
-            _maxDebtForRecord(personId, _stakeRegistry.getStakeRecord(personId), _priceOracle(), riskParams.maxLtvBps);
+        uint256 maxDebt = _maxDebt(_surplusStake(personId), riskParams.maxLtvBps);
         if (riskParams.maxDebtPerPerson != 0) {
             maxDebt = Math.min(maxDebt, riskParams.maxDebtPerPerson);
         }
@@ -271,7 +266,10 @@ contract USDCLendingPoolApp is ERC20, ReentrancyGuard, IUSDCLendingPoolApp {
     /// @inheritdoc IUSDCLendingPoolApp
     function healthFactorOf(bytes32 personId) public view returns (uint256 healthFactor) {
         uint256 debt = currentDebtOf(personId);
-        return _healthFactor(personId, debt);
+        ILLMPriceOraclePolicy oracle = _priceOracle();
+        uint16 threshold = _riskParameters().liquidationThresholdBps;
+        if (debt == 0) return type(uint256).max;
+        return _healthFactor(_positionCollateral(personId), debt, oracle, threshold);
     }
 
     /// @inheritdoc IUSDCLendingPoolApp
@@ -358,20 +356,19 @@ contract USDCLendingPoolApp is ERC20, ReentrancyGuard, IUSDCLendingPoolApp {
         if (!_isEligibleForCredit(msg.sender)) {
             revert BorrowerNotEligible(personId);
         }
-        StakeTypes.StakeRecord memory stakeRecord = _stakeRegistry.getStakeRecord(personId);
+        uint256 lienedStake = _surplusStake(personId);
 
-        // Resolve the governed risk params once for this call (LTV + per-person cap read the same struct).
+        // Use the same policy values for the LTV limit and the borrower's debt cap.
         ILendingRiskParameterPolicy.RiskParameters memory riskParams = _riskParameters();
         uint256 scaledDebtIncrease = Math.mulDiv(amount, RAY, _borrowIndex, Math.Rounding.Ceil);
         uint256 newScaledDebt = _accountScaledDebt[personId] + scaledDebtIncrease;
         uint256 newDebt = _debtAtIndex(newScaledDebt, _borrowIndex);
-        uint256 maxDebt = _maxDebtForRecord(personId, stakeRecord, _priceOracle(), riskParams.maxLtvBps);
+        uint256 maxDebt = _maxDebt(lienedStake, riskParams.maxLtvBps);
         if (newDebt > maxDebt) {
             revert BorrowWouldBreachLtv(personId, newDebt, maxDebt);
         }
 
-        // Per-person concentration cap (0 = unlimited): bounds a single borrower's debt regardless of stake size,
-        // so no one position can grow past what liquidators can absorb (the Aave/CRV concentration lesson).
+        // A nonzero cap limits debt on every new draw, regardless of available collateral.
         uint256 perPersonCap = riskParams.maxDebtPerPerson;
         if (perPersonCap != 0 && newDebt > perPersonCap) {
             revert BorrowExceedsPerPersonCap(personId, newDebt, perPersonCap);
@@ -390,7 +387,7 @@ contract USDCLendingPoolApp is ERC20, ReentrancyGuard, IUSDCLendingPoolApp {
 
         _setScaledDebt(personId, newScaledDebt);
 
-        uint256 lienedStake = _syncLienTo(personId, _surplusStakeForRecord(personId, stakeRecord));
+        _syncLienTo(personId, lienedStake);
         _usdc.safeTransfer(msg.sender, amount);
         _checkpointAccrualConfiguration(true);
 
@@ -468,7 +465,8 @@ contract USDCLendingPoolApp is ERC20, ReentrancyGuard, IUSDCLendingPoolApp {
         ILendingRiskParameterPolicy.RiskParameters memory riskParams = _riskParameters();
         ILLMPriceOraclePolicy oracle = _priceOracle();
 
-        uint256 healthFactor = _healthFactor(borrowerPersonId, debt, oracle, riskParams.liquidationThresholdBps);
+        uint256 seizableStake = _positionCollateral(borrowerPersonId);
+        uint256 healthFactor = _healthFactor(seizableStake, debt, oracle, riskParams.liquidationThresholdBps);
         if (healthFactor >= HEALTH_FACTOR_SCALE) {
             revert LiquidationNotAllowed(borrowerPersonId, healthFactor);
         }
@@ -479,8 +477,6 @@ contract USDCLendingPoolApp is ERC20, ReentrancyGuard, IUSDCLendingPoolApp {
             Math.mulDiv(repaidAmount, BPS + riskParams.liquidationBonusBps, BPS, Math.Rounding.Ceil);
         seizedStake = oracle.quoteAssetToLlm(repaymentWithBonus);
 
-        StakeTypes.StakeRecord memory stakeRecord = _stakeRegistry.getStakeRecord(borrowerPersonId);
-        uint256 seizableStake = _positionCollateralForRecord(borrowerPersonId, stakeRecord);
         if (seizedStake > seizableStake) {
             revert InsufficientLiquidationCollateral(borrowerPersonId, seizableStake, seizedStake);
         }
@@ -519,8 +515,7 @@ contract USDCLendingPoolApp is ERC20, ReentrancyGuard, IUSDCLendingPoolApp {
         // Bad debt exists once no liquidator can make the smallest scaled-debt reduction. This accepts nonzero
         // collateral dust that cannot satisfy the exact rounded-up seizure required by `liquidate`, including the
         // case where one asset unit is too small to change a heavily accrued scaled balance.
-        StakeTypes.StakeRecord memory stakeRecord = _stakeRegistry.getStakeRecord(borrowerPersonId);
-        uint256 seizableStake = _positionCollateralForRecord(borrowerPersonId, stakeRecord);
+        uint256 seizableStake = _positionCollateral(borrowerPersonId);
         ILendingRiskParameterPolicy.RiskParameters memory riskParams = _riskParameters();
         ILLMPriceOraclePolicy oracle = _priceOracle();
         uint256 minimumEffectiveRepayment = _minimumEffectiveRepayment(borrowerPersonId, debt);
@@ -534,9 +529,8 @@ contract USDCLendingPoolApp is ERC20, ReentrancyGuard, IUSDCLendingPoolApp {
         uint256 totalBorrowsBefore = _storedTotalBorrows();
         _setScaledDebt(borrowerPersonId, 0);
         writtenOffDebt = totalBorrowsBefore - _storedTotalBorrows();
-        // Protocol reserves are first-loss capital and absorb the write-off before suppliers. Any remainder lowers
-        // the LP share value; governance restores it by a referendum-approved treasury disbursement to this pool
-        // (a plain USDC transfer in raises cash and share value), keeping bad debt off the supplier base.
+        // Reserves absorb losses first. Suppliers bear any shortfall through a lower share value.
+        // A treasury disbursement can replenish the pool, but requires separate approval.
         coveredByReserves = writtenOffDebt <= _totalReserves ? writtenOffDebt : _totalReserves;
         supplierShortfall = writtenOffDebt - coveredByReserves;
 
@@ -633,18 +627,9 @@ contract USDCLendingPoolApp is ERC20, ReentrancyGuard, IUSDCLendingPoolApp {
     }
 
     function _setScaledDebt(bytes32 personId, uint256 newScaledDebt) private {
-        uint256 oldScaledDebt = _accountScaledDebt[personId];
-        if (newScaledDebt > oldScaledDebt) {
-            _totalScaledDebt += newScaledDebt - oldScaledDebt;
-        } else {
-            _totalScaledDebt -= oldScaledDebt - newScaledDebt;
-        }
-
-        if (newScaledDebt == 0) {
-            delete _accountScaledDebt[personId];
-        } else {
-            _accountScaledDebt[personId] = newScaledDebt;
-        }
+        // Remove the previous balance first, keeping the intermediate sum within the aggregate.
+        _totalScaledDebt = _totalScaledDebt - _accountScaledDebt[personId] + newScaledDebt;
+        _accountScaledDebt[personId] = newScaledDebt;
     }
 
     function _repaymentQuote(bytes32 personId, uint256 maximumAmount, uint256 currentDebt)
@@ -686,8 +671,8 @@ contract USDCLendingPoolApp is ERC20, ReentrancyGuard, IUSDCLendingPoolApp {
 
     function _checkpointAccrualConfiguration(bool forceNewInterval) private {
         if (_totalScaledDebt == 0 && _borrowIndex != RAY) {
-            // An empty loan book has no debt claims whose value depends on the index. Resetting its unit avoids
-            // carrying years of rounding degradation into later loans; cash, shares and reserves are unchanged.
+            // Reset the index between loan books to avoid carrying rounding errors into future loans.
+            // This leaves cash, shares and reserves unchanged.
             uint256 previousIndex = _borrowIndex;
             _borrowIndex = RAY;
             forceNewInterval = true;
@@ -697,8 +682,7 @@ contract USDCLendingPoolApp is ERC20, ReentrancyGuard, IUSDCLendingPoolApp {
         uint256 utilizationRay = utilizationRate();
         IInterestRatePolicy interestPolicy = _interestRatePolicy();
         uint256 borrowRateRay = interestPolicy.borrowRatePerSecond(utilizationRay);
-        // Never store a replacement policy's out-of-range rate: repointing to a valid policy must remain enough
-        // to recover from a bad replacement, without first compounding a poisoned historical interval.
+        // Reject invalid rates before they enter the accrual history. Governance can then replace the policy.
         _requireSupportedBorrowRate(borrowRateRay);
         uint256 supplyRateRay = interestPolicy.supplyRatePerSecond(utilizationRay, reserveFactorBps);
         if (
@@ -727,41 +711,22 @@ contract USDCLendingPoolApp is ERC20, ReentrancyGuard, IUSDCLendingPoolApp {
         }
     }
 
-    /// @dev Takes the already-resolved oracle and max LTV so mutating callers resolve the governed modules once per
-    ///      transaction instead of re-resolving per read.
-    function _maxDebtForRecord(
-        bytes32 personId,
-        StakeTypes.StakeRecord memory stakeRecord,
+    function _maxDebt(uint256 collateral, uint16 maxLtvBps) private view returns (uint256 amount) {
+        return Math.mulDiv(_priceOracle().quoteLlmToAsset(collateral), maxLtvBps, BPS);
+    }
+
+    /// @dev Both callers check for zero debt before resolving collateral.
+    function _healthFactor(
+        uint256 collateral,
+        uint256 debt,
         ILLMPriceOraclePolicy oracle,
-        uint16 maxLtvBps
-    ) private view returns (uint256 amount) {
-        return Math.mulDiv(oracle.quoteLlmToAsset(_surplusStakeForRecord(personId, stakeRecord)), maxLtvBps, BPS);
-    }
-
-    function _healthFactor(bytes32 personId, uint256 debt) private view returns (uint256 healthFactor) {
-        return _healthFactor(personId, debt, _priceOracle(), _riskParameters().liquidationThresholdBps);
-    }
-
-    /// @dev Takes the already-resolved oracle and threshold so mutating callers resolve the governed modules once.
-    function _healthFactor(bytes32 personId, uint256 debt, ILLMPriceOraclePolicy oracle, uint16 liquidationThresholdBps)
-        private
-        view
-        returns (uint256 healthFactor)
-    {
-        if (debt == 0) {
-            return type(uint256).max;
-        }
-
-        StakeTypes.StakeRecord memory stakeRecord = _stakeRegistry.getStakeRecord(personId);
-        uint256 liquidationValue = Math.mulDiv(
-            oracle.quoteLlmToAsset(_positionCollateralForRecord(personId, stakeRecord)), liquidationThresholdBps, BPS
-        );
-
+        uint16 liquidationThresholdBps
+    ) private view returns (uint256 healthFactor) {
+        uint256 liquidationValue = Math.mulDiv(oracle.quoteLlmToAsset(collateral), liquidationThresholdBps, BPS);
         return Math.mulDiv(liquidationValue, HEALTH_FACTOR_SCALE, debt);
     }
 
-    /// @dev Resolves the governed risk parameters live from the kernel so a module-governance repoint can retune
-    ///      LTV, liquidation threshold/bonus, and reserve factor without redeploying this pool.
+    /// @dev The pool reads the current LTV, liquidation and reserve parameters on demand.
     function _riskParameters() private view returns (ILendingRiskParameterPolicy.RiskParameters memory parameters) {
         return
             ILendingRiskParameterPolicy(_kernel.getModule(KernelModuleIds.LENDING_RISK_PARAMETER_POLICY))
@@ -805,10 +770,7 @@ contract USDCLendingPoolApp is ERC20, ReentrancyGuard, IUSDCLendingPoolApp {
         if (loanBook != address(0) && loanBook != address(this)) revert ForeignLoanBook(personId, loanBook);
     }
 
-    /// @dev Resolves the LLM/USDC price oracle live from the kernel so governance can swap the launch manual oracle
-    ///      for a Uniswap V4 TWAP oracle by repointing the module, without redeploying this pool. Re-checks on every
-    ///      resolution that the oracle names this pool's own USDC. Replacement implementations must also be
-    ///      reviewed for the required quote units; matching the asset address does not verify their scaling.
+    /// @dev Reject oracles for other assets. A matching address alone cannot establish the quote scale.
     function _priceOracle() private view returns (ILLMPriceOraclePolicy oracle) {
         oracle = ILLMPriceOraclePolicy(_kernel.getModule(KernelModuleIds.LLM_USDC_PRICE_ORACLE_POLICY));
         if (oracle.asset() != address(_usdc)) {
@@ -816,46 +778,28 @@ contract USDCLendingPoolApp is ERC20, ReentrancyGuard, IUSDCLendingPoolApp {
         }
     }
 
-    function _surplusStakeForRecord(bytes32 personId, StakeTypes.StakeRecord memory stakeRecord)
-        private
-        view
-        returns (uint256 amount)
-    {
-        uint256 retainedStake = _retainedStakeFloor(personId, stakeRecord.protectedStakeFloor);
-        if (stakeRecord.activeStake <= retainedStake) {
-            return 0;
-        }
-
-        return stakeRecord.activeStake - retainedStake;
+    /// @dev The lien registry returns the citizenship floor at loan opening, or the current minimum for a new loan.
+    function _surplusStake(bytes32 personId) private view returns (uint256 amount) {
+        uint256 activeStake = _stakeRegistry.activeStakeOf(personId);
+        uint256 retainedStake =
+            Math.max(_stakeRegistry.protectedStakeFloorOf(personId), _stakeLienRegistry.retainedStakeFloorOf(personId));
+        return activeStake > retainedStake ? activeStake - retainedStake : 0;
     }
 
     /// @dev Current loans retain the existing all-active-surplus model. Retirement cannot acquire rights over later
     ///      unpledged stake: health, liquidation, and bad-debt closure share the same remaining-lien bound.
-    function _positionCollateralForRecord(bytes32 personId, StakeTypes.StakeRecord memory stakeRecord)
-        private
-        view
-        returns (uint256 amount)
-    {
-        amount = _surplusStakeForRecord(personId, stakeRecord);
+    function _positionCollateral(bytes32 personId) private view returns (uint256 amount) {
+        amount = _surplusStake(personId);
         if (!_isCurrentLoanOrigin()) amount = Math.min(amount, _stakeLienRegistry.lienedStakeOf(personId));
     }
 
-    /// @dev The retained floor is the greater of the person's protected floor and the citizenship floor snapshotted
-    ///      when their current loan began. With no outstanding loan, the registry returns the current policy minimum.
-    function _retainedStakeFloor(bytes32 personId, uint256 protectedStakeFloor) private view returns (uint256 amount) {
-        uint256 citizenshipFloor = _stakeLienRegistry.retainedStakeFloorOf(personId);
-        return protectedStakeFloor > citizenshipFloor ? protectedStakeFloor : citizenshipFloor;
-    }
-
-    function _syncLienTo(bytes32 personId, uint256 targetLien) private returns (uint256 newLien) {
+    function _syncLienTo(bytes32 personId, uint256 targetLien) private {
         uint256 currentLien = _stakeLienRegistry.lienedStakeOf(personId);
         if (targetLien > currentLien) {
             _stakeLienRegistry.increaseLien(personId, targetLien - currentLien);
         } else if (currentLien > targetLien) {
             _stakeLienRegistry.decreaseLien(personId, currentLien - targetLien);
         }
-
-        return targetLien;
     }
 
     function _settleLiquidation(

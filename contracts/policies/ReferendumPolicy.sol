@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {ICongressElectionApp} from "../interfaces/ICongressElectionApp.sol";
 import {ICitizenEligibilityPolicy} from "../interfaces/ICitizenEligibilityPolicy.sol";
@@ -164,8 +164,7 @@ contract ReferendumPolicy is IReferendumPolicy {
         ReferendumTypes.ProposalOrigin proposalOrigin,
         address proposer
     ) external view returns (bool allowed) {
-        // Legislation, Congress-election-policy, and module-governance referenda accept either a bonded citizen
-        // proposer or a Congress member.
+        // Bonded citizens and Congress members can propose legislation, election policies and module updates.
         if (
             referendumClass == ReferendumTypes.ReferendumClass.Legislation
                 || referendumClass == ReferendumTypes.ReferendumClass.CongressElectionPolicy
@@ -214,8 +213,7 @@ contract ReferendumPolicy is IReferendumPolicy {
         }
         uint256 turnout = forVotes + againstVotes;
 
-        // Rule-defining module repoints (requiresSupermajority) clear the same double-threshold as
-        // constitutional amendments; every other class keeps the ordinary absolute-stake quorum.
+        // Ordinary votes use a stake quorum. Rule changes and module bundles use the constitutional thresholds.
         if (
             !requiresSupermajority
                 && (referendumClass == ReferendumTypes.ReferendumClass.Legislation
@@ -245,9 +243,8 @@ contract ReferendumPolicy is IReferendumPolicy {
         if (headcountQuorumRequired < _constitutionalForVoterQuorum) {
             headcountQuorumRequired = _constitutionalForVoterQuorum;
         }
-        // Art IV §8 second prong: >= 65% of duly CAST voting instruments (weighted turnout), not of the
-        // whole electorate snapshot. Broad participation is enforced separately by the 50%-of-electorate
-        // headcount quorum above, so this measures the supermajority among votes actually cast.
+        // Art IV §8 measures weighted support against votes cast. The separate headcount test counts only
+        // people voting in favor and requires at least half the electorate or the configured minimum, if higher.
         uint256 supermajorityRequired = _ceilBps(turnout, _constitutionalForStakeThresholdBps);
         bool quorumMet = forVoterCount >= headcountQuorumRequired && forVotes >= supermajorityRequired;
 

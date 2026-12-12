@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 
 import {KernelModule} from "../base/KernelModule.sol";
@@ -14,11 +14,10 @@ import {KernelModuleIds} from "../libraries/KernelModuleIds.sol";
 import {LLMTokenConstants} from "../libraries/LLMTokenConstants.sol";
 
 /// @title JusticeCompensation
-/// @notice Stable escrow for voluntarily exposed liquid LLM, exact final awards and funded restoration.
-/// @dev Existing wallets, political stake, loans and canonical staking backing are never debited. There are no
-///      pre-decision reservations: final awards consume a lot's available funds in execution order. Consent binds
-///      one immutable deposit, terms and expiry, so later deposits cannot replenish an older award's collateral.
-contract JusticeCompensation is IJusticeCompensation, KernelModule, ReentrancyGuard {
+/// @notice Holds voluntary deposits of liquid LLM for awards and separately funded restorations.
+/// @dev Awards draw only on the named lot in execution order. Each deposit has its own consent, terms
+///      and expiry. No award can draw on another lot, political stake or funds held in a wallet.
+contract JusticeCompensation is IJusticeCompensation, KernelModule, ReentrancyGuardTransient {
     using SafeERC20 for IERC20;
 
     IERC20 private immutable _token;
@@ -29,7 +28,7 @@ contract JusticeCompensation is IJusticeCompensation, KernelModule, ReentrancyGu
     uint256 private _totalLiabilities;
 
     /// @param kernelAddress Canonical governance kernel.
-    /// @param tokenAddress The reviewed 18-decimal Liberland Merit token.
+    /// @param tokenAddress The 18-decimal Liberland Merit token.
     /// @param identityRegistryAddress Identity ledger required for new exposure and justice writes.
     constructor(address kernelAddress, address tokenAddress, address identityRegistryAddress)
         KernelModule(kernelAddress)

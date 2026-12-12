@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IKernelModule} from "./IKernelModule.sol";
 import {OfficeTypes} from "../types/OfficeTypes.sol";
@@ -49,6 +49,9 @@ interface IOfficeRegistry is IKernelModule {
     event OfficeActiveStatusUpdated(bytes32 indexed officeId, bool active, uint64 updatedAt, address indexed updatedBy);
 
     function getOfficeRecord(bytes32 officeId) external view returns (OfficeTypes.OfficeRecord memory officeRecord);
+    /// @notice Returns the registered kind and active flag, or Undefined and false for an unknown office.
+    /// @dev Use roleOf to check an account's current appointment and term.
+    function getOfficeStatus(bytes32 officeId) external view returns (OfficeTypes.OfficeKind kind, bool active);
     function getClerkRecord(bytes32 officeId, address clerk)
         external
         view

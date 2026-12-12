@@ -249,6 +249,55 @@
     "stateMutability": "view"
   },
   {
+    "type": "function",
+    "name": "quotePayout",
+    "inputs": [
+      {
+        "name": "officeId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "officeRole",
+        "type": "uint8",
+        "internalType": "enum OfficeTypes.OfficeRole"
+      },
+      {
+        "name": "disbursementType",
+        "type": "uint8",
+        "internalType": "enum TreasuryTypes.DisbursementType"
+      },
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "allowed",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "delaySeconds",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "policyReference",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
     "type": "error",
     "name": "DuplicateSpendingAsset",
     "inputs": [

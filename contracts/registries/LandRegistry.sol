@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {KernelModule} from "../base/KernelModule.sol";
 import {ICompanyRegistry} from "../interfaces/ICompanyRegistry.sol";
@@ -10,9 +10,8 @@ import {CompanyTypes} from "../types/CompanyTypes.sol";
 import {LandTypes} from "../types/LandTypes.sol";
 
 /// @title LandRegistry
-/// @notice Stable cadastral facts with content-addressed revisions and bounded atomic parcel operations.
-/// @dev Geometry, legal documents, fees, insurance, and adjudication remain outside this state contract. The
-///      governed authority app validates those workflows before writing their canonical hashes here.
+/// @notice Stores parcels, titles, disputes and encumbrances with versioned record hashes.
+/// @dev Geometry and legal documents stay off-chain. The authorized app checks the parties' permissions.
 contract LandRegistry is ILandRegistry, KernelModule {
     uint256 public constant MAX_PARCELS_PER_OPERATION = 16;
 
@@ -58,6 +57,17 @@ contract LandRegistry is ILandRegistry, KernelModule {
     /// @inheritdoc ILandRegistry
     function getTitle(bytes32 titleId) external view returns (LandTypes.TitleRecord memory record) {
         return _titles[titleId];
+    }
+
+    /// @inheritdoc ILandRegistry
+    function getTransferContext(bytes32 titleId)
+        external
+        view
+        returns (bytes32 parcelId, LandTypes.PartyRef memory holder, bytes32 parcelVersionHash)
+    {
+        LandTypes.TitleRecord storage title = _titles[titleId];
+        parcelId = title.parcelId;
+        return (parcelId, title.holder, _parcels[parcelId].versionHash);
     }
 
     /// @inheritdoc ILandRegistry

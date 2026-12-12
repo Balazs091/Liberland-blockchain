@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 import {TimedRestrictionSet} from "../../contracts/libraries/TimedRestrictionSet.sol";
@@ -56,7 +56,7 @@ contract TimedRestrictionSetHarness {
     }
 }
 
-/// @dev Independent linear baseline: O(1) add/remove, O(n) latest-expiry summary, same entry storage fields.
+/// @dev Uses the same entry fields with O(1) updates and an O(n) scan for the latest expiry.
 contract ScanningRestrictionSetHarness {
     TimedRestrictionSet.Entry[] private _entries;
     mapping(bytes32 id => uint256 indexPlusOne) private _positions;
@@ -328,8 +328,8 @@ contract TimedRestrictionSetTest is Test {
     }
 }
 
-/// @dev Fixtures are committed by setUp before each test. Measurements include an external harness call and
-///      execution work, not full transaction receipts/refunds. vm.coolSlot resets each observed fixture slot.
+/// @dev setUp commits the fixtures. vm.coolSlot resets each observed slot before measurement.
+///      Gas includes the external call and execution. Transaction overhead and refunds are excluded.
 contract TimedRestrictionSetGasTest is Test {
     TimedRestrictionSetHarness[3] private _heaps;
     ScanningRestrictionSetHarness[3] private _scans;

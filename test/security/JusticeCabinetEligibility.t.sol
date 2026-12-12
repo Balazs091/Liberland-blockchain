@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {CabinetAppTest} from "../apps/CabinetApp.t.sol";
 import {ICabinetApp} from "../../contracts/interfaces/ICabinetApp.sol";
@@ -15,7 +15,7 @@ contract JusticeLegacyCabinetPolicy {
     }
 }
 
-/// @dev Reuses the existing Cabinet fixture and keeps its legacy regression tests unchanged.
+/// @dev Checks how membership restrictions affect appointment votes and execution.
 contract JusticeCabinetEligibilityTest is CabinetAppTest {
     function testJusticeAppointmentRestrictionRechecksVotesAndExecution() public {
         MembershipRegistry membership = _enableJusticePolicy();
@@ -51,7 +51,7 @@ contract JusticeCabinetEligibilityTest is CabinetAppTest {
     function testJusticeAdmissionRuleDoesNotRevokeIncumbentAuthority() public {
         MembershipRegistry membership = _enableJusticePolicy();
         _appointPmWithVotes(PM_CANDIDATE, 4);
-        // Direct fact-source fixture: actual JusticeApp protects sitting office holders from this order.
+        // Write the restriction directly to the registry because JusticeApp exempts sitting office holders.
         _restrictAppointment(membership, PID_PM);
         _appointMinister(ExecutiveTypes.MinistryKind.Finance, MIN_A);
         assertEq(executiveRegistry.primeMinister(), PM_CANDIDATE);

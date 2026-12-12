@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Script} from "forge-std/Script.sol";
 import {console2} from "forge-std/console2.sol";
@@ -16,8 +16,8 @@ import {GovernanceTypes} from "../contracts/types/GovernanceTypes.sol";
 import {IdentityTypes} from "../contracts/types/IdentityTypes.sol";
 
 /// @title DeploySepoliaFoundation
-/// @notice Prepares an isolated, synthetic Sepolia token and membership-restriction test environment.
-/// @dev Does not install production legal workflows, governance, staking or USDC. Simulation is not broadcast proof.
+/// @notice Sets up synthetic token balances and membership restrictions on Sepolia.
+/// @dev Excludes governance, production legal workflows, staking and USDC. Simulation alone sends no transactions.
 contract DeploySepoliaFoundation is Script {
     struct Deployment {
         address constitutionKernel;
@@ -50,11 +50,10 @@ contract DeploySepoliaFoundation is Script {
         console2.log("TEST-ONLY membership controller:", deployment.membershipController);
     }
 
-    /// @notice Checks topology, sealed setup and the initial allocation of a fresh deployment without a signer.
-    /// @dev Run before intentional token transfers; later changes to initial balances cause this check to fail.
-    ///      This is a structural/read-back check, not authentication of arbitrary supplied runtime bytecode.
-    /// @param kernelAddress Kernel from this deployment's reviewed manifest and successful broadcast receipts.
-    /// @param tokenAddress Token from the same deployment's reviewed manifest and successful broadcast receipts.
+    /// @notice Checks registry connections, sealed setup and initial balances without a signer.
+    /// @dev Run before moving tokens. This checks stored values, so verify the runtime code separately.
+    /// @param kernelAddress Kernel from the deployment manifest and confirmed broadcast receipts.
+    /// @param tokenAddress Token from the same manifest and receipts.
     /// @return deployment Reconstructed deployment whose fresh-state checks passed.
     function verify(address kernelAddress, address tokenAddress) external view returns (Deployment memory deployment) {
         _requireSepolia();

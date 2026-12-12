@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {KernelModule} from "../base/KernelModule.sol";
 import {ICitizenEligibilityPolicy} from "../interfaces/ICitizenEligibilityPolicy.sol";
 import {IStakeLienRegistry} from "../interfaces/IStakeLienRegistry.sol";
 import {IStakeRegistry} from "../interfaces/IStakeRegistry.sol";
 import {KernelModuleIds} from "../libraries/KernelModuleIds.sol";
-import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 
 /// @title StakeLienRegistry
 /// @notice Stable fact registry for lending liens against active political stake.
-contract StakeLienRegistry is IStakeLienRegistry, KernelModule, ReentrancyGuard {
+contract StakeLienRegistry is IStakeLienRegistry, KernelModule, ReentrancyGuardTransient {
     mapping(bytes32 personId => uint256 lienedStake) private _liens;
     mapping(bytes32 personId => uint256 retainedStakeFloor) private _retainedStakeFloors;
     mapping(bytes32 personId => address pool) private _loanBooks;

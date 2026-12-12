@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {ICitizenEligibilityPolicy} from "../interfaces/ICitizenEligibilityPolicy.sol";
 import {IConstitutionKernel} from "../interfaces/IConstitutionKernel.sol";
@@ -12,15 +12,15 @@ import {IReferendumRegistry} from "../interfaces/IReferendumRegistry.sol";
 import {IActionTimelock} from "../interfaces/IActionTimelock.sol";
 import {ReferendumTypes} from "../types/ReferendumTypes.sol";
 import {GovernanceTypes} from "../types/GovernanceTypes.sol";
-import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 import {KernelModuleIds} from "../libraries/KernelModuleIds.sol";
 import {IdentityTypes} from "../types/IdentityTypes.sol";
 import {LegislationTypes} from "../types/LegislationTypes.sol";
 import {VetoTypes} from "../types/VetoTypes.sol";
 
 /// @title PublicVetoApp
-/// @notice Person-counted, two-citizen petitions that initiate a Law-tier repeal referendum, not immediate repeal.
-contract PublicVetoApp is IPublicVetoApp, ReentrancyGuard {
+/// @notice Two eligible citizens can open a referendum to repeal a Law-tier measure.
+contract PublicVetoApp is IPublicVetoApp, ReentrancyGuardTransient {
     IConstitutionKernel private immutable _kernel;
     IIdentityRegistry private immutable _identityRegistry;
     ILegislationRegistry private immutable _legislationRegistry;
@@ -212,16 +212,16 @@ contract PublicVetoApp is IPublicVetoApp, ReentrancyGuard {
         bool terminal = vote.status == ReferendumTypes.ReferendumStatus.Defeated
             || vote.status == ReferendumTypes.ReferendumStatus.Canceled;
         if (vote.status == ReferendumTypes.ReferendumStatus.Succeeded && vote.enactmentActionId != bytes32(0)) {
-            GovernanceTypes.ActionRecord memory action =
-                IActionTimelock(_kernel.getModule(KernelModuleIds.ACTION_TIMELOCK)).getAction(vote.enactmentActionId);
-            terminal = action.actionId != bytes32(0)
-                && (action.state == GovernanceTypes.ActionState.Canceled
-                    || action.state == GovernanceTypes.ActionState.Expired
-                    || (action.state == GovernanceTypes.ActionState.Queued && block.timestamp > action.expiresAt));
+            GovernanceTypes.ActionState state = IActionTimelock(_kernel.getModule(KernelModuleIds.ACTION_TIMELOCK))
+                .getActionState(vote.enactmentActionId);
+            if (state == GovernanceTypes.ActionState.Undefined) {
+                revert IActionTimelock.ActionNotFound(vote.enactmentActionId);
+            }
+            terminal = state == GovernanceTypes.ActionState.Canceled || state == GovernanceTypes.ActionState.Expired;
         }
         if (!terminal) revert PetitionStillLive(referendumId);
         bytes32[] storage supporters = _activePublicVetoSupporters[measureId];
-        // Exactly two maximum: a new round never inherits the previous petition's signatures.
+        // A new petition starts with no signatures.
         for (uint256 i; i < supporters.length; ++i) {
             delete _publicVetoReceipts[measureId][supporters[i]];
         }
@@ -248,7 +248,7 @@ contract PublicVetoApp is IPublicVetoApp, ReentrancyGuard {
             revert MeasureNotVetoEligible(measureId);
         }
 
-        // Public veto remains a law-level repeal path, not a constitutional/treaty or sub-legal tool.
+        // Public petitions can only target Law-tier measures.
         if (!LegislationTypes.isLawTier(legislationRecord.tier)) {
             revert MeasureNotVetoEligible(measureId);
         }

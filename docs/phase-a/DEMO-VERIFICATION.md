@@ -1,6 +1,7 @@
 # Existing Sepolia demo verification
 
-Read-only snapshot of the historical Sepolia demo on 29 October 2026. Fresh production genesis uses a separate inventory.
+This record covers the Sepolia demo at a single finalized block on 29 October 2026. Verify current
+state separately. Production genesis uses its own inventory.
 
 ## Snapshot and method
 
@@ -26,26 +27,24 @@ The raw call results include public address code sizes and Keccak-256 runtime ha
 | Setup module | `INITIAL_SETUP_AUTHORITY` unregistered. No returned module points at the historical demo setup address. | Retirement evidence covers the queried module set. |
 | Optional review hook | `CONSTITUTIONAL_REVIEW` unregistered | The kernel has no registered constitutional review hook at this block. |
 | Bootstrap | Kernel, router and office executor return zero bootstrap authority | Those three bootstrap entrypoints are retired at this snapshot |
-| Identity writer | Kernel `IDENTITY_REGISTRY_AUTHORITY` is `0xF79741031fEcf4b19143012347f3c03ff2457bDf` | Matches historical `identityApp` / `demoCitizenGateway` aliases; it is the existing demo workflow, not the proposed new writer |
+| Identity writer | Kernel `IDENTITY_REGISTRY_AUTHORITY` is `0xF79741031fEcf4b19143012347f3c03ff2457bDf` | The historical `identityApp` and `demoCitizenGateway` addresses both identify this writer |
 | Civic review | `identityApp()` equals the historical gateway; all five `reviewerAt(i)` reads match manifest order | App binding and public reviewer accounts checked; independence and possession of signing keys are not proved |
 | Electorate | `isReady()` returns true; identity/stake registry bindings match manifest | Readiness at this block; does not certify future membership-expiry semantics or every historical snapshot |
 | Stake custody | Canonical vault LLM balance **45,000 LLM**; canonical aggregate active stake **45,000 LLM** | Balance covers aggregate active stake exactly; zero surplus at this snapshot |
-| Lending | Historical pool total borrows **0**, available liquidity **0**, total reserves **0** | These pool totals were observed; they are not a full export proving no other retired pool or off-chain obligation exists |
+| Lending | Historical pool total borrows **0**, available liquidity **0**, total reserves **0** | The totals cover only this pool. Retired pools and off-chain obligations need separate checks |
 | Policy closures | Voting policy identity/stake/citizen/electorate bindings, candidate policy identity/stake/citizen bindings, and election policy candidate/voting bindings match historical manifest | Immutable dependency addresses observed; a future single-policy pointer swap still does not update these bundles |
 | Pool bindings | Pool identity/stake/lien registry getters match historical manifest | Confirms those pinned dependencies at this snapshot |
 | Historical officer accounts | Manifest Finance, Identity, Land and Company admins return role `1`; Finance clerk returns `2` | Consistent with expected Admin/Clerk enum values. This checks these accounts only, not controller independence or exhaustive personnel membership |
 
 At this block, Finance, Identity and Land share the admin address `0x6319d5531045fdA2E91fe43f363eE80b8BCD7DDc`.
 
-## Explicit limitations and unresolved checks
+## Limits and remaining checks
 
 1. Establish source parity by rebuilding the recorded Solidity 0.8.36 revision and comparing runtime, immutables and creation inputs. Explorer match labels require separate evidence.
 2. One public provider supplied the finalized block. Reconfirm the hash and relevant reads before relying on it again.
 3. `DemoSetupAuthority.isSealed()` reverted. The available retirement checks are the unregistered setup ID, absence from returned pointers and zero bootstrap authorities. The raw results include the revert.
 4. The inventory still needs a historical event scan, pending cases/votes/signatures, person-level loans/liens, retired pools, token controllers, land records/disputes and signing readiness.
 5. Public minting and self-registration are part of the demo's test setup.
-6. `deployments/sepolia.json` contains local chain ID **31337**. The historical Sepolia manifest is `deployments/sepolia-demo.json`.
-
-## Consequence for Phase A
+6. At the time of this snapshot, `deployments/sepolia.json` contained local chain ID **31337**. The historical Sepolia manifest is `deployments/sepolia-demo.json`.
 
 Attach the raw results and block hash to any demo inventory update. For fresh production, verify the official parameters, token controllers, legal approvals, receipts, runtime, genesis completion and authority retirement independently.

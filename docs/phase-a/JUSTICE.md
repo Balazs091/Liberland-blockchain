@@ -1,10 +1,13 @@
 # Justice procedures and limits
 
-Under the 10 November 2026 decisions, each appointed body uses a simple majority. The Council and Panel
-approve exceptional wallet recovery. Case files stay private. Any caller can execute a final decision once
-it takes effect, using the approved public ruling. Membership removal and active welfare following unpooling
-exclude a person from the voting roll. Fresh genesis starts with an empty case history. Land adjudication
-belongs to a separate release. Production requires an adopted charter, named appointees and official genesis records.
+The mainnet script selects the 10 November 2026 Justice rules with `JUSTICE_ENABLED=true`. Each
+appointed body decides by simple majority. Cases stay private until the approved ruling can be
+published. Anyone may submit a final decision once it takes effect. Fresh genesis starts with no
+imported cases. Production requires an adopted charter, named appointees and official genesis records.
+
+The [legacy Identity Office profile](../Governance.md#legacy-identity-office-profile) has different
+rules for admission, appeals and wallet changes. [Land disputes](../Land-Cadastre.md) require two
+officials. Adjudication of property rights remains outside both profiles.
 
 ## Who may decide
 
@@ -35,8 +38,8 @@ decision, membership and compensation records, and collect fresh signatures for 
 The admission, annulment and annulment review rosters are disjoint. The Council and Panel rosters are also
 disjoint. Shortfalls require a valid appointment through governance. Expired terms stop new executions. The private
 conflict check covers earlier admissions whose signers are absent from the new public ledger.
-The code refers adverse restrictions, removal and annulment involving current constitutional office holders
-outside these case powers. Ordinary voluntary wallet changes use direct old and new wallet consent, and an
+The contracts block restrictions, removal and annulment against protected office holders. Their
+cases require the appropriate constitutional procedure. Ordinary voluntary wallet changes use direct old and new wallet consent, and an
 active citizen can renounce citizenship through the typed identity writer.
 
 ## Private cases and public decisions
@@ -77,7 +80,7 @@ separate stay and relief effects. The stable ledger preserves decision IDs acros
 ### Operator handoff
 
 Use the [synthetic packet example](../../frontend-export/justice-decision.example.json) for the field layout.
-Replace every example value with the reviewed public inputs; never sign or submit the example. Take the
+Replace every example value with the reviewed public inputs. Never sign or submit the example. Take the
 chain ID and Justice address from the verified deployment and read `decisionStateRevision(action, personId)`.
 For admission, also read the current presidency nonce and Interior Minister record as described above.
 The `effect` object must use the fields of `IdentityEffect`, `MembershipEffect` or `FinancialEffect` from
@@ -107,13 +110,13 @@ jq -r '.decisionDigest' unsigned-decision.json
 
 When destination consent is required, compare `destinationConsentDigest` with the same tuple and return
 type. An RPC call reveals its arguments to the provider. Only collect signatures over the exact reviewed
-typed data; do not change the effect, ruling URI, revision or destination after signing. Keep the signed
+typed data. Do not change the effect, ruling URI, revision or destination after signing. Keep the signed
 packet private until the approved submission point and simulate the complete call only on a trusted node.
 
 ## Voting, stake and custody
 
-The justice policy excludes membership removal, insufficient pooled stake and active welfare from
-constitutional headcount and voting weight. Temporary political restrictions affect live participation.
+The Justice policy excludes people from the constitutional headcount and voting weight after
+membership removal, while their stake is below the minimum or during the waiting period after unstaking. Temporary political restrictions affect live participation.
 The electorate records completed-block snapshots. Existing ballots keep their original eligibility snapshot.
 A new ballot requires a certified current-epoch snapshot. Treat historical reads during an unprocessed expiry
 gap as diagnostic. Process due welfare expiries with bounded `syncExpired` calls, then let a block complete
@@ -132,7 +135,7 @@ when replacing the app or escrow. Existing pooled stake, loans and collateral re
 
 ## Fresh genesis and review
 
-The production script selects this profile with `JUSTICE_ENABLED=true`. Supply the charter hash, term end,
+Supply the charter hash, term end,
 rights mask, duration limit and all five rosters of official genesis person IDs. The identity writer takes
 standing authority at completion, and the case app requires bootstrap retirement. Admission becomes
 available once the normal Cabinet process fills the Interior Ministry.

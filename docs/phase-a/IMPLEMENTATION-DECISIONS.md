@@ -1,16 +1,19 @@
-# Implementation decisions — 3 November 2026
+# Implementation decisions of 3 November 2026
 
-Status: **Recommendations accepted; implementation authorised; production deployment not authorised.**
+The project owner authorized contract development. Production deployment requires separate approval.
+The [Justice procedures](JUSTICE.md) record the decisions made on 10 November.
 
 ## User decision
 
-The 3 November decision accepted the recommendations and authorised contract development. It also confirmed the following. [Decision-maker questions](DECISION-MAKER-QUESTIONS.md)
+| ID | Decision |
+| --- | --- |
+| O01 | Start with fresh genesis on Ethereum mainnet, chain ID 1. Verify the demo separately. |
+| O02 | Develop Liberland Merit for Ethereum. The engineering team selects its precision. Use canonical Ethereum L1 USDC for lending and spending. |
+| O03 | The project owner supplies the official genesis records, allocations, appointments and evidence. |
 
-- **O01:** Ethereum mainnet, chain ID `1`, is the production network.
-- **O02:** Liberland Merit has not been deployed on Ethereum. This project will implement it and choose its decimal precision. The spending/lending asset is canonical Ethereum L1 USDC.
-- **O03:** The user will supply all genesis inputs. The records, allocations, appointments and supporting evidence have not yet been supplied.
-
-The original guide and presentation remain proposal sources. Production requires the controlling texts, exact voting rules and official genesis records.
+The guide and presentation describe the proposal. Confirm the controlling texts, voting rules and
+official genesis records before launch. The [questions of 3 November](DECISION-MAKER-QUESTIONS.md)
+show which details were still open at the time.
 
 ## Adopted implementation direction
 
@@ -20,9 +23,9 @@ Membership restrictions identify their own rights, interval and decision. Stayin
 
 Appointments and ballots identify people, valid terms and mandates. Senate seat weight and distinct people are counted separately. Each procedure uses its own defined quorum, deadline, notice, finality and stay rules. Appointment shortfalls cannot be solved by an operator selecting substitutes or lowering thresholds.
 
-Recovery requires destination consent, current link/nonce checks, independent authorised review and a defined contested hearing. Old-key objections receive an explicit process; the implementation must not silently substitute automatic override or indefinite veto. Recovery concerns protocol identity links, not external assets or private keys.
+Recovery requires destination consent, current link/nonce checks, independent authorised review and a defined contested hearing. Hear old-key objections before issuing a final decision. Recovery changes the protocol identity link. External assets and private keys remain outside its scope.
 
-Financial accounting preserves provenance, informed acceptance of exposure terms, finality cutoffs and existing loan rights. Later deposits cannot refill an old claim's exhausted cohort. Independent reservations must prevent double pledging. Settlement and any reversal restoration require real allocated assets; restricted stake is not described as liquid compensation.
+The proposed accounting for claims against pooled stake would preserve provenance, informed consent, finality cutoffs and existing loan rights. Later deposits cannot refill an old claim's exhausted cohort. Independent reservations must prevent double pledging. Settlement and any reversal restoration require real allocated assets. Restricted stake cannot substitute for a liquid payment. Justice uses only voluntary compensation deposits.
 
 Land judgments and registry recording remain separate, ordinary sales keep dual consent, and independent dispute locks remain independent. Special offices, collective Cabinet acts and judicial decisions use specific authenticated powers. Fresh production genesis does not import demo proceedings by default or erase valid official process rights.
 
@@ -32,17 +35,18 @@ Land judgments and registry recording remain separate, ordinary sales keep dual 
 
 Use `Liberland Merit` / `LLM`, **18 decimals**, retaining the repository's existing maximum of **70,000,000 LLM** (`70_000_000e18` base units). Eighteen decimals match existing stake, threshold and collateral arithmetic and avoid a protocol-wide denomination migration.
 
-The implementation direction is a small non-upgradeable ERC20 with a constructor-funded fixed genesis supply. The genesis recipient and actual amount are explicit inputs, not invented allocations. There is no post-deployment mint authority, owner, proxy, blacklist or pause control. Any unused portion of the cap is permanently unavailable in that design. A future desire for staged issuance would require a separately specified issuance mechanism before deployment; no hidden minter is reserved for it. Voting weight remains the existing canonical stake accounting, not token-level vote checkpoints.
+The non-upgradeable ERC20 constructor mints the fixed genesis supply. Supply and recipient are explicit inputs. There is no post-deployment mint authority, owner, proxy, blacklist or pause control. Unused cap is permanently unavailable. Staged issuance would require a different design before deployment. Voting weight comes from the stake registry.
 
 ### USDC
 
-Use Ethereum's canonical USDC at `0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48`, with 6 decimals. The address was checked against [Circle's official contract list](https://developers.circle.com/stablecoins/usdc-contract-addresses) on 3 November 2026. USDC is an external issuer-controlled asset; this project does not deploy or control its token contract. A release check must verify the actual chain, address, token behaviour and controller assumptions.
+Use Ethereum's canonical USDC at `0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48`, with 6 decimals. The address was checked against [Circle's official contract list](https://developers.circle.com/stablecoins/usdc-contract-addresses) on 3 November 2026. Circle controls USDC. A release check must verify the actual chain, address, token behaviour and controller assumptions.
 
 ## Details still required
 
-Some accepted recommendations expressly require a precise table, named authority or supporting text rather than selecting a value. In particular, the prior recommendations did not choose whether restrictions change constitutional headcount, the recovery second body, exact quorum/notice rules, public case fields, exposure allocation/rounding or claim priority. Acceptance therefore authorises their conservative engineering boundaries but does not choose an unstated rule.
-
-The legal register records the outstanding L01–L14 inputs as of 3 November. Use the Justice procedures for the later implementation choices. [Legal register](LEGAL-DECISIONS.md), [Justice procedures](JUSTICE.md)
+The 3 November [legal register](LEGAL-DECISIONS.md) identified open questions about headcount,
+recovery, approvals, notice, public data, compensation and loan priority. For the later choices on
+each procedure, use [Justice procedures](JUSTICE.md). Claims against existing pooled stake and
+adjudication of land rights remain outside the implementation.
 
 ## Verification boundaries
 

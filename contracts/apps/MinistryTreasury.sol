@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 
 import {KernelModule} from "../base/KernelModule.sol";
 import {IMinistryTreasury} from "../interfaces/IMinistryTreasury.sol";
@@ -13,13 +13,10 @@ import {KernelModuleIds} from "../libraries/KernelModuleIds.sol";
 import {OfficeTypes} from "../types/OfficeTypes.sol";
 
 /// @title MinistryTreasury
-/// @notice Shared office-keyed ERC20 treasury for ministries/offices, with in-house lending-pool supply so idle
-///         funds earn. Funding is Congress-controlled (a funding-authority module); spending is minister-controlled,
-///         with clerks bounded by a minister-set daily limit; pool supply/withdraw is minister-only.
-/// @dev Balances are keyed by office ID and roles are resolved live from the OfficeRegistry, so offices Congress
-///      creates later can hold and manage funds with no change to this contract. The controlling "minister" is the
-///      office admin; "clerks" are the office clerks.
-contract MinistryTreasury is KernelModule, ReentrancyGuard, IMinistryTreasury {
+/// @notice Holds ERC20 balances by office ID. Congress authorizes funding through its decision app.
+///         Office admins can spend, set daily clerk limits and supply or withdraw stablecoins in the lending pool.
+/// @dev OfficeRegistry determines each caller's current role. New offices can use the same treasury.
+contract MinistryTreasury is KernelModule, ReentrancyGuardTransient, IMinistryTreasury {
     using SafeERC20 for IERC20;
 
     struct DailySpend {
@@ -73,8 +70,7 @@ contract MinistryTreasury is KernelModule, ReentrancyGuard, IMinistryTreasury {
         }
         _requireActiveOffice(officeId);
 
-        // The funding source's approved tokens are pulled in a single transfer. Only the gating funding authority
-        // (msg.sender) can trigger this, so the source's approval to this treasury cannot be spent arbitrarily.
+        // Only the funding authority can draw on the source wallet's allowance.
         uint256 balanceBefore = IERC20(asset).balanceOf(address(this));
         IERC20(asset).safeTransferFrom(from, address(this), amount);
         uint256 received = IERC20(asset).balanceOf(address(this)) - balanceBefore;
@@ -105,7 +101,7 @@ contract MinistryTreasury is KernelModule, ReentrancyGuard, IMinistryTreasury {
             revert InvalidRecipient(recipient);
         }
 
-        // Minister (office admin) spends freely; a clerk is bound by the minister-set daily limit for this asset.
+        // Daily limits apply to clerks only, separately for each asset.
         OfficeTypes.OfficeRole role = _resolveActiveOfficeRole(officeId, msg.sender);
         if (role == OfficeTypes.OfficeRole.Clerk) {
             _consumeClerkDailyAllowance(officeId, msg.sender, asset, amount);
@@ -195,8 +191,7 @@ contract MinistryTreasury is KernelModule, ReentrancyGuard, IMinistryTreasury {
         emit MinistryWithdrewFromPool(officeId, poolAddress, received, shares, uint64(block.timestamp));
     }
 
-    /// @dev The window is a per-UTC-day bucket (`block.timestamp / 1 days`), not a trailing 24h rolling window: the
-    ///      spent-today counter resets at 00:00 UTC. A minister who wants tighter control revokes the clerk.
+    /// Spending resets at midnight UTC for each clerk and asset.
     function _consumeClerkDailyAllowance(bytes32 officeId, address clerk, address asset, uint256 amount) private {
         uint256 dailyLimit = _clerkDailyLimit[officeId][asset];
         uint64 today = _currentDay();
@@ -217,13 +212,7 @@ contract MinistryTreasury is KernelModule, ReentrancyGuard, IMinistryTreasury {
         view
         returns (OfficeTypes.OfficeRole role)
     {
-        IOfficeRegistry officeRegistry = _officeRegistry();
-        OfficeTypes.OfficeRecord memory record = officeRegistry.getOfficeRecord(officeId);
-        if (record.officeId == bytes32(0) || !record.active) {
-            revert InvalidMinistryOffice(officeId);
-        }
-
-        role = officeRegistry.roleOf(officeId, caller);
+        role = _requireActiveOffice(officeId).roleOf(officeId, caller);
         if (role == OfficeTypes.OfficeRole.None) {
             revert UnauthorizedMinistryCaller(officeId, caller);
         }
@@ -235,15 +224,12 @@ contract MinistryTreasury is KernelModule, ReentrancyGuard, IMinistryTreasury {
         }
     }
 
-    function _requireActiveOffice(bytes32 officeId) private view {
-        OfficeTypes.OfficeRecord memory record = _officeRegistry().getOfficeRecord(officeId);
-        if (record.officeId == bytes32(0) || !record.active) {
+    function _requireActiveOffice(bytes32 officeId) private view returns (IOfficeRegistry registry) {
+        registry = IOfficeRegistry(_kernel.getModule(KernelModuleIds.OFFICE_REGISTRY));
+        (OfficeTypes.OfficeKind kind, bool active) = registry.getOfficeStatus(officeId);
+        if (kind == OfficeTypes.OfficeKind.Undefined || !active) {
             revert InvalidMinistryOffice(officeId);
         }
-    }
-
-    function _officeRegistry() private view returns (IOfficeRegistry registry) {
-        return IOfficeRegistry(_kernel.getModule(KernelModuleIds.OFFICE_REGISTRY));
     }
 
     function _lendingPool() private view returns (IUSDCLendingPoolApp pool) {

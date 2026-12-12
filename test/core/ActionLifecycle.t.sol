@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 
@@ -131,7 +131,7 @@ contract ActionLifecycleTest is Test {
         assertEq(actionRecord.expiresAt, actionRecord.earliestExecutionTime + 7 days);
     }
 
-    function test_queueAction_EmitsFullAuditEvent() public {
+    function test_queueAction_EmitsActionQueuedWithAllFields() public {
         GovernanceTypes.ActionRequest memory request = _buildModuleUpdateRequest(address(replacementModule));
         bytes32 actionId = router.previewActionId(request);
         uint64 createdAt = uint64(block.timestamp);
@@ -240,9 +240,8 @@ contract ActionLifecycleTest is Test {
     }
 
     function test_executeAction_ConstitutionalReviewRegisteredAfterBootstrapCanPauseThenReleaseExecution() public {
-        // A future Judiciary is added AFTER bootstrap is disabled (setUp already disabled it) via an ordinary
-        // module-registration action — the same governance path a constitutional court would use in production —
-        // then it pauses/releases timelock execution through the CONSTITUTIONAL_REVIEW hook.
+        // Register the constitutional review module through the queue after bootstrap ends.
+        // The module can then pause and release a queued action.
         MockConstitutionalReview review = new MockConstitutionalReview();
         GovernanceTypes.ActionRequest memory registration = GovernanceTypes.ActionRequest({
             actionType: GovernanceTypes.ActionType.ModuleRegistration,
@@ -261,7 +260,7 @@ contract ActionLifecycleTest is Test {
         timelock.executeAction(registrationId);
         assertEq(kernel.getModule(KernelModuleIds.CONSTITUTIONAL_REVIEW), address(review));
 
-        // A queued action is now pausable by the registered review module.
+        // The review module can pause a queued action.
         bytes32 actionId = _queueModuleUpdate(referendumAuthority, address(replacementModule));
         GovernanceTypes.ActionRecord memory actionRecord = timelock.getAction(actionId);
         vm.warp(actionRecord.earliestExecutionTime);
@@ -271,7 +270,7 @@ contract ActionLifecycleTest is Test {
         vm.expectRevert(abi.encodeWithSelector(IActionTimelock.ActionUnderConstitutionalReview.selector, actionId));
         timelock.executeAction(actionId);
 
-        // Releasing review lets execution proceed — the court's pause is not permanent.
+        // Execution can resume when the module releases the pause.
         review.setActionPaused(actionId, false);
         assertTrue(timelock.isActionExecutable(actionId));
         timelock.executeAction(actionId);
@@ -416,7 +415,7 @@ contract ActionLifecycleTest is Test {
         router.routeAction(request);
     }
 
-    function test_routeAction_AllowsCurrentAuditedOriginsToRouteSupportedTypedActions() public {
+    function test_routeAction_AllowsCurrentOriginsToRouteSupportedTypedActions() public {
         GovernanceTypes.ActionRequest memory request = _buildModuleUpdateRequest(address(replacementModule));
 
         request.origin = GovernanceTypes.ActionOrigin.Congress;

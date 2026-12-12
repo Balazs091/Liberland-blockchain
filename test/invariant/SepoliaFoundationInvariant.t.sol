@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 import {DeploySepoliaFoundation} from "../../scripts/DeploySepoliaFoundation.s.sol";
@@ -13,7 +13,7 @@ import {KernelModuleIds} from "../../contracts/libraries/KernelModuleIds.sol";
 import {MembershipTypes} from "../../contracts/types/MembershipTypes.sol";
 import {IdentityTypes} from "../../contracts/types/IdentityTypes.sol";
 
-/// @notice Uses the actual five-contract deployment and an independent finite order ledger.
+/// @notice Compares the five-contract deployment with a separate record of orders.
 contract SepoliaFoundationJourneyHandler is DeploySepoliaFoundation {
     struct ExpectedOrder {
         MembershipTypes.OrderInput effect;
@@ -54,7 +54,7 @@ contract SepoliaFoundationJourneyHandler is DeploySepoliaFoundation {
             _expected.push(ExpectedOrder(effect, MembershipTypes.OrderStatus.Unstayed, 1, receipt));
             ++successfulWrites;
         } catch {
-            // Persist unexpected failure; the shared invariant profile permits target-call reverts.
+            // Record unexpected failures because the invariant profile permits target calls to revert.
             unexpectedValidCallFailure = true;
         }
     }
@@ -214,7 +214,7 @@ contract SepoliaFoundationInvariantTest is Test {
         assertEq(kernel.getModule(KernelModuleIds.IDENTITY_WRITER), d.membershipController);
     }
 
-    function test_PredeploymentApiWalletLookupMatchesSyntheticIdentityAndUnknownState() public view {
+    function test_WalletLookupMatchesSyntheticIdentityAndUnknownState() public view {
         DeploySepoliaFoundation.Deployment memory d = _handler.deployment();
         IdentityRegistry identity = IdentityRegistry(d.identityRegistry);
         for (uint256 i; i < 3; ++i) {
@@ -252,7 +252,7 @@ contract SepoliaFoundationInvariantTest is Test {
         LiberlandMerit token = LiberlandMerit(d.llmToken);
         address wallet = SepoliaFoundationFixtures.walletAt(0);
         address spender = address(0xA11CE);
-        // Models a valid transaction from that address; public dummy fixtures do not supply signing keys.
+        // Simulate a call from this address. The public fixtures supply no signing keys.
         vm.prank(wallet);
         token.approve(spender, 100e18);
         vm.prank(spender);

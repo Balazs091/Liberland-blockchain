@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
@@ -352,16 +352,13 @@ contract ReferendumApp is IReferendumApp {
             revert InvalidVoteOption(option);
         }
 
-        ReferendumTypes.ReferendumRecord memory referendumRecord = _referendumRegistry.getReferendum(referendumId);
-        if (referendumRecord.referendumId == bytes32(0)) {
-            revert IReferendumRegistry.ReferendumNotFound(referendumId);
-        }
+        (address policy, uint48 snapshotBlock) = _referendumRegistry.getVotingContext(referendumId);
 
         // Receipts are person-keyed so a citizen cannot vote twice by rotating their active wallet mid-referendum.
         bytes32 personId = _identityRegistry.resolveWalletToPersonId(msg.sender);
-        IVotingPowerPolicy votingPolicy = IVotingPowerPolicy(referendumRecord.votingPowerPolicy);
+        IVotingPowerPolicy votingPolicy = IVotingPowerPolicy(policy);
         _requireBallotConfiguration(votingPolicy);
-        uint256 weight = votingPolicy.votingPowerAt(msg.sender, referendumRecord.votingPowerSnapshotBlock);
+        uint256 weight = votingPolicy.votingPowerAt(msg.sender, snapshotBlock);
         if (weight == 0) {
             revert NoVotingPower(msg.sender);
         }
@@ -450,9 +447,7 @@ contract ReferendumApp is IReferendumApp {
         _referendumRegistry.cancelReferendum(referendumId);
     }
 
-    /// @dev Shared creation prologue for every referendum class: enforces the policy's proposer-origin gate and
-    ///      collects the proposal fee before any class-specific validation, keeping that authorization step in one
-    ///      place across the create paths.
+    /// Check the proposer's authority and collect the fee before validating the specific proposal.
     function _authorizeProposalAndCollectFee(
         ReferendumTypes.ReferendumClass referendumClass,
         ReferendumTypes.ProposalOrigin proposalOrigin
@@ -580,8 +575,8 @@ contract ReferendumApp is IReferendumApp {
         IERC20(_currentReferendumPolicy().proposalFeeAsset()).safeTransferFrom(msg.sender, treasuryVault, requiredFee);
     }
 
-    /// @dev O(1): registry mutation hooks maintain historical civic-roll checkpoints. A citizen-policy replacement
-    ///      starts a bounded permissionless rebuild; a new process must use a completed block in the current epoch.
+    /// Registry callbacks maintain the civic roll. After a policy change, anyone can rebuild it in batches.
+    /// New referenda require a completed block in the current epoch.
     function _electorateSnapshotAt(uint48 snapshotBlock)
         private
         view
@@ -936,8 +931,7 @@ contract ReferendumApp is IReferendumApp {
         );
     }
 
-    /// @dev The typed callers above select the target and payload. Keep the common origin, pinned policy,
-    ///      adoption deadline and expiry convention together; the router/timelock still validate every action.
+    /// Each proposal type supplies its own target and payload. The router and timelock validate each action.
     function _routeReferendumAction(
         bytes32 referendumId,
         ReferendumTypes.ReferendumRecord memory referendumRecord,
@@ -1095,14 +1089,10 @@ contract ReferendumApp is IReferendumApp {
         return block.number == 0 ? 0 : SafeCast.toUint48(block.number - 1);
     }
 
-    /// @notice Returns whether repointing a module must clear the constitutional-amendment double-threshold
-    ///         (>=50% of the electorate by headcount AND >=65% of cast voting power) instead of the ordinary
-    ///         module-governance quorum.
-    /// @dev Policy, authority (including router-origin and constitutional-review modules), state-bearing, and
-    ///      unclassified modules use the constitutional threshold. Bounded applications without protocol-wide routing
-    ///      or review powers use the ordinary threshold. Core `governance-router` and `action-timelock` are blocked
-    ///      upstream in `ReferendumProposalValidator.validateModule` and never reach here. The dedicated Congress-election-policy
-    ///      referendum also requires the constitutional threshold: matching metadata cannot constrain bytecode.
+    /// @notice Checks whether a single-module proposal needs constitutional approval.
+    /// @dev Only an active Application can use the ordinary threshold. All new registrations, authorities,
+    ///      policies, stateful modules and unclassified extensions require constitutional approval.
+    ///      The validator rejects changes to the router and timelock. Bundles always need constitutional approval.
     /// @param moduleId The target module identifier being repointed or registered.
     /// @return requiresSupermajority Whether the repoint must clear the constitutional double-threshold.
     function _requiresGovernanceSupermajority(bytes32 moduleId) private view returns (bool requiresSupermajority) {

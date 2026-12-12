@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IReferendumApp} from "../interfaces/IReferendumApp.sol";
 import {IVotingPowerPolicy} from "../interfaces/IVotingPowerPolicy.sol";
@@ -22,9 +22,16 @@ contract ReferendumRegistry is IReferendumRegistry, KernelModule {
         uint64 adoptionDelay;
         bool closedVotingCertified;
     }
+
+    // Pack the option and timestamp together without changing the public VoteReceipt field order.
+    struct StoredVoteReceipt {
+        uint256 weight;
+        ReferendumTypes.VoteOption option;
+        uint64 votedAt;
+    }
+
     mapping(bytes32 referendumId => Schedule) private _schedules;
-    mapping(bytes32 referendumId => mapping(bytes32 voterPersonId => ReferendumTypes.VoteReceipt receipt)) private
-        _voteReceipts;
+    mapping(bytes32 referendumId => mapping(bytes32 voterPersonId => StoredVoteReceipt receipt)) private _voteReceipts;
 
     /// @param kernelAddress The canonical kernel registry address.
     constructor(address kernelAddress) KernelModule(kernelAddress) {}
@@ -39,12 +46,24 @@ contract ReferendumRegistry is IReferendumRegistry, KernelModule {
     }
 
     /// @inheritdoc IReferendumRegistry
+    function getVotingContext(bytes32 referendumId)
+        external
+        view
+        returns (address votingPowerPolicy, uint48 snapshotBlock)
+    {
+        ReferendumTypes.ReferendumRecord storage record = _referendumRecords[referendumId];
+        if (record.referendumId == bytes32(0)) revert ReferendumNotFound(referendumId);
+        return (record.votingPowerPolicy, record.votingPowerSnapshotBlock);
+    }
+
+    /// @inheritdoc IReferendumRegistry
     function getVoteReceipt(bytes32 referendumId, bytes32 voterPersonId)
         external
         view
         returns (ReferendumTypes.VoteReceipt memory receipt)
     {
-        return _voteReceipts[referendumId][voterPersonId];
+        StoredVoteReceipt storage stored = _voteReceipts[referendumId][voterPersonId];
+        return ReferendumTypes.VoteReceipt({option: stored.option, weight: stored.weight, votedAt: stored.votedAt});
     }
 
     /// @inheritdoc IReferendumRegistry
@@ -341,12 +360,11 @@ contract ReferendumRegistry is IReferendumRegistry, KernelModule {
             );
         }
 
-        ReferendumTypes.VoteReceipt storage existingReceipt = _voteReceipts[referendumId][voterPersonId];
+        StoredVoteReceipt storage existingReceipt = _voteReceipts[referendumId][voterPersonId];
         uint64 votedAt = uint64(block.timestamp);
 
         if (existingReceipt.option == ReferendumTypes.VoteOption.Undefined) {
-            _voteReceipts[referendumId][voterPersonId] =
-                ReferendumTypes.VoteReceipt({option: option, weight: weight, votedAt: votedAt});
+            existingReceipt.weight = weight;
             _applyVoteOption(referendumRecord, option, weight, true);
             referendumRecord.voterCount += 1;
         } else {
@@ -358,10 +376,9 @@ contract ReferendumRegistry is IReferendumRegistry, KernelModule {
                 _applyVoteOption(referendumRecord, existingReceipt.option, existingReceipt.weight, false);
                 _applyVoteOption(referendumRecord, option, weight, true);
             }
-
-            existingReceipt.option = option;
-            existingReceipt.votedAt = votedAt;
         }
+        existingReceipt.option = option;
+        existingReceipt.votedAt = votedAt;
 
         emit ReferendumVoteRecorded(
             referendumId,

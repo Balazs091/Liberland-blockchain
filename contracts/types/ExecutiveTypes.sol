@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 /// @title ExecutiveTypes
-/// @notice Shared enums and structs for the Congress-appointed Prime Minister and the four-seat Cabinet
-///         (Constitution Art V §1-2). This is a political cabinet record layer decoupled from the operational
-///         OfficeRegistry: ministers here are cabinet office-holders, not office admins.
+/// @notice Political appointments under Constitution Art V §1-2. OfficeRegistry tracks operational roles separately.
 library ExecutiveTypes {
     /// @notice The four constitutional ministries plus an Undefined sentinel used to reject the zero slot.
     enum MinistryKind {
@@ -15,9 +13,8 @@ library ExecutiveTypes {
         Justice
     }
 
-    /// @notice The sitting Prime Minister, its fixed-length term, and the Congress vote tally that appointed it.
-    /// @dev `appointmentSupport` records the winning appointment vote count; Congress removal requires at least
-    ///      this many valid removal votes (owner's rule: appointed by N ⇒ removal needs >= N).
+    /// @notice The Prime Minister's term and winning vote count.
+    /// @dev Congress needs at least `appointmentSupport` valid votes to remove the Prime Minister.
     struct PrimeMinisterRecord {
         address primeMinister;
         bytes32 personId;

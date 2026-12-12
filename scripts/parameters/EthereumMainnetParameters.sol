@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {LLMTokenConstants} from "../../contracts/libraries/LLMTokenConstants.sol";
 
@@ -7,7 +7,7 @@ import {LLMTokenConstants} from "../../contracts/libraries/LLMTokenConstants.sol
 /// @notice Canonical production deployment parameters for Ethereum mainnet.
 library EthereumMainnetParameters {
     uint256 internal constant CHAIN_ID = 1;
-    /// @dev Circle's native Ethereum L1 USDC proxy; never a bridged representation or a configurable lookalike.
+    /// @dev Circle's native USDC proxy on Ethereum mainnet.
     address internal constant USDC_TOKEN = 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48;
 
     uint256 internal constant ONE_LLM = 1e18;
@@ -43,8 +43,7 @@ library EthereumMainnetParameters {
     uint64 internal constant IDENTITY_MIGRATION_DELAY = 2 days;
     uint64 internal constant PRESIDENT_TERM = 5 * 365 days;
 
-    // Conservative fixed-price launch lending parameters. Each policy remains replaceable through governed module
-    // updates, so a market oracle and revised risk model can be installed without migrating the lending pool.
+    // The pool starts with a fixed price. Governance can replace the oracle and risk policies separately.
     uint256 internal constant LAUNCH_LLM_USDC_PRICE = 2 * ONE_USDC;
     uint256 internal constant LENDING_BORROW_CAP = 1_000_000 * ONE_USDC;
     uint256 internal constant LENDING_PER_PERSON_DEBT_CAP = 100_000 * ONE_USDC;

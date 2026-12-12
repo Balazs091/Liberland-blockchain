@@ -1,26 +1,24 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 
 import {ILLMPriceOraclePolicy} from "../interfaces/ILLMPriceOraclePolicy.sol";
 
 /// @title FixedLlmUsdcPriceOraclePolicy
-/// @notice Conservative v1 oracle policy with a fixed USDC value per LLM stake unit.
+/// @notice Quotes a fixed USDC price per whole LLM.
 contract FixedLlmUsdcPriceOraclePolicy is ILLMPriceOraclePolicy {
     error InvalidAsset(address assetAddress);
     error InvalidPrice(uint256 assetUnitsPerLlm);
 
-    /// @dev One whole LLM expressed in the 18-decimal stake units the registry stores. `_assetUnitsPerLlm` prices
-    ///      one *whole* LLM, so every conversion normalizes by this unit to keep collateral valuation coherent with
-    ///      the wei-scaled stake registry.
+    /// @dev Stake balances use 18 decimal places. The oracle prices one whole LLM.
     uint256 private constant LLM_UNIT = 1e18;
 
     address private immutable _asset;
     uint256 private immutable _assetUnitsPerLlm;
 
     /// @param assetAddress The USDC token address.
-    /// @param assetUnitsPerLlm_ USDC smallest units per one LLM stake unit.
+    /// @param assetUnitsPerLlm_ Price of one whole LLM in the smallest USDC units.
     constructor(address assetAddress, uint256 assetUnitsPerLlm_) {
         if (assetAddress == address(0) || assetAddress.code.length == 0) {
             revert InvalidAsset(assetAddress);
@@ -38,21 +36,21 @@ contract FixedLlmUsdcPriceOraclePolicy is ILLMPriceOraclePolicy {
         return _asset;
     }
 
-    /// @notice Returns the USDC smallest units assigned to one LLM stake unit.
-    /// @return amount The fixed USDC quote.
+    /// @notice Returns the fixed price per whole LLM.
+    /// @return amount Price in the smallest USDC units.
     function assetUnitsPerLlm() external view returns (uint256 amount) {
         return _assetUnitsPerLlm;
     }
 
     /// @inheritdoc ILLMPriceOraclePolicy
     function quoteLlmToAsset(uint256 llmStakeAmount) external view returns (uint256 assetAmount) {
-        // Floors the collateral valuation (protocol-favorable).
+        // Round collateral value down to the nearest USDC base unit.
         return Math.mulDiv(llmStakeAmount, _assetUnitsPerLlm, LLM_UNIT);
     }
 
     /// @inheritdoc ILLMPriceOraclePolicy
     function quoteAssetToLlm(uint256 assetAmount) external view returns (uint256 llmStakeAmount) {
-        // Rounds the seized/required stake up (protocol-favorable).
+        // Round required or seized stake up to the nearest LLM base unit.
         return Math.mulDiv(assetAmount, LLM_UNIT, _assetUnitsPerLlm, Math.Rounding.Ceil);
     }
 }

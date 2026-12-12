@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IActionTimelock} from "../interfaces/IActionTimelock.sol";
 import {IBudgetEnvelopeRegistry} from "../interfaces/IBudgetEnvelopeRegistry.sol";
@@ -237,12 +237,7 @@ contract ActionTimelock is IActionTimelock {
 
     /// @inheritdoc IActionTimelock
     function getActionState(bytes32 actionId) external view returns (GovernanceTypes.ActionState state) {
-        GovernanceTypes.ActionRecord storage actionRecord = _actions[actionId];
-        if (actionRecord.actionId == bytes32(0)) {
-            return GovernanceTypes.ActionState.Undefined;
-        }
-
-        return _deriveState(actionRecord);
+        return _loadActionState(actionId);
     }
 
     /// @inheritdoc IActionTimelock
@@ -285,13 +280,7 @@ contract ActionTimelock is IActionTimelock {
 
     /// @inheritdoc IActionTimelock
     function isActionTypeSupported(GovernanceTypes.ActionType actionType) public pure returns (bool supported) {
-        return actionType == GovernanceTypes.ActionType.ModulePointerUpdate
-            || actionType == GovernanceTypes.ActionType.ModuleBundleUpdate
-            || actionType == GovernanceTypes.ActionType.ModuleRegistration
-            || actionType == GovernanceTypes.ActionType.TreasuryBudgetApproval
-            || actionType == GovernanceTypes.ActionType.LegislationEnactment
-            || actionType == GovernanceTypes.ActionType.LegislationRepeal
-            || actionType == GovernanceTypes.ActionType.TreasuryDisbursement;
+        return GovernanceTypes.isActionTypeSupported(actionType);
     }
 
     function _executeAction(GovernanceTypes.ActionRecord storage actionRecord) private {
@@ -780,7 +769,7 @@ contract ActionTimelock is IActionTimelock {
         SenateTypes.DisbursementSuspension memory suspension =
             BoundedGovernanceHook.disbursementSuspension(senateAppAddress, actionId);
         suspendedUntil = suspension.suspendedUntil;
-        // Auto-lapses once suspendedUntil passes: no un-suspend call is required for execution to resume.
+        // Execution can resume at suspendedUntil without a separate transaction.
         active = suspension.exists && block.timestamp < suspendedUntil;
     }
 
@@ -795,10 +784,8 @@ contract ActionTimelock is IActionTimelock {
             return false;
         }
 
-        // Optional judiciary hook: a court module registered under CONSTITUTIONAL_REVIEW can pause execution of a
-        // queued action pending review. Fail-open (not paused) when no such module is registered or the call fails,
-        // so the deliberately un-repointable core timelock is never bricked by an absent or broken review module — a
-        // future court is an add-on registered via a constitutional-threshold module referendum.
+        // The optional court can pause an action. A missing hook or failed probe leaves execution open.
+        // BoundedGovernanceHook rejects calls that supply too little gas for the probe.
         address reviewAddress = address(0);
         try _kernel.getModule(KernelModuleIds.CONSTITUTIONAL_REVIEW) returns (address moduleAddress) {
             reviewAddress = moduleAddress;

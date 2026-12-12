@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 import {ConstitutionKernel} from "../../contracts/core/ConstitutionKernel.sol";
@@ -35,7 +35,7 @@ contract StakingVaultUpgradeTest is Test {
         kernel.bootstrapSetModule(KernelModuleIds.STAKE_REGISTRY_AUTHORITY, address(this));
         kernel.bootstrapSetModule(KernelModuleIds.LLM_STAKING_VAULT, address(original));
         kernel.bootstrapSetModule(KernelModuleIds.UNSTAKING_POLICY, address(policy));
-        // Test-only authenticated kernel caller; queue/origin checks have separate integration tests.
+        // The fixture supplies the authorized kernel caller. Queue tests cover the origin checks.
         kernel.bootstrapSetModule(KernelModuleIds.ACTION_TIMELOCK, address(this));
         identities.setIdentityRecord(
             PERSON,
@@ -60,7 +60,7 @@ contract StakingVaultUpgradeTest is Test {
 
     function test_PermissionlessHandoffPreservesStakeAndWithdrawal() public {
         LLMStakingVault successor = _newVault();
-        token.mint(address(original), 123e18); // Include surplus, not only active principal.
+        token.mint(address(original), 123e18); // Add surplus to the active principal.
         kernel.governanceUpdateModule(KernelModuleIds.LLM_STAKING_VAULT, address(successor));
         vm.prank(KEEPER);
         assertEq(original.handoffBacking(), 10_123e18);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 
@@ -21,18 +21,15 @@ import {IdentityTypes} from "../../contracts/types/IdentityTypes.sol";
 import {OfficeTypes} from "../../contracts/types/OfficeTypes.sol";
 
 /// @title CabinetAppTest
-/// @notice Covers the Congress-appointed Prime Minister and the four-seat Cabinet (Constitution Art V §1-2):
-///         strict-majority appointment recording the winning tally, the owner's removal rule (removal needs at
-///         least the recorded appointment tally, independent of current seat count), the "PM cannot fire"
-///         constraint on ministers, Congress-only minister dismissal, resignation paths, and the standing
-///         authority that keeps appointments runnable after genesis bootstrap is disabled.
+/// @notice Checks Cabinet appointments, dismissal and resignation under Constitution Art V §§1–2.
+///         Congress must match the Prime Minister's appointment tally to remove them, even if its size changes.
 contract CabinetAppTest is Test {
     uint64 internal constant PRIME_MINISTER_TERM = 1825 days;
     uint64 internal constant MINISTER_TERM = 1825 days;
     uint256 internal constant MINIMUM_CITIZEN_STAKE = 5_000;
     uint256 internal constant CITIZEN_STAKE = 10_000;
 
-    // Congress member wallets (up to nine for the seat-growth removal proof).
+    // The removal scenarios use up to nine Congress seats.
     address internal constant CM1 = address(0xC01);
     address internal constant CM2 = address(0xC02);
     address internal constant CM3 = address(0xC03);
@@ -44,7 +41,7 @@ contract CabinetAppTest is Test {
     address internal constant CM9 = address(0xC09);
     address internal constant CM1_NEW = address(0xC10);
 
-    // Prime Minister and minister candidates (citizens in good standing, not necessarily Congress members).
+    // Cabinet candidates must be citizens in good standing. Congress membership is optional.
     address internal constant PM_CANDIDATE = address(0x9111);
     address internal constant PM_CANDIDATE_TWO = address(0x9222);
     address internal constant MIN_A = address(0xA1);
@@ -58,7 +55,7 @@ contract CabinetAppTest is Test {
 
     bytes32 internal constant PID_PM = bytes32(uint256(100));
 
-    // The Finance ministry's operational office, wired into the CabinetApp, seeded with a genesis bootstrap admin.
+    // The bootstrap administrator holds the Finance office until the first appointment.
     bytes32 internal constant FINANCE_OFFICE_ID = keccak256("office.ministry-finance");
     address internal constant FINANCE_GENESIS_ADMIN = address(0xF1);
 
@@ -90,11 +87,9 @@ contract CabinetAppTest is Test {
 
         kernel.bootstrapSetModule(KernelModuleIds.EXECUTIVE_REGISTRY, address(executiveRegistry));
         kernel.bootstrapSetModule(KernelModuleIds.EXECUTIVE_REGISTRY_AUTHORITY, address(cabinetApp));
-        // Register the CabinetApp module pointer so the OfficeRegistry accepts it as a registry authority for the
-        // ministry office admin/active transitions that follow cabinet appointments.
+        // Register CabinetApp so it can update the ministry's administrator and active status.
         kernel.bootstrapSetModule(KernelModuleIds.CABINET_APP, address(cabinetApp));
-        // This test acts as the identity, stake, Congress, and office authorities so it can seed citizens, a term,
-        // and the finance office directly.
+        // The fixture can register citizens, stake, a Congress term and the Finance office directly.
         kernel.bootstrapSetModule(KernelModuleIds.IDENTITY_REGISTRY_AUTHORITY, address(this));
         kernel.bootstrapSetModule(KernelModuleIds.STAKE_REGISTRY_AUTHORITY, address(this));
         kernel.bootstrapSetModule(KernelModuleIds.LLM_STAKING_VAULT, address(this));
@@ -103,13 +98,12 @@ contract CabinetAppTest is Test {
         kernel.bootstrapSetModule(KernelModuleIds.CONGRESS_CANDIDATE_REGISTRY_AUTHORITY, address(this));
         kernel.bootstrapSetModule(KernelModuleIds.OFFICE_REGISTRY_AUTHORITY, address(this));
 
-        // Seed the Finance office exactly as genesis does: a bootstrap admin holds it until a Finance Minister is
-        // appointed, at which point the CabinetApp transfers the admin to the elected minister.
+        // CabinetApp transfers the office from the bootstrap administrator to the first Finance Minister.
         officeRegistry.registerOffice(
             FINANCE_OFFICE_ID, OfficeTypes.OfficeKind.MinistryOfFinance, "Ministry of Finance", FINANCE_GENESIS_ADMIN
         );
 
-        // Seed a pool of citizens in good standing: nine Congress-capable members plus the Cabinet candidates.
+        // Register nine potential members of Congress and the Cabinet candidates.
         _seedCitizen(bytes32(uint256(1)), CM1);
         _seedCitizen(bytes32(uint256(2)), CM2);
         _seedCitizen(bytes32(uint256(3)), CM3);
@@ -127,12 +121,12 @@ contract CabinetAppTest is Test {
         _seedCitizen(bytes32(uint256(114)), MIN_D);
         _seedCitizen(bytes32(uint256(115)), MIN_E);
 
-        // Initial seven-seat Congress term (cycle 1); strict majority is four.
+        // Four votes form a majority in the first seven-seat term.
         _seedCongress(_firstMembers(7));
         assertEq(congressCandidateRegistry.getCurrentOfficeTerm().occupiedSeatCount, 7);
     }
 
-    function test_Audit_CabinetVotesCannotBeInheritedByReassignedWallets() public {
+    function test_CabinetVotesCannotBeInheritedByReassignedWallets() public {
         _appointPmWithVotes(PM_CANDIDATE, 4);
         _appointMinister(ExecutiveTypes.MinistryKind.Finance, MIN_A);
         _voteForPm(CM1, PM_CANDIDATE_TWO);
@@ -153,7 +147,7 @@ contract CabinetAppTest is Test {
         assertEq(cabinetApp.dismissalVoteCount(ExecutiveTypes.MinistryKind.Finance), 1);
     }
 
-    function test_Audit_PrimeMinisterCandidateIdentityCannotChangeUnderVotes() public {
+    function test_PrimeMinisterCandidateIdentityCannotChangeUnderVotes() public {
         for (uint256 index = 0; index < 4; ++index) {
             _voteForPm(_firstMembers(4)[index], PM_CANDIDATE);
         }
@@ -187,7 +181,7 @@ contract CabinetAppTest is Test {
         assertEq(cabinetApp.officeRegistry(), address(officeRegistry));
         assertEq(cabinetApp.identityRegistry(), address(identityRegistry));
         assertEq(cabinetApp.kernel(), address(kernel));
-        // Only the Finance ministry is wired to an operational office; the other three are unwired.
+        // Only Finance has an operational office in this fixture.
         assertEq(cabinetApp.ministryOfficeId(ExecutiveTypes.MinistryKind.Finance), FINANCE_OFFICE_ID);
         assertEq(cabinetApp.ministryOfficeId(ExecutiveTypes.MinistryKind.ForeignAffairs), bytes32(0));
         assertEq(cabinetApp.ministryOfficeId(ExecutiveTypes.MinistryKind.Interior), bytes32(0));
@@ -246,12 +240,11 @@ contract CabinetAppTest is Test {
     }
 
     function test_RemovalRequiresAtLeastAppointmentTally() public {
-        // Appointed by six of seven; the recorded removal threshold is six.
+        // Six of seven members appointed the Prime Minister. Removal also takes six votes.
         _appointPmWithVotes(PM_CANDIDATE, 6);
         assertEq(executiveRegistry.primeMinisterAppointmentSupport(), 6);
 
-        // Five removal votes are already a strict majority of the seven seats (5 * 2 = 10 > 7) yet fall short of
-        // the recorded appointment tally (6): removal is a fixed absolute count, not the current majority.
+        // Five votes form a majority of seven but fall short of the appointment tally of six.
         _voteRemove(CM1);
         _voteRemove(CM2);
         _voteRemove(CM3);
@@ -274,15 +267,15 @@ contract CabinetAppTest is Test {
     }
 
     function test_RemovalThresholdIsRecordedTally_NotCurrentMajority() public {
-        // Appointed by six of seven; the recorded threshold is six.
+        // The appointment tally sets the removal threshold at six.
         _appointPmWithVotes(PM_CANDIDATE, 6);
         assertEq(executiveRegistry.primeMinisterAppointmentSupport(), 6);
 
-        // Congress GROWS to nine seats in a fresh cycle; the strict majority of nine is only five.
+        // The next term has nine seats and a majority of five.
         _seedCongress(_firstMembers(9));
         assertEq(congressCandidateRegistry.getCurrentOfficeTerm().occupiedSeatCount, 9);
 
-        // Five removal votes are a current majority of the nine seats (5 * 2 = 10 > 9) but below the recorded 6.
+        // Five votes still fall short of the removal threshold.
         _voteRemove(CM1);
         _voteRemove(CM2);
         _voteRemove(CM3);
@@ -293,7 +286,7 @@ contract CabinetAppTest is Test {
         vm.expectRevert(abi.encodeWithSelector(ICabinetApp.RemovalThresholdNotReached.selector, 5, 6));
         cabinetApp.removePrimeMinister();
 
-        // The recorded appointment tally (6) governs regardless of the grown seat count.
+        // Six votes meet the original threshold.
         _voteRemove(CM6);
         assertEq(cabinetApp.removalVoteCount(), 6);
         cabinetApp.removePrimeMinister();
@@ -312,7 +305,7 @@ contract CabinetAppTest is Test {
         vm.expectRevert(abi.encodeWithSelector(ICabinetApp.PrimeMinisterAlreadyInTerm.selector, PM_CANDIDATE));
         cabinetApp.appointPrimeMinister(PM_CANDIDATE_TWO);
 
-        // The term ends purely by passage of time; the pending majority then appoints the challenger.
+        // When the term expires, the pending majority can appoint the challenger.
         vm.warp(termEnd);
         assertFalse(executiveRegistry.isPrimeMinisterInTerm());
         assertTrue(cabinetApp.canAppointPrimeMinister(PM_CANDIDATE_TWO));
@@ -323,7 +316,7 @@ contract CabinetAppTest is Test {
     }
 
     function test_RemovalHistoricalTallyCanExceedAllRemainingCongressSeats() public {
-        // Documents a constitutional policy boundary, not a threshold change: this PM was appointed by six.
+        // Congress shrinks to three seats after a six-vote appointment. Even a unanimous vote falls short.
         _appointPmWithVotes(PM_CANDIDATE, 6);
         _seedCongress(_firstMembers(3));
         _voteRemove(CM1);
@@ -339,7 +332,7 @@ contract CabinetAppTest is Test {
     function test_PrimeMinisterAppointsFourMinisters_CannotFire_NonPmCannot() public {
         _appointPmWithVotes(PM_CANDIDATE, 4);
 
-        // Neither an outsider nor a mere Congress member may appoint ministers.
+        // Only the Prime Minister can appoint ministers.
         vm.prank(OUTSIDER);
         vm.expectRevert(abi.encodeWithSelector(ICabinetApp.NotPrimeMinister.selector, OUTSIDER));
         cabinetApp.appointMinister(ExecutiveTypes.MinistryKind.Finance, MIN_A);
@@ -349,8 +342,7 @@ contract CabinetAppTest is Test {
 
         _appointMinister(ExecutiveTypes.MinistryKind.Finance, MIN_A);
 
-        // Appointees must be citizens in good standing; the Prime Minister may not double as a minister; and a
-        // sitting minister may not hold a second ministry. Each is checked on a still-vacant slot.
+        // Use a vacant ministry to isolate the citizenship and incompatible-office checks.
         vm.prank(PM_CANDIDATE);
         vm.expectRevert(abi.encodeWithSelector(ICabinetApp.CandidateNotInGoodStanding.selector, OUTSIDER));
         cabinetApp.appointMinister(ExecutiveTypes.MinistryKind.ForeignAffairs, OUTSIDER);
@@ -376,7 +368,7 @@ contract CabinetAppTest is Test {
             5 * 365 days
         );
 
-        // "The PM cannot fire": reassigning a sitting in-term minister slot reverts.
+        // The Prime Minister cannot replace a sitting minister.
         vm.prank(PM_CANDIDATE);
         vm.expectRevert(
             abi.encodeWithSelector(
@@ -403,7 +395,7 @@ contract CabinetAppTest is Test {
         );
         cabinetApp.dismissMinister(ExecutiveTypes.MinistryKind.Finance);
 
-        // The fourth vote is a strict majority; only Congress can dismiss, and the slot is left vacant.
+        // The fourth vote gives Congress a majority and leaves the office vacant.
         _voteDismiss(CM4, ExecutiveTypes.MinistryKind.Finance);
         assertTrue(cabinetApp.canDismissMinister(ExecutiveTypes.MinistryKind.Finance));
         cabinetApp.dismissMinister(ExecutiveTypes.MinistryKind.Finance);
@@ -415,7 +407,7 @@ contract CabinetAppTest is Test {
         assertEq(executiveRegistry.getMinister(ExecutiveTypes.MinistryKind.Finance).minister, MIN_E);
         assertTrue(executiveRegistry.isMinisterInTerm(ExecutiveTypes.MinistryKind.Finance));
 
-        // A minister resigns their own ministry; a non-minister cannot.
+        // Only the minister can resign from their office.
         vm.prank(OUTSIDER);
         vm.expectRevert(
             abi.encodeWithSelector(ICabinetApp.NotMinister.selector, ExecutiveTypes.MinistryKind.Finance, OUTSIDER)
@@ -425,7 +417,7 @@ contract CabinetAppTest is Test {
         cabinetApp.resignMinister(ExecutiveTypes.MinistryKind.Finance);
         assertFalse(executiveRegistry.isMinisterInTerm(ExecutiveTypes.MinistryKind.Finance));
 
-        // The Prime Minister resigns; a non-Prime-Minister cannot.
+        // Only the Prime Minister can resign from that position.
         vm.prank(OUTSIDER);
         vm.expectRevert(abi.encodeWithSelector(ICabinetApp.NotPrimeMinister.selector, OUTSIDER));
         cabinetApp.resignPrimeMinister();
@@ -465,12 +457,11 @@ contract CabinetAppTest is Test {
         _voteForPm(CM3, PM_CANDIDATE);
         _voteForPm(CM4, PM_CANDIDATE);
 
-        // Freeze the setup exactly as production genesis does.
+        // Disable bootstrap after the initial appointments.
         kernel.disableBootstrapAuthority();
         assertEq(kernel.bootstrapAuthority(), address(0));
 
-        // The former bootstrap authority can no longer write the Executive registry directly, but the standing
-        // CabinetApp authority remains the sole live writer.
+        // After bootstrap, only CabinetApp can write to the executive registry.
         vm.expectRevert(
             abi.encodeWithSelector(IExecutiveRegistry.UnauthorizedExecutiveRegistryCaller.selector, address(this))
         );
@@ -607,7 +598,7 @@ contract CabinetAppTest is Test {
         assertEq(cabinetApp.ministryOfficeId(ExecutiveTypes.MinistryKind.Interior), bytes32(0));
         address previousFinanceAdmin = officeRegistry.getOfficeRecord(FINANCE_OFFICE_ID).admin;
 
-        // The unwired appointment must succeed without reverting and without disturbing the finance office.
+        // Appointing an Interior Minister leaves the Finance office unchanged.
         _appointMinister(ExecutiveTypes.MinistryKind.Interior, MIN_C);
 
         assertEq(executiveRegistry.getMinister(ExecutiveTypes.MinistryKind.Interior).minister, MIN_C);
@@ -627,7 +618,7 @@ contract CabinetAppTest is Test {
         _voteDismiss(CM4, ExecutiveTypes.MinistryKind.Finance);
         cabinetApp.dismissMinister(ExecutiveTypes.MinistryKind.Finance);
 
-        // The office is deactivated: no operations run without a minister, so roleOf is None for everyone.
+        // Everyone loses their operational role while the office is inactive.
         assertFalse(officeRegistry.getOfficeRecord(FINANCE_OFFICE_ID).active);
         assertEq(officeRegistry.getOfficeRecord(FINANCE_OFFICE_ID).admin, address(0));
         assertEq(uint256(officeRegistry.roleOf(FINANCE_OFFICE_ID, MIN_A)), uint256(OfficeTypes.OfficeRole.None));
@@ -648,7 +639,7 @@ contract CabinetAppTest is Test {
         _appointMinister(ExecutiveTypes.MinistryKind.Finance, MIN_A);
         assertTrue(officeRegistry.getOfficeRecord(FINANCE_OFFICE_ID).active);
 
-        // The Finance Minister resigns; the office is deactivated just like a dismissal.
+        // Resignation deactivates the office just as dismissal does.
         vm.prank(MIN_A);
         cabinetApp.resignMinister(ExecutiveTypes.MinistryKind.Finance);
 
@@ -669,7 +660,7 @@ contract CabinetAppTest is Test {
         vm.expectRevert(abi.encodeWithSelector(IOfficeRegistry.UnauthorizedOfficeRegistryCaller.selector, OUTSIDER));
         officeRegistry.setOfficeActive(FINANCE_OFFICE_ID, false);
 
-        // Only the CabinetApp path (a real minister appointment) mutates the office.
+        // Appointing the minister through CabinetApp updates the office.
         _appointMinister(ExecutiveTypes.MinistryKind.Finance, MIN_A);
         assertEq(officeRegistry.getOfficeRecord(FINANCE_OFFICE_ID).admin, MIN_A);
         assertTrue(officeRegistry.getOfficeRecord(FINANCE_OFFICE_ID).active);

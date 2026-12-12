@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IConstitutionalReview} from "../interfaces/IConstitutionalReview.sol";
 
 /// @title MockConstitutionalReview
-/// @notice Test double for a future constitutional-review (judiciary) module: lets a test pause/release execution
-///         of a specific queued action so the action-timelock hook can be exercised.
+/// @notice Test double that can pause or release individual timelock actions.
 contract MockConstitutionalReview is IConstitutionalReview {
     mapping(bytes32 actionId => bool paused) private _paused;
 

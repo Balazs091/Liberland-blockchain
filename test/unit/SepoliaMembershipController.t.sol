@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 import {ConstitutionKernel} from "../../contracts/core/ConstitutionKernel.sol";
@@ -14,7 +14,7 @@ import {MembershipRegistry} from "../../contracts/registries/MembershipRegistry.
 import {IdentityTypes} from "../../contracts/types/IdentityTypes.sol";
 import {MembershipTypes} from "../../contracts/types/MembershipTypes.sol";
 
-/// @notice Tests the explicit synthetic controller without installing any production legal workflow.
+/// @notice Checks orders and permissions on the synthetic Sepolia controller.
 contract SepoliaMembershipControllerTest is Test {
     ConstitutionKernel private _kernel;
     IdentityRegistry private _identity;

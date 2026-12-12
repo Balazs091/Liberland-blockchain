@@ -1,16 +1,13 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IKernelModule} from "./IKernelModule.sol";
 import {ExecutiveTypes} from "../types/ExecutiveTypes.sol";
 
 /// @title IExecutiveRegistry
-/// @notice Stable fact interface for the Congress-appointed Prime Minister and the four Cabinet ministries
-///         (Constitution Art V §1-2). Stores a single Prime Minister record plus one minister record per
-///         ministry, each with a fixed-length term that ends by passage of time. All writes are gated to the
-///         kernel EXECUTIVE_REGISTRY_AUTHORITY module pointer (the standing CabinetApp) or the temporary
-///         bootstrap authority used only at genesis. This is a political record layer decoupled from the
-///         operational OfficeRegistry.
+/// @notice Records terms for the Prime Minister and four Cabinet ministers (Constitution Art V §1-2).
+/// @dev Only the registered executive authority or the bootstrap authority can write these records.
+///      OfficeRegistry controls operational access separately.
 interface IExecutiveRegistry is IKernelModule {
     error InvalidPrimeMinister(address primeMinister);
     error InvalidPrimeMinisterPersonId(bytes32 personId);
@@ -60,7 +57,7 @@ interface IExecutiveRegistry is IKernelModule {
     /// @return record The stored Prime Minister record, or an empty record if unset.
     function getPrimeMinister() external view returns (ExecutiveTypes.PrimeMinisterRecord memory record);
 
-    /// @notice Returns true when a Prime Minister is set and the current term has not yet ended by passage of time.
+    /// @notice Returns true while a Prime Minister has an unexpired term.
     /// @return inTerm Whether an in-term Prime Minister currently holds office.
     function isPrimeMinisterInTerm() external view returns (bool inTerm);
 
@@ -81,7 +78,7 @@ interface IExecutiveRegistry is IKernelModule {
     /// @return inTerm Whether an in-term minister currently holds the ministry.
     function isMinisterInTerm(ExecutiveTypes.MinistryKind ministry) external view returns (bool inTerm);
 
-    /// @notice Sets the current Prime Minister, term, and the vote tally that appointed it.
+    /// @notice Records the Prime Minister's appointment, term and winning vote count.
     /// @param pm The wallet holding Prime Minister status.
     /// @param personId The person identifier for the Prime Minister wallet.
     /// @param termStart The timestamp at which the term begins.

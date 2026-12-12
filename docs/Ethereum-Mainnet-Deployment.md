@@ -1,22 +1,26 @@
 # Ethereum Mainnet Deployment
 
-**Current governance and release requirements:** see `Governance.md`. Require four nonzero,
-pairwise-distinct office admins (and independently reviewed disjoint controlling signer sets). For the legacy profile, appoint an independently controlled Identity Office clerk for two-officer recovery
-and civic notices. Include `CongressCandidateRegistry.rankingStore()` and its immutable writer boundary in bytecode review.
-Existing deployments/ABIs are not updated by this source change; a fresh state/process migration review is mandatory.
+Use `scripts/Deploy.s.sol` for a fresh Ethereum mainnet deployment. It requires chain ID `1` and reads
+[specific mainnet parameters](../scripts/parameters/EthereumMainnetParameters.sol). Keep the
+[Sepolia demo](Sepolia-Demo-Deployment.md) configuration separate.
 
-Use `scripts/Deploy.s.sol` for the production Ethereum mainnet deployment. The script is guarded to chain ID `1` and reads its immutable deployment constants from `scripts/parameters/EthereumMainnetParameters.sol`.
-
-The Sepolia demo is a separate deployment path documented in `docs/Sepolia-Demo-Deployment.md`; it must not be used as a source of production parameters.
+Follow the [build instructions](Build.md) before running either stage. If you have existing state,
+check the [storage changes](Gas-and-Storage.md) and plan a migration first. Verify the bytecode and
+writer address of the child contract returned by `CongressCandidateRegistry.rankingStore()`.
 
 ## Justice genesis option
 
-Both genesis stages require an explicit profile. Set `JUSTICE_ENABLED=true` for collective justice or `false` for legacy civic review. Provide the adopted charter and the five
-rosters of genesis person IDs using the justice variables in the environment example. Use the same charter
-and roster inputs for preparation and completion. Verify the identity writer, justice app, membership,
-decision and compensation addresses in the manifest. The legacy civic reviewers apply to the legacy
-profile. The case app accepts signed decisions after bootstrap retires.
-[Justice procedures](phase-a/JUSTICE.md) describes the powers and operating requirements.
+Set `JUSTICE_ENABLED` explicitly in both stages. Use the same profile and inputs for preparation and completion.
+
+- **Justice** (`true`). Supply the charter settings and five rosters of genesis person IDs listed in
+  [the environment example](../.env.example). Verify the identity writer, Justice app, membership registry,
+  decision and compensation addresses in the manifest. The app accepts signed decisions once bootstrap
+  ends. See [Justice procedures](phase-a/JUSTICE.md).
+- **Legacy civic review** (`false`). Supply the five reviewer addresses below. Appoint an independent
+  Identity Office clerk for two-officer recovery and civic notices.
+
+In both profiles, use four distinct, nonzero office administrator addresses. Verify that nobody controls
+more than one office through shared signers. See [governance rules](Governance.md).
 
 ## Legacy civic review and officer readiness
 
@@ -79,39 +83,33 @@ to an arbitrary transaction hour.
 
 ## Required environment
 
-Copy `.env.example` to `.env` and configure:
+Copy `.env.example` to `.env`. Set the profile and its inputs as described above, then provide the following.
 
-- `MAINNET_RPC_URL`, `PRIVATE_KEY`, and `ETHERSCAN_API_KEY`;
-- the deployed `LLM_TOKEN`, which must use 18 decimals, expose an immutable `cap()` of exactly
-  `70_000_000e18`, and be included in the treasury asset allowlist;
-- canonical Ethereum L1 USDC, pinned to `0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48` (6 decimals);
-  the optional legacy `USDC_TOKEN` environment entry must match;
-- all remaining treasury assets and per-payout limits;
-- a deployer LLM balance at least equal to the sum of all `GENESIS_CITIZEN_*_ACTIVE_STAKE` values;
-- at least seven eligible genesis citizens;
-- Senate seat assignments;
-- exactly seven to nine ranked Congress candidates, with the first seven becoming incumbents;
-- `GENESIS_CONGRESS_CYCLE_END_TIMESTAMP`;
-- the genesis President and mandate hash; and
-- all four office admins, each explicitly set and different from the deployer; and
-- all five independent `CIVIC_REVIEWER_0` through `CIVIC_REVIEWER_4` public addresses.
+- `MAINNET_RPC_URL`, `PRIVATE_KEY` and `ETHERSCAN_API_KEY`
+- The deployed `LLM_TOKEN` with 18 decimals and an immutable `cap()` of `70_000_000e18`. Include it in the treasury asset allowlist.
+- Canonical Ethereum L1 USDC at `0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48` (6 decimals). If supplied, the legacy `USDC_TOKEN` entry must match.
+- All other treasury assets and per-payout limits
+- A deployer LLM balance covering the sum of all `GENESIS_CITIZEN_*_ACTIVE_STAKE` values
+- At least seven eligible genesis citizens and the Senate seat assignments
+- Seven to nine ranked Congress candidates. The first seven take office.
+- `GENESIS_CONGRESS_CYCLE_END_TIMESTAMP`
+- The genesis President and mandate hash
+- The four office administrators. Each must differ from the deployer.
 
 Do not commit secrets or real genesis personal metadata to the repository.
 
 ## Production LLM deployment
 
-The project now includes [LiberlandMerit](../contracts/tokens/LiberlandMerit.sol) and a separate
-[token deployment script](../scripts/DeployMerit.s.sol). The token has 18 decimals, the existing 70 million cap,
-and a fixed positive supply minted only in its constructor. There are no owner/minter/proxy/pause powers. Actual
-genesis supply and recipient await the user's allocation records. A smaller supply permanently forfeits unused
-capacity; staged issuance is not reserved through a hidden role.
+Deploy [Liberland Merit](../contracts/tokens/LiberlandMerit.sol) with the
+[token deployment script](../scripts/DeployMerit.s.sol). The token uses 18 decimals. Its constructor mints
+the entire supply once, up to 70 million LLM. Use the recipient and amount in the approved genesis allocation.
+Any unused capacity is permanently lost. The token has no owner, minter, proxy or pause function.
 
 Before running that script, supply `LLM_GENESIS_RECIPIENT`, `LLM_GENESIS_SUPPLY` in base units, and
 `LLM_GENESIS_MANIFEST_HASH` for the reviewed allocation record. It rejects other chains and invalid inputs before
 broadcast. The output `deployments/ethereum-mainnet-merit.json` records constructor arguments and runtime hash;
 simulation output alone is not evidence of a successful deployment. Verify the broadcast receipt and exact runtime,
-then use that token address as `LLM_TOKEN` for protocol genesis. Recipient control must arrange the already-existing
-deployer backing requirement; the constructor does not assume that the deployer owns the allocation.
+then use that token address as `LLM_TOKEN` for protocol genesis. If the recipient and deployer differ, transfer enough LLM to the deployer to cover all genesis stakes.
 
 The `JUSTICE_ENABLED=true` profile wires the membership registry and its authorized writer at genesis. Use the
 Justice genesis option above when preparing that profile. See [Production assets](Production-Assets.md) and
@@ -120,8 +118,7 @@ Justice genesis option above when preparing that profile. See [Production assets
 During genesis, the script temporarily approves `LLMStakingVault`, pulls each citizen's configured stake from the deployer, credits the matching person ID, and clears the approval. Deployment reverts if the token transfer is short or aggregate backing would be insufficient.
 
 The deployment also verifies `decimals() == 18`, `cap() == 70_000_000e18`, and `totalSupply() <= cap()` on the
-external LLM token. These checks do not make an upgradeable token safe: operators and auditors must verify that the
-exact production bytecode cannot replace or bypass its cap. `TreasuryVault` receives only pre-existing LLM through
+external LLM token. Verify separately that the deployed code cannot change or bypass the cap. `TreasuryVault` receives only pre-existing LLM through
 `receiveTokenDeposit`; it has no mint function or arbitrary token-call path.
 
 ## Contribution-reward reserve
@@ -143,10 +140,11 @@ See [Governance](Governance.md) before representing budget cancellation powers t
 
 ## Dry run and broadcast
 
-Use the pinned Solidity 0.8.38/Osaka build profile in `foundry.toml`; changing compiler or target settings requires
+Use the pinned Solidity 0.9.0/Osaka build profile in `foundry.toml`; changing compiler or target settings requires
 fresh bytecode, size and verification evidence.
 
 ```bash
+python3 scripts/prepare-solidity-deps.py --check
 forge build
 forge test -vvv
 ```
@@ -213,6 +211,12 @@ The production script deploys the core governance, identity/stake (including `LL
 `MinistryTreasury`, land/company registries, and the stake-backed USDC lending stack. It does not deploy demo
 helpers, mock tokens, demo balances, or seeded demo workflows.
 
+Both profiles export `countryRepresentativeElections`. Check the kernel's
+`registry.country-representative-elections` pointer and the registry's `kernel()` and `identityRegistry()`
+bindings. Check the [75 initial countries](Country-Representatives.md), the 5,000 LLM citizen threshold
+and the executive registry binding. Seats start vacant. The first nomination opens a [country election](Governance.md#country-representatives)
+after bootstrap retirement.
+
 Fresh deployments also install `ModuleUpgradePlanRegistry` as the kernel's `registry.module-upgrade-plan` State
 module. Permissionless publication stores an immutable plan and its review-evidence commitment; it grants no
 execution authority. Ordinary referendum governance, waiting periods and the timelock approve and execute an exact
@@ -224,7 +228,7 @@ check the registry's `kernel()` binding and the app's `proposalValidator()` gett
 part of that app's bytecode review, with no independent administrator or module pointer. See
 [Upgrade and liveness](Upgrade-And-Liveness.md) and [Recovery plan](Recovery-Plan.md).
 
-Live referendum and election creation after genesis uses the last completed block. It requires the selected
+Live referendum and Congress election creation after genesis uses the last completed block. It requires the selected
 `VotingPowerPolicy` to pin the current kernel electorate and calls
 `ElectorateRegistry.snapshotAtCurrentEpoch` to certify the current policy epoch and live identity/stake mutation
 revisions. A citizen-policy rebuild or missed-callback catch-up pauses new process creation through its completion
@@ -290,4 +294,6 @@ batch is atomic when submitted, but individually queued members remain independe
 intermediate state, not only the intended batch. See [Upgrade and Liveness](Upgrade-And-Liveness.md) for supported
 custody handoff, retired-loan settlement and the limits of arbitrary state migration.
 
-Before mainnet use, perform an independent external audit, verify every genesis input out of band, rehearse against a mainnet fork, and archive the compiler settings, deployment transaction bundle, output manifest, and verification evidence.
+Before launch, obtain an independent security review, confirm the genesis inputs through a separate
+channel and rehearse on a mainnet fork. Archive the compiler settings, deployment transactions, manifest
+and verification results. Follow the [release checklist](Release-Readiness.md).

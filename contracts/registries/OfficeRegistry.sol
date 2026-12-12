@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {KernelModule} from "../base/KernelModule.sol";
 import {IIdentityRegistry} from "../interfaces/IIdentityRegistry.sol";
@@ -40,6 +40,12 @@ contract OfficeRegistry is IOfficeRegistry, KernelModule {
     /// @inheritdoc IOfficeRegistry
     function getOfficeRecord(bytes32 officeId) external view returns (OfficeTypes.OfficeRecord memory officeRecord) {
         return _officeRecords[officeId];
+    }
+
+    /// @inheritdoc IOfficeRegistry
+    function getOfficeStatus(bytes32 officeId) external view returns (OfficeTypes.OfficeKind kind, bool active) {
+        OfficeTypes.OfficeRecord storage office = _officeRecords[officeId];
+        return (office.kind, office.active);
     }
 
     /// @inheritdoc IOfficeRegistry

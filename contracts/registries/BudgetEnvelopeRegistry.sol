@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IBudgetEnvelopeRegistry} from "../interfaces/IBudgetEnvelopeRegistry.sol";
 import {KernelModule} from "../base/KernelModule.sol";
@@ -26,6 +26,16 @@ contract BudgetEnvelopeRegistry is IBudgetEnvelopeRegistry, KernelModule {
     /// @inheritdoc IBudgetEnvelopeRegistry
     function getBudgetEnvelope(bytes32 budgetId) external view returns (TreasuryTypes.BudgetEnvelope memory envelope) {
         return _budgetEnvelopes[budgetId];
+    }
+
+    /// @inheritdoc IBudgetEnvelopeRegistry
+    function getBudgetTerms(bytes32 budgetId)
+        external
+        view
+        returns (bytes32 officeId, TreasuryTypes.DisbursementType disbursementType, address asset)
+    {
+        TreasuryTypes.BudgetEnvelope storage envelope = _budgetEnvelopes[budgetId];
+        return (envelope.officeId, envelope.disbursementType, envelope.asset);
     }
 
     /// @inheritdoc IBudgetEnvelopeRegistry

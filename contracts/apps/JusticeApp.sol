@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {SignatureChecker} from "@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol";
@@ -141,7 +141,11 @@ contract JusticeApp is IJusticeApp, KernelModule, EIP712 {
 
     /// @inheritdoc IJusticeApp
     function destinationConsentDigest(JusticeTypes.Decision calldata decision) public view returns (bytes32) {
-        return _hashTypedDataV4(keccak256(abi.encode(_CONSENT_TYPEHASH, decisionDigest(decision))));
+        return _destinationConsentDigest(decisionDigest(decision));
+    }
+
+    function _destinationConsentDigest(bytes32 digest) private view returns (bytes32) {
+        return _hashTypedDataV4(keccak256(abi.encode(_CONSENT_TYPEHASH, digest)));
     }
 
     /// @inheritdoc IJusticeApp
@@ -159,7 +163,7 @@ contract JusticeApp is IJusticeApp, KernelModule, EIP712 {
             ) revert InvalidEffect();
             _verifyBody(JusticeTypes.Body.Admission, decision, digest, approvals.first);
             _verifyAdmissionOfficers(decision, effect, digest, approvals);
-            _checkSignature(subject, effect.wallet, destinationConsentDigest(decision), approvals.destination);
+            _checkSignature(subject, effect.wallet, _destinationConsentDigest(digest), approvals.destination);
             bytes32[] memory signers = new bytes32[](approvals.first.length);
             for (uint256 i; i < signers.length; ++i) {
                 signers[i] = approvals.first[i].personId;
@@ -182,7 +186,7 @@ contract JusticeApp is IJusticeApp, KernelModule, EIP712 {
             if (effect.priorDecisionId != bytes32(0) || !_emptyAdmissionFields(effect)) revert InvalidEffect();
             _waitForNotice(decision.noticeAt, _RECOVERY_NOTICE);
             _verifyCouncilPanel(decision, digest, approvals);
-            _checkSignature(subject, effect.wallet, destinationConsentDigest(decision), approvals.destination);
+            _checkSignature(subject, effect.wallet, _destinationConsentDigest(digest), approvals.destination);
             _decisions.consume(decision.decisionId);
             // Recovery names the stable person, so moving their old active link cannot veto the decision.
             _decisions.advanceRecovery(subject);
@@ -193,7 +197,7 @@ contract JusticeApp is IJusticeApp, KernelModule, EIP712 {
                     || effect.wallet != _identity.activeWalletOf(subject)
             ) revert InvalidEffect();
             _verifyBody(JusticeTypes.Body.Admission, decision, digest, approvals.first);
-            _checkSignature(subject, effect.wallet, destinationConsentDigest(decision), approvals.destination);
+            _checkSignature(subject, effect.wallet, _destinationConsentDigest(digest), approvals.destination);
             _decisions.consume(decision.decisionId);
             _identityWriter.executeAdulthood(subject);
         } else if (decision.action == JusticeTypes.Action.RestoreCitizenship) {
@@ -385,7 +389,7 @@ contract JusticeApp is IJusticeApp, KernelModule, EIP712 {
     function _checkSignature(bytes32 personId, address wallet, bytes32 digest, bytes calldata signature) private view {
         if (
             wallet == address(0) || signature.length == 0 || signature.length > _MAX_SIGNATURE_LENGTH
-                || !SignatureChecker.isValidSignatureNow(wallet, digest, signature)
+                || !SignatureChecker.isValidSignatureNowCalldata(wallet, digest, signature)
         ) revert InvalidApproval(personId);
     }
 

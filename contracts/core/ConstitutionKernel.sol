@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IConstitutionKernel} from "../interfaces/IConstitutionKernel.sol";
 import {IElectorateRegistry} from "../interfaces/IElectorateRegistry.sol";
@@ -237,9 +237,8 @@ contract ConstitutionKernel is IConstitutionKernel {
         }
     }
 
-    /// @dev Only the core action lifecycle (router + timelock) is never governance-repointable. State-bearing
-    ///      modules still require an externally reviewed migration, but the kernel must not permanently prevent a
-    ///      future constitutional replacement once that migration has been prepared.
+    /// @dev Governance cannot replace the router or timelock. For stateful modules, governance must verify
+    ///      the migration separately because updating a pointer does not transfer state.
     function _requireRepointableModule(bytes32 moduleId) private pure {
         GovernanceTypes.ModuleClass class = _moduleClass(moduleId);
         if (class == GovernanceTypes.ModuleClass.Core) {
@@ -268,6 +267,7 @@ contract ConstitutionKernel is IConstitutionKernel {
                 || moduleId == KernelModuleIds.EXECUTIVE_REGISTRY || moduleId == KernelModuleIds.ELECTORATE_REGISTRY
                 || moduleId == KernelModuleIds.USDC_LENDING_POOL_APP || moduleId == KernelModuleIds.MINISTRY_TREASURY
                 || moduleId == KernelModuleIds.PAYOUT_QUEUE
+                || moduleId == KernelModuleIds.COUNTRY_REPRESENTATIVE_ELECTIONS
         ) {
             return GovernanceTypes.ModuleClass.State;
         }

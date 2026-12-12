@@ -1,13 +1,9 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 /// @title IHeadOfStateApp
-/// @notice User-facing application for the Senate-elected Head of State (Constitution Art VI §2). The Senate elects
-///         a President from among its seat holders for a fixed five-year term that ends by passage of time; the
-///         President appoints two Vice Presidents from among Senators; on resignation the first-sworn Vice President
-///         assumes the presidency for the remainder of the term, otherwise the office is left vacant for re-election.
-///         Registered as the kernel PRESIDENT_REGISTRY_AUTHORITY, it is the sole standing writer of the President
-///         registry after genesis. The President holds no residual appointment power beyond appointing Vice Presidents.
+/// @notice The Senate elects a President from its members for five years (Constitution Art VI §2).
+///         The President may appoint two Vice Presidents from the Senate.
 interface IHeadOfStateApp {
     error InvalidPresidentRegistry(address registryAddress);
     error InvalidSenateSeatRegistry(address registryAddress);
@@ -118,7 +114,7 @@ interface IHeadOfStateApp {
     /// @param vpPersonId The Vice President person identifier, which must match the wallet's seat record.
     function appointVicePresident(uint8 slot, address vp, bytes32 vpPersonId) external;
 
-    /// @notice Resigns the presidency; the first-sworn Vice President succeeds for the remainder of the term, or the
-    ///         office is left vacant for a fresh election when no first-sworn Vice President is set.
+    /// @notice On resignation, the Vice President in slot zero serves the rest of the term if they still
+    ///         hold a Senate seat and have an active wallet. Otherwise the office becomes vacant.
     function resignPresident() external;
 }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Checkpoints} from "@openzeppelin/contracts/utils/structs/Checkpoints.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
@@ -84,7 +84,7 @@ contract StakeRegistry is IStakeRegistry, KernelModule {
 
     /// @inheritdoc IStakeRegistry
     function increaseStake(bytes32 personId, uint256 amount) external {
-        _requireStakeIncreaseAuthority(msg.sender);
+        _requireStakingVault(msg.sender);
         _requireValidPersonId(personId);
         _requireValidStakeAmount(amount);
 
@@ -294,14 +294,6 @@ contract StakeRegistry is IStakeRegistry, KernelModule {
             return;
         }
         if (_isActiveSetupAuthority(caller)) {
-            return;
-        }
-
-        revert UnauthorizedStakeRegistryCaller(caller);
-    }
-
-    function _requireStakeIncreaseAuthority(address caller) private view {
-        if (_isModuleCaller(KernelModuleIds.LLM_STAKING_VAULT, caller)) {
             return;
         }
 

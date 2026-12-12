@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 /// @title TimedRestrictionSet
-/// @notice Indexed maximum-expiry set for restrictions that are already effective and combine by logical OR.
-/// @dev Internal-only mechanical primitive, with no authority, legal rules, activation scheduling or deployment.
-///      Consumers own one set per independent permission/subject and handle stays by removing/re-adding entries.
-///      Reads never require expired-entry cleanup. Insertion and arbitrary removal take O(log n) storage work;
-///      latest-expiry and current-restriction reads take O(1). Consumers must not insert future-start restrictions.
-///      This set does not certify historical electorate aggregates or prove that any restriction is authorised.
+/// @notice Tracks overlapping restrictions on one right for one subject.
+/// @dev Callers enforce authority and start times. Remove stayed orders and reinsert them when resumed.
+///      Only insert orders whose start time has passed. Updates take O(log n) storage operations.
+///      The latest expiry and current restriction take O(1), even with expired entries in the set.
+///      Use a separate checkpoint history for past eligibility.
 library TimedRestrictionSet {
     error InvalidOrderId();
     error InvalidExpiry(uint64 expiresAt, bool indefinite);

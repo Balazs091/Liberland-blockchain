@@ -1,14 +1,17 @@
 # Financial and land design for Phase A
 
-This 29 October 2026 design uses baseline `dd0005c`. Feasibility of the Phase D stake-provenance design remains open.
-Independent admission and membership work can proceed. The 10 November Justice profile uses voluntary compensation escrow.
-[Legal register](LEGAL-DECISIONS.md), [Justice procedures](JUSTICE.md#voting-stake-and-custody)
+The [Justice profile](JUSTICE.md#voting-stake-and-custody) pays compensation from voluntary escrow
+deposits. Ordinary pooled stake is outside this process. [Land disputes](../Land-Cadastre.md)
+require a clerk and a separate registrar. A ruling does not transfer a title.
 
-## Architectural decision
+The original 29 October 2026 proposal at `dd0005c` considered tracing pooled stake and recording
+court remedies. The tables below preserve those proposals and their conditions. Neither proposal
+authorizes a change to custody or property rights. See the [legal register](LEGAL-DECISIONS.md).
 
-Keep membership discipline separate from financial compensation. Preserve exact token backing, person-bound debt, and the single canonical stake ledger. Do not grant `DisciplineCaseApp` slashing, custody, arbitrary-call, or raw stake-transfer powers.
+## Proposed responsibilities
 
-The target has small typed boundaries:
+Keep membership discipline separate from compensation. Preserve token backing, person-bound debt and
+one authoritative stake ledger. The discipline app would have no direct custody or slashing power.
 
 | Component | Owns | Must not own |
 | --- | --- | --- |
@@ -20,11 +23,13 @@ The target has small typed boundaries:
 | Land case app | Land-specific procedure and exact adjudicated remedies | General registry write authority |
 | Land writer | Owner-consented operations and exact lawful remedies to the stable land registry | Choosing the judgment or substituting effect payloads |
 
-These are responsibilities, not a requirement to deploy seven new contracts. Combine components only when authority, lifecycle, bytecode size and audit scope justify it. Reuse internal hashing, signatures and threshold libraries; do not build a runtime-configurable universal executor. Financial and land effects use distinct issuer/purpose domains. See [proposed interfaces](INTERFACES.md).
+Combine roles only if their authority, lifetime and code size permit. Internal libraries can share
+hashing, signature and threshold checks. Financial and land decisions need separate signing domains.
+See the [proposed interfaces](INTERFACES.md).
 
 ## Canonical stake mutation matrix
 
-All successful paths must leave active stake equal to the sum of its provenance buckets and remain exactly backed. Reserved and pledged amounts encumber existing assets; they are not extra active stake.
+All successful paths must leave active stake equal to the sum of its provenance buckets and remain exactly backed. Reservations and pledges encumber existing stake. They cannot increase the balance.
 
 | Existing mutation and caller/path | Current behaviour | Proposed provenance/reservation work | Protection / open decision |
 | --- | --- | --- | --- |
@@ -41,9 +46,10 @@ All successful paths must leave active stake equal to the sum of its provenance 
 
 The current composed retained amount is `max(protectedFloor, capturedLoanRetainedFloor) + lienedStake` ([source](../../contracts/registries/StakeRegistry.sol#L329)). A reservation implementation must demonstrate its interaction with that exact formula; `sum(reservations)` alone is not a sufficient replacement. Current active loans use all active surplus; only retired books cap collateral at recorded liens ([source](../../contracts/apps/USDCLendingPoolApp.sol#L775)). Preserving a numerical lien is therefore not proof that all original loan rights were preserved.
 
-## Cohort algorithm: alternatives and selection gate
+## Options for tracking exposed deposits
 
-**Unselected. No candidate below is claimed proven or gas-benchmarked.** L07 decides treatment of withdrawals/transfers/terms; L08 decides finality caps and priority. The chosen algorithm must implement those rules, rather than change them to fit a data structure.
+No algorithm was selected. L07 covers withdrawals, transfers and terms. L08 covers finality and priority.
+Measure each candidate against those rules before choosing one.
 
 | Candidate | Strength | Limitation / acceptance work |
 | --- | --- | --- |
@@ -52,7 +58,7 @@ The current composed retained amount is `max(protectedFloor, capturedLoanRetaine
 | Checkpointed share/accumulator model plus claim cohort references | Potentially cheaper aggregate transitions | Deposits, pro-rata withdrawals, transfers, reservations and different finality cutoffs interact. Requires derivation, differential testing against the lot reference model and rounding proofs |
 | Committed off-chain allocation with on-chain verification | Small on-chain claims when proof rules are appropriate | A root alone proves inclusion, not correctness of provenance or priority. Requires an authorised publication, completeness and challenge model; no silent trusted allocator |
 
-Preferred feasibility approach: use explicit lots as a reference model, then evaluate whether a checkpointed accumulator can preserve the same results at bounded gas. Do not specify a mandatory Merkle root in the public effect interface before this choice. Use a neutral cohort reference. No population-sized or entire-history loop may be required in a voting/staking read or final settlement.
+Use explicit lots as a reference model, then evaluate whether a checkpointed accumulator can preserve the same results at bounded gas. Do not specify a mandatory Merkle root in the public effect interface before this choice. Use a neutral cohort reference. No population-sized or entire-history loop may be required in a voting/staking read or final settlement.
 
 Acceptance examples include repeated dust withdrawals, mixed Legacy conversions, post-finality replacement deposits, two claims with different cutoff blocks, liquidation before/after reservation, recipient transfers, rejected claims, and a stay interrupting a multi-transaction preparation. Bounds and legal operation ordering must be stated explicitly before selecting an implementation.
 
@@ -74,13 +80,19 @@ Choose one documented route:
 2. **Live run-off / consensual refinancing:** retire old origination; retain repayment/liquidation/absorption and old LP withdrawals; enable incompatible changes only after liabilities and collateral obligations are reconciled. This has no guaranteed finish date.
 3. **Segregated legacy book / explicit migration:** preserve each existing pool's immutable read and settlement dependencies through an independently reviewed architecture and signed reconciliation. No assumption that a new writer or pool copies old state.
 
-**Stop the financial cutover** if any open loan cannot settle under its original authorised terms; a zero lien is incorrectly treated as a closed book; old and new ledgers disagree; backing is short or still in an operationally retired vault; debt/LP/reserve reconciliation is incomplete; provenance or cohort logic is unproved; L07/L08 are unresolved; or an independently executable governance batch member produces an unsafe intermediate state. Provide separate handling for every retired pool, not just the current kernel pool.
+Stop the financial migration if any open loan cannot settle on its original terms, a zero lien is treated
+as closure, ledgers disagree, or backing is short or still in a retired vault. Reconcile debts, LP shares
+and reserves for each pool, including retired pools. Resolve L07 and L08, demonstrate the allocation
+rules and check every intermediate governance state before proceeding.
 
-None of these conditions is a reason to leave identity/membership design unfinished. Do not activate Phase D while its feasibility gate is open.
+Only the proposed Phase D accounting depends on these conditions.
 
 ## Land remedy catalog and registry limits
 
-Current authority is the Land Office app, with office-admin permission to accept and resolve disputes ([policy](../../contracts/policies/OfficePermissionPolicy.sol#L45)). Ordinary transfers already require seller and buyer signatures, nonce, deadline, current signers and version checks ([app](../../contracts/apps/LandRegistryApp.sol#L158)); retain them.
+The original [office policy](../../contracts/policies/OfficePermissionPolicy.sol) assigned dispute
+finalization to the registrar. The [current app](../../contracts/apps/LandRegistryApp.sol) also
+requires a distinct verified clerk's approval. Ordinary sales require both parties' signatures,
+a nonce, a deadline, current signers and matching versions.
 
 | Candidate typed remedy / fact operation | Current registry method | Conditions and implementation limit |
 | --- | --- | --- |
@@ -106,7 +118,7 @@ Resolving a case may itself change the parcel version. The execution specificati
 
 L12 must define jurisdiction, lawful remedies, standing, service, duplicate filings, screening, urgent/automatic locks, release, appeal/stays and regulation commencement. L05 defines valid service/finality; L11 defines public facts and evidence access; L13 defines court interfaces where needed. Existing public title/parcel links cannot be made confidential merely by encrypting case documents.
 
-The registrar records procedural facts. Separately appointed land bodies adjudicate. Share internal procedure libraries
+Under the proposal, a separate body would adjudicate and the registrar would record the outcome. Share internal procedure libraries
 across separate authorities. Substantive changes, including boundaries, encumbrances, dispute remedies and transfers,
 require owner consent or an exact lawful determination.
 
@@ -117,7 +129,7 @@ require owner consent or an exact lawful determination.
 - L07/L08 decisions, loan-book reconciliation and approved compatibility route.
 - Fully funded custody and restoration accounting, exact settlement receipts and replay/stay semantics.
 - L12 remedy matrix with executable method sequences, all counter/version interactions and legal authorisation.
-- Gas benchmarks at worst permitted cohort/claim/parcel/signature counts; no unmeasured gas-saving claims.
+- Gas benchmarks at worst permitted cohort/claim/parcel/signature counts; record the compiler settings.
 - Tests for later-deposit substitution; double reservation/pledge; concurrent claims; retired settlement; partial handoff; backing shortfall; stale land versions; several disputes; conflicting encumbrances; wrong-purpose decisions; old-admin paths and complete rollback.
 
 Verify deployed addresses and state against the operator evidence. [Deployment inventory](DEPLOYMENT-INVENTORY.csv)

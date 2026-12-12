@@ -1,24 +1,29 @@
 # Phase A genesis and conditional migration plan
 
-The 3 November 2026 plan selects fresh mainnet genesis. It uses baseline
-`dd0005c15d20754c50a0495cf6d48298b795e1a4`. Activation requires a verified deployment inventory, L09/L10 inputs
-and separate release approval. [Deployment inventory](DEPLOYMENT-INVENTORY.csv), [Justice genesis](JUSTICE.md#fresh-genesis-and-review)
+The project selected fresh mainnet genesis. Verify the demo separately. Justice starts with no
+imported cases. The live migration procedures below apply only if an existing production system must
+move to another deployment.
+
+This plan records the 3 November 2026 design at `dd0005c15d20754c50a0495cf6d48298b795e1a4`.
+For the release sequence, use [mainnet deployment](../Ethereum-Mainnet-Deployment.md) and
+[Justice genesis](JUSTICE.md#fresh-genesis-and-review). Activation requires a verified
+[inventory](DEPLOYMENT-INVENTORY.csv), L09/L10 records and separate release approval.
 
 ## Preconditions and branch selection
 
 | Branch | Required fact | Treatment |
 | --- | --- | --- |
-| G | No live production deployment with rights/assets to preserve | New coherent genesis under an approved import manifest |
-| T | Existing testnet/demo only | Preserve provenance and user expectations; prefer a clearly announced fresh demo where permitted |
+| G | No live production deployment with rights/assets to preserve | Fresh genesis under an approved import manifest |
+| T | Existing testnet/demo only | Preserve the demo records. Announce a fresh demo where permitted. |
 | L | Live state or assets exist | Release-specific governance, state/process/custody migration and rehearsal |
-| U | Deployment facts unavailable or inconsistent | Remain in inventory/design; do not select G by assumption |
+| U | Deployment facts unavailable or inconsistent | Confirm the inventory before selecting a branch. |
 
 The 29 October decision selected branch G on Ethereum mainnet, chain ID 1. Verify the demo separately and use
 official production records and parameters for genesis. Liberland Merit uses 18 decimals and a 70 million cap.
 Production validation requires canonical Ethereum L1 USDC with 6 decimals. The genesis input owner supplies the
 official records, fixed LLM supply and recipient, appointments and manifest. [Implementation decisions](IMPLEMENTATION-DECISIONS.md#user-decision)
 
-For each actual network record chain ID, finalized inventory block/hash, kernel/core addresses, runtime/constructor identity, every authority and immutable dependency, tokens/proxies, source revision and confirmation evidence. Record setup/kernel/router bootstrap state independently. Verify operational controllers and signer availability; different addresses do not prove different people.
+For each actual network record chain ID, finalized inventory block/hash, kernel/core addresses, runtime/constructor identity, every authority and immutable dependency, tokens/proxies, source revision and confirmation evidence. Record setup/kernel/router bootstrap state independently. Verify operational controllers and signer availability. Different addresses do not prove different people.
 
 ## Required state inventory
 
@@ -34,33 +39,47 @@ For each actual network record chain ID, finalized inventory block/hash, kernel/
 | Land | Titles/parties/versions, accepted dispute counts, pending claims, encumbrances, signature nonces | L12 |
 | Governance | Queued targets/payloads, independent executability, cancellation/review hooks and expiry | S07 |
 
-Exports must reconcile to the selected finalized block. Private case evidence stays in an access-controlled evidence store; publish only approved commitments.
+Exports must reconcile to the selected finalized block. Private case evidence stays in an access-controlled evidence store. Publish only approved commitments.
 
 ## Import manifest design
 
-[Manifest template](MIGRATION-MANIFEST.template.json) and [review schema](MIGRATION-MANIFEST.schema.json) are review artifacts. Their status is DRAFT and execution authorisation is false. Validation checks structure, not legal approval, cryptographic correctness, live state or readiness. Unknown addresses/blocks/roots are null, never fabricated. `targetChainId` is now `1`. The schema field `openLegalDecisions` retains IDs for exact missing rules/evidence even though the recommendations are accepted; it does not ask for their reapproval. Manifest approval rows describe the exact release/manifest review, not the earlier project acceptance. The schema has no asset section; asset choices are recorded in [the decision record](IMPLEMENTATION-DECISIONS.md) rather than adding unsupported fields.
+The [template](MIGRATION-MANIFEST.template.json) and [schema](MIGRATION-MANIFEST.schema.json)
+describe a draft manifest with execution disabled. Validation checks its structure only. Verify
+approvals, cryptographic proofs and live state separately.
 
-The future enforced import must bind chain, release, source block/hash, source and target addresses, input mapping version and legal-rules hash. Per-person leaves bind the exact old relevant state hash, target typed facts and unique import index. Canonical ABI leaf encoding and domain separation must be specified before root generation; JSON serialization is not the cryptographic encoding.
+Keep unknown addresses, blocks and roots null. `targetChainId` is `1`. Record missing rules and
+evidence in `openLegalDecisions`. The approval rows apply to this exact release. The schema has no
+asset section. Use the [decision record](IMPLEMENTATION-DECISIONS.md) for asset choices.
 
-Approval authorises exact facts/root, not whoever submits leaves. Proof submission may be permissionless once facts are committed. Consume each leaf once, bound batches, reconcile expected counts/totals, preserve replay markers and close the importer permanently. Repeated identical work is either an explicit harmless no-op or a defined already-consumed error; altered payloads can never overwrite accepted facts.
+The future enforced import must bind chain, release, source block/hash, source and target addresses, input mapping version and legal-rules hash. Per-person leaves bind the exact old relevant state hash, target typed facts and unique import index. Canonical ABI leaf encoding and domain separation must be specified before root generation. Never substitute JSON serialization for this encoding.
 
-The existing setup contract is not already a manifest-proof importer. Its owner can configure genesis facts while open. A signed spreadsheet or document alone does not constrain the deployed code. A future constrained importer or independently approved exact script boundary is required; any such implementation needs separate review.
+Approval covers the exact facts and root. Proof submission may be permissionless once facts are committed. Consume each leaf once, bound batches, reconcile expected counts/totals, preserve replay markers and close the importer permanently. Repeated identical work is either an explicit harmless no-op or a defined already-consumed error. Altered payloads can never overwrite accepted facts.
+
+While setup is open, its owner can configure genesis facts. The setup contract does not verify
+manifest proofs. Review and approve the exact script and inputs before signing. An automated importer
+would need separate approval.
 
 ## Genesis sequence
 
-1. Verify Ethereum mainnet chain ID 1, official source records and all asset/controller risks. Build and review the project-owned Liberland Merit token with an explicit positive fixed genesis supply no greater than 70 million and a nonzero recipient. Record the supply/distribution from the user's genesis package; no later minting or unused-cap issuance is possible. Verify canonical Ethereum USDC at `0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48` and its 6-decimal behaviour. Keep demo inputs separate.
-2. Approve controlling legal text/mapping and exact genesis manifest. Resolve affected L items; record signers/evidence and source hashes.
-3. Rehearse and review the release-specific deployment of stable facts, custody, body facts, typed workflows and a consistent policy bundle before any authorised broadcast. Verify constructor arguments, module classes and authority paths before activation. The implemented restriction registry currently has no official IdentityWriter, lifecycle, policy/electorate integration or production-script installation; those future integrations cannot be assumed from compilation.
-4. Fund exact stake backing before crediting balances. Import only approved facts/appointments; establish rights and person identity before granting voting authority.
-5. Reconcile all imports, wallet uniqueness, custody totals, mandates, policy dependencies and receipt/nonces. Disable import/setup/bootstrap through their actual gates.
-6. Complete the electorate rebuild/certification in completed blocks under the chosen R0/R1 rule. Confirm no due relevant expiry or callback mismatch. The new registry's write counters do not advance on time expiry and it has no electorate callback/scheduler; they are insufficient to certify time-dependent snapshots by themselves.
-7. Activate permitted new procedures only after legal, security and operational gates. Fresh demo activation and production activation have separate approvals.
-
-Do not add a permanent recovery admin or leave an unsealed import path as insurance.
+1. Confirm Ethereum mainnet, chain ID 1. Check the [production assets](../Production-Assets.md),
+   including the recipient and fixed supply of up to 70 million LLM and the canonical six-decimal USDC
+   at `0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48`. Keep demo inputs separate.
+2. Approve the controlling texts, mapping and exact genesis manifest. Record the signers and source hashes.
+3. Rehearse preparation and completion for the selected profile. Verify constructor arguments, registry
+   bindings, policies and authorities. For Justice, supply the charter and all five rosters.
+4. Fund stake before crediting balances. Import only authorized people, rights and appointments.
+5. Reconcile the records, wallets, custody totals, mandates, receipts and nonces. Check electorate
+   readiness, including deferred callbacks and any overdue welfare expiries. Use a completed block.
+6. Run `completeGenesis` after the preparation blocks are confirmed. Verify the standing writers,
+   sealed setup and retirement of bootstrap authority.
+7. Enable the approved workflows after legal, security and operational checks. Demo and production
+   release require separate approval.
 
 ## Live transition policy
 
-Default recommendation: finish active political processes under their approved pinned rules before incompatible cutover where legally and operationally feasible. The preservation principle is accepted; concrete L10 category facts and transition rules are still pending. It is not authority to discard a process or force debt repayment. If waiting cannot produce a valid transition, use a narrowly reviewed compatibility or import design; do not claim automatic continuity.
+Where lawful and practical, finish open political processes under the rules they started with.
+Document any exception under L10. If waiting cannot produce a valid transition, review a specific
+compatibility or import plan. A migration decision alone cannot cancel a process or compel repayment.
 
 | Existing item | Recommended treatment for decision | Forbidden shortcut |
 | --- | --- | --- |
@@ -70,13 +89,15 @@ Default recommendation: finish active political processes under their approved p
 | Recovery/voluntary migration | Preserve consent/nonces/deadlines or lawfully reopen with notice | Execute an obsolete destination or reset objection rights |
 | Referendum/election | Finish under pinned bundle, or approved restart/adapter with notice | Change snapshots/thresholds silently |
 | Final unused decision | Exact recognised old completion path or constrained imported receipt | Indefinite arbitrary old-issuer allowlist |
-| Loan/LP position | Retain original accounting and permitted settlement or consensual/audited migration | Pointer swap interpreted as debt migration |
+| Loan/LP position | Retain original accounting and permitted settlement or a consensual, independently reviewed migration | Pointer swap interpreted as debt migration |
 | Land dispute | Preserve version, lock count, standing and response/appeal rights | Clear all locks during writer replacement |
 | Treasury queued request | Respect pinned targets and permanent paid markers | Release paid budget capacity or replay a consumed request |
 
 ## Pointer and authority cutover
 
-The current timelock permits each queued action to execute alone. A submitted batch is not a dependency lock. The following stages define the desired invariants, not an executable universal transaction order. S07 must resolve the actual deployed dependency graph and validate each allowed ordering before branch L can proceed.
+Queued actions grouped with `executeActions` can still execute individually. When eligible pointers
+must change together, use a single `ModuleBundleUpdate`. The following stages describe the required
+conditions. Under S07, check every permitted ordering against the live dependency graph before branch L.
 
 | State | Permitted powers and operations | Evidence required before advancing |
 | --- | --- | --- |
@@ -89,25 +110,39 @@ The current timelock permits each queued action to execute alone. A submitted ba
 
 For identity, inventory and prepare changes to the standing identity authority, membership source, electorate and all four policy dependencies. Verify existing referendum/election registry authorities and router-origin module references independently; they are separate IDs. For land and finance, transition only their approved domains. A partial Phase B release must not unexpectedly move collateral or alter land authority.
 
-New modules should carry an immutable reviewed release/dependency commitment or equivalent exact consistency checks and reject operations until their required dependencies and migration status agree. A release identifier alone is not enough: verify the actual addresses/registries and policy references. Readiness activation must follow a fixed predicate or exact approved certificate, not an operator-controlled switch granting discretion.
+Check the actual module addresses, registry bindings, migration status and policy references. A release
+identifier alone cannot establish compatibility. Require a fixed readiness condition or an approved
+certificate. Reject operations when required dependencies disagree.
 
-Existing old apps have no universal pause or new-case-disable method. Do not assume one. Retiring a registry writer prevents its effective writes, but may still allow inert local requests; a frontend toggle is not a security control. Determine which old functions remain reachable, including queued targets and pinned reviewers, and either preserve their approved effect path or prove that all substantive writes fail after the intended retirement. Any compatibility exception must be exact, time/state constrained and unable to originate new powers.
+Retiring a writer can leave local requests open. Hiding an action in the frontend does not disable a
+contract. List all remaining calls, including queued targets and pinned reviewers. Preserve each
+approved path or verify that the retired app can no longer change the record. Any exception needs a
+specific scope and end condition.
 
-Test partial states at least for: voting pointer before electorate; electorate before voting; citizen before candidate/election; identity writer before import; body app before appointment authority; financial pointer before backing handoff; old pool with changed registry pointers; land case app before writer; and independently executed/expired/cancelled queue members. If a state cannot be made safe without changing an immutable core, the proposed transition is rejected and redesigned. Do not hide that incompatibility behind the batch assumption.
+Check the effects of either voting or electorate pointer changing first, citizen policy changing before
+candidate and election policies, a new writer before import, body apps before appointment authority,
+a vault replacement before backing moves, old pools reading replaced registries, land procedures before
+the writer changes, and separate actions that execute, expire or get cancelled. Reject a transition
+that requires an unsafe intermediate state.
 
 ## Custody and original settlement
 
-Vault backing handoff is a separate exact operation; a pointer update does not move tokens. New withdrawals/credits must be unavailable until the successor has verified backing and compatible accounting. Preserve old LP shares/debt, captured floors, original loan-book settlement and treasury paid receipts. Inspect original reconciliation authority, not just the live pointer.
+Transfer and verify vault backing separately. A pointer update does not move tokens. New withdrawals/credits must be unavailable until the successor has verified backing and compatible accounting. Preserve old LP shares/debt, captured floors, original loan-book settlement and treasury paid receipts. Check both the original and current accounting authorities.
 
 Phase D requires the feasibility choice in [Financial and land design](FINANCIAL-AND-LAND-DESIGN.md). Before genesis, unified accounting is preferred. For live books, compatible hooks, run-off/refinance or a segregated migration need explicit proof. Loan run-off is not a guaranteed finite schedule. Restoration requires independent real funding.
 
 ## Stop conditions and recovery
 
-Stop before the next effectful stage if: chain/block/hash differs; constructor/runtime or token assumptions differ; manifest changes; an unknown authority remains; records or backing fail reconciliation; a decision is stayed; a required legal answer is open; dependencies split; a queue member expires/is cancelled; a receipt can replay; or certification has an unexplained gap.
+Pause before the next transaction if any of the following occurs.
 
-Before M2, stage inactive modules without affecting the old release. During M2, do not assume the broken electorate can authorise a repair vote. Any exact governance recovery actions must already be valid, approved, unexpired and compatible; negative-control deadlocks may still prevent execution. There is no guaranteed recovery route or emergency administrator. If no safe continuation exists, reject the plan before execution.
+- The chain, block hash, constructor, runtime, token assumptions or manifest differ from the approved inputs.
+- An authority is unknown, dependencies disagree, or records or backing fail reconciliation.
+- A decision is stayed or a required legal answer is missing.
+- A queued action expires or is cancelled, a receipt can replay or certification has an unexplained gap.
 
-After new user mutations, swapping pointers back is not a rollback. Produce a new reconciliation and forward correction under the lawful governance path. Preserve original ledgers and evidence. Do not migrate an asset twice or reinstate a retired authorisation to bypass review.
+Before M2, stage inactive modules without affecting the old release. During M2, do not assume the broken electorate can authorise a repair vote. Any exact governance recovery actions must already be valid, approved, unexpired and compatible. Deadlocks may still prevent execution. There is no guaranteed recovery route or emergency administrator. If no safe continuation exists, reject the plan before execution.
+
+After people change the new records, a pointer reversal cannot restore the old state. Produce a new reconciliation and forward correction under the lawful governance path. Preserve original ledgers and evidence. Do not migrate an asset twice or reinstate a retired authorisation to bypass review.
 
 ## Rehearsal and release evidence
 

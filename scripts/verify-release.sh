@@ -14,12 +14,12 @@ for candidate in python3 python; do
   fi
 done
 if [[ -z "$python_command" ]]; then
-  echo "Audit freeze requires a working Python 3 executable named python3 or python." >&2
+  echo "Release verification requires a working Python 3 executable named python3 or python." >&2
   exit 1
 fi
 
 if [[ -n "$(git status --porcelain=v1 --untracked-files=all --ignore-submodules=none)" ]]; then
-  echo "Audit freeze requires a clean working tree." >&2
+  echo "Release verification requires a clean working tree." >&2
   exit 1
 fi
 
@@ -49,10 +49,12 @@ if git submodule status --recursive | grep -Eq '^[-+U]'; then
   exit 1
 fi
 
-echo "Audit target commit: $(git rev-parse HEAD)"
-echo "Audit target tree: $(git rev-parse HEAD^{tree})"
+echo "Release commit: $(git rev-parse HEAD)"
+echo "Release tree: $(git rev-parse HEAD^{tree})"
 "$python_command" scripts/check-repository-hygiene.py --tracked-only --history
 bash scripts/verify-constitution-source.sh
+"$python_command" scripts/prepare-solidity-deps.py
+"$python_command" scripts/prepare-solidity-deps.py --check
 "$python_command" -m unittest discover -s scripts -p 'test_*.py'
 "$python_command" -m unittest discover -s test/reference -p 'test_*.py'
 "$python_command" scripts/check-docs.py
@@ -62,9 +64,9 @@ forge test -vvv
 # The optimized 1,000-candidate stress fixture exceeds coverage instrumentation's test gas budget.
 # It remains mandatory above; coverage exercises the same count path with the 100-candidate fixture.
 forge coverage --report summary --no-match-test test_Governance_OpenAdmissionFinalizes1000CandidatesInBoundedChunks
-# Foundry groups predicates per contract; three seeds retain the prior aggregate handler-call budget.
+# Run the same three seeds as CI.
 for invariant_seed in 0x709 0x110338 0x381; do
-  FOUNDRY_PROFILE=audit forge test --match-path 'test/invariant/*.t.sol' --fuzz-seed "$invariant_seed" -vvv
+  FOUNDRY_PROFILE=extended forge test --match-path 'test/invariant/*.t.sol' --fuzz-seed "$invariant_seed" -vvv
 done
 bash scripts/export-frontend-abis.sh
 git diff --exit-code -- frontend-export/abis
@@ -72,8 +74,8 @@ git diff --exit-code -- frontend-export/abis
 "$python_command" scripts/check-slither-baseline.py
 
 if [[ -n "$(git status --porcelain=v1 --untracked-files=all --ignore-submodules=none)" ]]; then
-  echo "Audit verification changed the frozen working tree; review generated/source drift." >&2
+  echo "The working tree changed during verification. Check the generated files." >&2
   exit 1
 fi
 
-echo "Audit-freeze verification passed for $(git rev-parse HEAD)."
+echo "Release verification passed for $(git rev-parse HEAD)."

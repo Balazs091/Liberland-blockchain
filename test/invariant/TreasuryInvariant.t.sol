@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 
@@ -169,7 +169,7 @@ contract TreasuryInvariantTest is Test {
         targetContract(address(handler));
     }
 
-    /// @notice Proves treasury tokens are conserved across custody, recipients, and recorded spending.
+    /// @notice Balances in custody and at recipients must agree with recorded spending.
     function invariant_TreasuryTokensAreConservedAndAccountedAsSpent() public view {
         uint256 totalSpent;
         for (uint256 slot = 0; slot < BUDGET_SLOTS; ++slot) {
@@ -185,7 +185,7 @@ contract TreasuryInvariantTest is Test {
         assertEq(asset.balanceOf(address(treasuryVault)) + totalSpent, INITIAL_TREASURY_BALANCE);
     }
 
-    /// @notice Proves executed requests clear commitments and cannot produce a second transfer.
+    /// @notice Execution clears each commitment and cannot trigger a second transfer.
     function invariant_ExecutedRequestsHaveNoLiveCommitmentAndCannotReplay() public view {
         assertFalse(handler.repeatedDisbursementSucceeded());
         for (uint256 slot = 0; slot < REQUEST_SLOTS; ++slot) {

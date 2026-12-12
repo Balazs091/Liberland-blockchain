@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IKernelModule} from "./IKernelModule.sol";
 
 /// @title IMinistryTreasury
-/// @notice Shared, office-keyed treasury holding ERC20 balances (LLM, stablecoins) for ministries and offices, with
-///         in-house lending-pool supply so idle funds earn. Balances are keyed by office ID, so any office —
-///         including ones Congress creates later — can hold funds without redeploying this module.
+/// @notice Holds each office's ERC20 balances and tracks its lending pool shares separately.
 interface IMinistryTreasury is IKernelModule {
     error ClerkDailyLimitExceeded(
         bytes32 officeId, address clerk, address asset, uint256 spentToday, uint256 dailyLimit, uint256 requested
@@ -73,7 +71,7 @@ interface IMinistryTreasury is IKernelModule {
     ///         limit the minister set for that asset.
     function spend(bytes32 officeId, address asset, address recipient, uint256 amount) external;
 
-    /// @notice Supplies an office's stablecoin balance into the lending pool to earn the supply rate. Minister only.
+    /// @notice Supplies the office's stablecoins to the lending pool. Minister only.
     /// @return shares The lending-pool shares credited to the office.
     function supplyToPool(bytes32 officeId, uint256 amount) external returns (uint256 shares);
 

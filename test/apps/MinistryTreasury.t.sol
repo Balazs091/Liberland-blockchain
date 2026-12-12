@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -14,8 +14,7 @@ import {MockUSDC} from "../../contracts/mocks/MockUSDC.sol";
 import {OfficeRegistry} from "../../contracts/registries/OfficeRegistry.sol";
 import {OfficeTypes} from "../../contracts/types/OfficeTypes.sol";
 
-/// @dev Minimal 1:1 lending-pool stand-in exposing only the entrypoints MinistryTreasury calls. The real pool's
-///      share/yield math is covered by the lending suite; this isolates the ministry-treasury logic.
+/// @dev Each pool share is worth one unit in this fixture. The lending tests cover changes in share value.
 contract MockLendingPool {
     using SafeERC20 for IERC20;
 
@@ -44,7 +43,7 @@ contract MockLendingPool {
     }
 }
 
-/// @dev Contract stand-in for the Congress-decision funding authority (a contract in production, e.g. DecisionApp).
+/// @dev Stand-in for the Congress decision funding authority.
 contract MockFundingAuthority {
     function fund(MinistryTreasury treasury, bytes32 officeId, address asset, uint256 amount) external {
         // Acts as both the gating funding authority (caller) and, for the test, the funding source.
@@ -203,7 +202,7 @@ contract MinistryTreasuryTest is Test {
         assertEq(treasury.balanceOf(FINANCE_OFFICE_ID, address(usdc)), 400 * USDC_UNIT);
         assertEq(treasury.poolSharesOf(FINANCE_OFFICE_ID), 600 * USDC_UNIT);
 
-        // Take it back in-house at any time (up to the pool's liquidity, which the mock always has).
+        // The office can withdraw up to the pool's available liquidity.
         vm.prank(FINANCE_MINISTER);
         treasury.withdrawFromPool(FINANCE_OFFICE_ID, 250 * USDC_UNIT);
         assertEq(treasury.balanceOf(FINANCE_OFFICE_ID, address(usdc)), 650 * USDC_UNIT);
@@ -223,7 +222,7 @@ contract MinistryTreasuryTest is Test {
         );
         treasury.spend(INTERIOR_OFFICE_ID, address(usdc), PAYEE, 100 * USDC_UNIT);
 
-        // Both offices supply into the pool; the treasury commingles the shares but tracks them per office.
+        // The treasury holds shares from both offices and tracks each office's share balance.
         vm.prank(FINANCE_MINISTER);
         treasury.supplyToPool(FINANCE_OFFICE_ID, 1_000 * USDC_UNIT);
         vm.prank(INTERIOR_MINISTER);
@@ -233,8 +232,7 @@ contract MinistryTreasuryTest is Test {
         assertEq(treasury.poolSharesOf(INTERIOR_OFFICE_ID), 600 * USDC_UNIT);
         assertEq(treasury.balanceOf(INTERIOR_OFFICE_ID, address(usdc)), 400 * USDC_UNIT);
 
-        // Even though the treasury holds 1,600 shares in total, finance cannot redeem more than its own 1,000 —
-        // its withdrawal cannot eat into interior's shares.
+        // Finance can redeem only its 1,000 shares. Interior owns the other 600.
         vm.prank(FINANCE_MINISTER);
         vm.expectRevert(
             abi.encodeWithSelector(

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 import {IERC1271} from "@openzeppelin/contracts/interfaces/IERC1271.sol";
@@ -223,15 +223,15 @@ contract LandRegistryTest is Test {
         assertEq(title.anchor.lineageHash, active.versionHash);
     }
 
-    function test_Audit_ParcelRevisionInvalidatesPreviouslySignedTitleTransfer() public {
+    function test_ParcelRevisionInvalidatesPreviouslySignedTitleTransfer() public {
         _activateParcelWithTitle(PARCEL_ID, TITLE_ID, "parcel.one", _personParty(SELLER_PERSON_ID));
         LandTypes.TitleTransferRequest memory request = _transferRequest(TITLE_ID, _personParty(BUYER_PERSON_ID));
         (bytes memory sellerSignature, bytes memory buyerSignature) = _signTransfer(request, SELLER_KEY, BUYER_KEY);
         LandTypes.ParcelRecord memory parcel = landRegistry.getParcel(PARCEL_ID);
-        LandTypes.ParcelInput memory revised = _parcelInput("parcel.one", "audit.revised", parcel.versionHash);
+        LandTypes.ParcelInput memory revised = _parcelInput("parcel.one", "title.revised", parcel.versionHash);
         revised.areaSquareMeters = parcel.areaSquareMeters + 100;
         vm.prank(LAND_ADMIN);
-        landRegistryApp.reviseParcel(PARCEL_ID, parcel.revision, revised, keccak256("audit.revise"));
+        landRegistryApp.reviseParcel(PARCEL_ID, parcel.revision, revised, keccak256("title.revise"));
         assertEq(landRegistry.getTitle(TITLE_ID).versionHash, request.expectedVersionHash);
         bytes32 revisedVersionHash = landRegistry.getParcel(PARCEL_ID).versionHash;
         vm.prank(LAND_ADMIN);
@@ -285,6 +285,13 @@ contract LandRegistryTest is Test {
         assertEq(transferred.holder.id, BUYER_PERSON_ID);
         assertEq(transferred.revision, 2);
         assertEq(landRegistryApp.titleTransferNonce(TITLE_ID), 1);
+
+        (bytes32 parcelId, LandTypes.PartyRef memory holder, bytes32 parcelVersionHash) =
+            landRegistry.getTransferContext(TITLE_ID);
+        assertEq(parcelId, transferred.parcelId);
+        assertEq(holder.namespace, transferred.holder.namespace);
+        assertEq(holder.id, transferred.holder.id);
+        assertEq(parcelVersionHash, landRegistry.getParcel(PARCEL_ID).versionHash);
 
         vm.expectRevert(
             abi.encodeWithSelector(ILandRegistryApp.InvalidTransferNonce.selector, TITLE_ID, uint256(0), uint256(1))

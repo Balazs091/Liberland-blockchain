@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {ICandidateEligibilityPolicy} from "../interfaces/ICandidateEligibilityPolicy.sol";
 import {ICongressElectionPolicy} from "../interfaces/ICongressElectionPolicy.sol";
@@ -130,7 +130,7 @@ contract CongressElectionPolicy is ICongressElectionPolicy {
     }
 
     /// @inheritdoc ICongressElectionPolicy
-    function maxCandidateCount() external view returns (uint32 count) {
+    function maxCandidateCount() external pure returns (uint32 count) {
         // Retained ABI field: zero means open admission. The legacy constructor argument is not an admission cap.
         return 0;
     }
@@ -158,6 +158,16 @@ contract CongressElectionPolicy is ICongressElectionPolicy {
     /// @inheritdoc ICongressElectionPolicy
     function cycleDuration() external view returns (uint64 duration) {
         return _cycleDuration;
+    }
+
+    /// @inheritdoc ICongressElectionPolicy
+    function ballotLimitsAt(address wallet, uint48 blockNumber)
+        external
+        view
+        returns (uint256 weight, uint32 maxPositive, uint256 maxNegative)
+    {
+        weight = _votingPowerPolicy.votingPowerAt(wallet, blockNumber);
+        return (weight, _seatCount, weight / NEGATIVE_ALLOCATION_DIVISOR);
     }
 
     /// @inheritdoc ICongressElectionPolicy

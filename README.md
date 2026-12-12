@@ -1,110 +1,65 @@
 # Liberland EVM
 
-Solidity contracts for Liberland governance, identity, staking, treasury, lending, company records and land records
-on Ethereum. Governance executes typed actions after the required votes and delays. Officers carry out their
-assigned identity, treasury and registration duties through separate permission checks.
+Ethereum contracts for Liberland's elections, citizenship, public finances, land titles and companies.
+Citizens vote on proposals. The contracts check the result, apply the required delay and allow only the
+actions the proposal specifies.
 
-## External audit
+**Deployment status.** This source targets a fresh Ethereum mainnet launch. The
+[public Sepolia demo](docs/Sepolia-Demo-Deployment.md#recorded-public-deployment) runs an older build.
+Before launch, the project needs an independent security review, approved procedures, verified genesis
+records and sign-off on the [remaining risks](docs/Release-Readiness.md).
 
-Use [Auditor Handoff](docs/Auditor-Handoff.md) to identify and reproduce the submitted revision. [Audit Scope](docs/Audit-Scope.md)
-covers contracts, governance, upgrades and deployment. Mainnet launch requires an independent audit, approved legal
-procedures, verified genesis and asset inputs, and operational sign-off.
+## How the contracts fit together
 
-## Implemented contracts
+Registries keep records. Policies decide who qualifies and which limits apply. Applications use those
+rules to carry out transactions. The kernel identifies the active modules. The router and timelock
+check who can propose an action and when it can run.
 
-| Area | Current behavior |
+| Area | How it works |
 | --- | --- |
-| Governance | Referenda, constitutional double thresholds, adoption delays, typed enactment, Senate negative powers and public repeal petitions |
-| Elections and offices | Open Congress candidacy, signed allocation ballots, resumable counting, runner-up succession, President and Cabinet procedures |
-| Identity and stake | Consent-based onboarding and wallet migration, two-officer lost-key recovery, civic notices/appeals, one active wallet, backed LLM stake and historical electorate snapshots |
-| Treasury and decisions | Budget envelopes, office approvals, queued payouts and bounded Congress/ministry decisions with source consent |
-| Lending | Stake-backed USDC loans, indexed debt, retained stake floors, interest/reserves, liquidation and retired-book settlement |
-| Land and companies | Versioned land records, dual-consent transfers, two-official dispute actions, company directors, filings and share ledgers |
-| Justice profile | Signed collective admission, annulment, discipline, wallet recovery, membership voting rules and funded compensation |
-| Assets and protocol records | Fixed-supply `LiberlandMerit` with a 70-million cap and 18 decimals, membership restrictions and immutable module-upgrade plans |
+| [Governance](docs/Governance.md) | Constitutional votes require both a headcount and a stake threshold. The Senate can block certain actions. A public repeal petition starts a vote. |
+| Congress and Cabinet | Citizens can stand for Congress. Counting can pause and resume. Members keep their seats if their stake falls below the candidacy minimum. Congress appoints the Prime Minister. |
+| [Country representatives](docs/Country-Representatives.md) | Eligible adult citizens with at least 5,000 staked Merits can vote once per country per round, regardless of nationality. A sole eligible candidate wins without a ballot. The Foreign Minister manages the country list. |
+| [Identity and Justice](docs/phase-a/JUSTICE.md) | Each person has one active wallet at most. At genesis the operator selects either collective Justice decisions or the legacy officer and civic appeal process. The choice determines who handles admission, restrictions and lost keys. |
+| [Merit and staking](docs/Production-Assets.md) | Liberland Merit (LLM) has 18 decimals and a 70 million cap. Supply is fixed at creation. The staking vault holds the tokens that back recorded stake. |
+| [Treasury and lending](docs/Lending-And-Treasury.md) | Approved budgets limit payouts. Two distinct Finance officers must authorize them. Eligible borrowers can borrow USDC against stake above the protected minimum. |
+| [Land and companies](docs/Land-Cadastre.md) | Transfers require both parties' consent. Two officials must approve dispute actions. Company records track directors, filings and shares. |
 
-Registries hold records. Replaceable policies evaluate them, and apps carry out the workflows. The kernel, router
-and timelock form the permanent execution core. Elections and referenda retain their pinned policies
-and completed-block snapshots. Elected authority follows a person's active wallet.
-
-Related existing modules can change through one indivisible upgrade plan. A pointer change does not move records,
-assets or unfinished proceedings. Governance dependency failures and Senate/review deadlocks remain documented
-limits. See [Architecture](docs/Architecture.md) and [Upgrade and Liveness](docs/Upgrade-And-Liveness.md).
-
-The optional fresh-genesis justice profile binds signed collective decisions to specific effects. Its public charter,
-private case handling and voting rules are described in [Justice procedures](docs/phase-a/JUSTICE.md).
+Governance can replace several related modules in one transaction. Replacing a module leaves its
+records, assets and open cases where they are. See [Architecture](docs/Architecture.md) and
+[Upgrade and recovery](docs/Upgrade-And-Liveness.md) before planning a change.
 
 ## Build and test
 
-Use Foundry **1.9.0**, Solidity **0.8.38**, Slither **0.11.6** and crytic-compile **0.4.2**.
-Dependencies are pinned to forge-std **1.17.0** and OpenZeppelin Contracts **5.7.0**.
-The deployable profile targets Osaka with optimizer 200 and no via-IR. Python verification tools require Python
-3.10 or later; CI uses Python 3.15.2 for Slither. Install the analyzer versions in a virtual environment.
-Python 3.15 installations need a C compiler to build the current `ckzg` dependency; CI uses GCC.
-
-After cloning:
+Use Foundry 1.9.0, Solidity 0.9.0 and Python 3.10 or later. Run these commands from the repository root.
 
 ```bash
 git submodule update --init --recursive
+python3 scripts/prepare-solidity-deps.py
 forge fmt --check
 forge build --sizes
 forge test -vvv
-python3 -m unittest discover -s scripts -p 'test_*.py'
-python3 -m unittest discover -s test/reference -p 'test_*.py'
-python3 scripts/check-repository-hygiene.py --history
-python3 scripts/check-docs.py --check-abis
-python3 scripts/check-slither-baseline.py
 ```
 
-The hygiene check reports locations and categories of known credential patterns. Slither runs without suppressions.
-Review changes to its findings before updating the baseline.
+OpenZeppelin Contracts 5.7.0 limits some source files to Solidity 0.8.x. The preparation script copies
+the imported files and changes only the incompatible compiler declarations. It checks the resulting
+files against a pinned hash. Review the [build inputs](docs/Build.md) and the
+[four storage changes](docs/Gas-and-Storage.md) before using this version.
 
-For coverage and the deeper stateful campaigns:
+The [verification guide](docs/Release-Verification.md) covers Slither, coverage, invariant tests,
+Python checks and frontend ABI checks. See [Contributing](CONTRIBUTING.md) for change guidelines.
 
-```bash
-forge coverage --report summary --no-match-test test_Governance_OpenAdmissionFinalizes1000CandidatesInBoundedChunks
-for invariant_seed in 0x709 0x110338 0x381; do
-  FOUNDRY_PROFILE=audit forge test --match-path 'test/invariant/*.t.sol' --fuzz-seed "$invariant_seed" -vvv
-done
-```
+## Choose a deployment
 
-The 1,000-candidate stress test remains in the complete optimized suite. Coverage uses the 100-candidate fixture
-because instrumentation exceeds the larger fixture's test gas budget. Foundry groups each contract's invariant
-predicates into one campaign. Each audit seed runs 256 sequences of 256 calls across eight test contracts and
-checks all 24 predicates.
+| Network and profile | Use it for |
+| --- | --- |
+| [Ethereum mainnet](docs/Ethereum-Mainnet-Deployment.md) | Two-stage genesis with verified people, offices, stake, fixed-supply LLM and Ethereum USDC |
+| [Governed Sepolia](docs/Sepolia-Governed-Deployment.md) | Elections, upgrades and rollback with synthetic accounts, fixed-supply test LLM and mock USDC |
+| [Sepolia foundation](docs/Sepolia-Foundation-Deployment.md) | An isolated token and membership setup with three synthetic identities and no governance route |
+| [Sepolia demo](docs/Sepolia-Demo-Deployment.md) | Demo onboarding and public-mint test tokens |
 
-For a frozen, clean Git commit, run `bash scripts/audit-freeze-check.sh`. It checks source/history hygiene, pinned
-dependencies, build/test/coverage/static results, ABI parity and working-tree cleanliness before and after the run.
-If a moved virtual environment leaves stale analyzer entrypoints, set `SLITHER_PYTHON` to that environment's Python
-executable for the baseline or freeze command. See [Auditor Handoff](docs/Auditor-Handoff.md).
+A simulation can write files under `deployments/`. Check the mined receipts, chain ID and runtime
+code before using an address. The [frontend checklist](frontend-export/INTEGRATION-CHECKLIST.md)
+explains how to pair a deployment with its ABI files.
 
-## Deployment profiles
-
-| Profile | Guide | Assets and authority |
-| --- | --- | --- |
-| Ethereum mainnet | [Production deployment](docs/Ethereum-Mainnet-Deployment.md) | Fixed-supply LLM, canonical L1 USDC, user-supplied genesis and sealed two-stage setup |
-| Governed Sepolia | [Governed staging](docs/Sepolia-Governed-Deployment.md) | Fixed-supply test LLM, mock USDC, controlled synthetic voters and real governed upgrade/rollback exercises |
-| Isolated Sepolia foundation | [Foundation test](docs/Sepolia-Foundation-Deployment.md) | Five-contract token/restriction fixture with three synthetic people and a test operator; no governance route |
-| Original Sepolia demo | [Demo deployment](docs/Sepolia-Demo-Deployment.md) | Public-mint mock assets, seeded state and live demo onboarding |
-
-Mainnet setup has two invocations. Preparation seeds citizens, stake, Senate, President and offices. After confirmed
-seeding blocks, `completeGenesis(address)` installs the seven Congress incumbents and continuity cycle, activates
-standing writers, checks readiness, seals setup and retires bootstrap authority.
-
-Scripts write generated manifests under `deployments/`. A simulation can also write these files. Use confirmed
-receipts and runtime/source checks before handing addresses to a frontend. Generated manifests are ignored by Git;
-tracked examples describe the configuration shape.
-
-The [public Sepolia deployment record](docs/Sepolia-Demo-Deployment.md#recorded-public-deployment) identifies the
-revision running at the recorded addresses.
-
-## Repository and review guides
-
-Contracts are under `contracts/apps`, `core`, `interfaces`, `libraries`, `policies`, `registries`, `tokens` and `types`.
-`contracts/mocks` contains test/demo code. Tests, reference models and invariant handlers are under `test`.
-`scripts` contains deployment and verification tools; `frontend-export` contains compiled ABI exports and examples.
-
-Start with [Auditor Handoff](docs/Auditor-Handoff.md), [Audit Scope](docs/Audit-Scope.md) and the
-[documentation index](docs/README.md). Frontend work starts with the
-[integration checklist](frontend-export/INTEGRATION-CHECKLIST.md) and [frontend guide](frontend-export/FRONTEND-HOWTO.md).
-The [constitutional source](docs/constitutional-sources/README.md) has its own hash check.
+See the [documentation index](docs/README.md) for contract rules, user workflows and operating procedures.

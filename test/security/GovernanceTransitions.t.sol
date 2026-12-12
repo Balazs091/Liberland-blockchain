@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 import {ReferendumApp} from "../../contracts/apps/ReferendumApp.sol";
@@ -31,8 +31,8 @@ import {LegislationTypes} from "../../contracts/types/LegislationTypes.sol";
 import {ReferendumTypes} from "../../contracts/types/ReferendumTypes.sol";
 import {TreasuryTypes} from "../../contracts/types/TreasuryTypes.sol";
 
-/// @notice Standalone user journeys with real voting, registries, router and queue; no inherited duplicate tests.
-contract PredeploymentGovernanceReviewTest is Test {
+/// @notice Checks voting thresholds, upgrade timing and budget expiry through the governance queue.
+contract GovernanceTransitionsTest is Test {
     address private constant ALICE = address(0xA11CE);
     address private constant BOB = address(0xB0B);
     address private constant CAROL = address(0xCA201);
@@ -108,7 +108,7 @@ contract PredeploymentGovernanceReviewTest is Test {
         kernel.disableBootstrapAuthority();
     }
 
-    /// @notice The Congress proposer fixture is narrow; every voting/custody dependency above is real.
+    /// @notice The fixture supplies Congress membership. The voting and custody contracts enforce their own rules.
     function isCongressMember(address wallet) external pure returns (bool) {
         return wallet == ALICE;
     }
@@ -187,7 +187,7 @@ contract PredeploymentGovernanceReviewTest is Test {
         vm.warp(repair.endTime);
         app.finalizeReferendum(repairId);
         bytes32 repairAction = referenda.getReferendumResult(repairId).enactmentActionId;
-        // The queue captures the incumbent at finalization, after cutover, so this is not a stale-target bypass.
+        // The queue records the incumbent at finalization, after the replacement takes effect.
         assertEq(timelock.getAction(repairAction).targetModuleAddress, address(broken));
         _execute(repairAction);
         assertEq(kernel.getModule(KernelModuleIds.REFERENDUM_POLICY), address(policy));
@@ -332,7 +332,7 @@ contract PredeploymentGovernanceReviewTest is Test {
         bytes32 appAction = referenda.getReferendumResult(appVote).enactmentActionId;
         bytes32 writerAction = referenda.getReferendumResult(writerVote).enactmentActionId;
         uint64 readyAt = timelock.getAction(writerAction).earliestExecutionTime;
-        // Individually executable members are safe here: the second approved action can complete the bundle.
+        // The second approved action completes the change even if the first executes separately.
         vm.warp(readyAt);
         timelock.executeAction(appAction);
         ReferendumTypes.LegislationProposal memory premature = _law("partial-bundle", bytes32(0));

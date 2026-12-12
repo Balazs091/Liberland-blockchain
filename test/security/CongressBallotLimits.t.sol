@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {CongressElectionFixture} from "../apps/CongressElections.t.sol";
 import {ElectionTypes} from "../../contracts/types/ElectionTypes.sol";
@@ -8,7 +8,7 @@ import {ICongressCandidateRegistry} from "../../contracts/interfaces/ICongressCa
 import {CongressElectionPolicy} from "../../contracts/policies/CongressElectionPolicy.sol";
 import {KernelModuleIds} from "../../contracts/libraries/KernelModuleIds.sol";
 
-contract HighSeverityCongressTest is CongressElectionFixture {
+contract CongressBallotLimitsTest is CongressElectionFixture {
     function test_Security_ReassignedWalletCannotEraseAnotherPersonsBallotByCasting() public {
         (uint256 cycle, ElectionTypes.CongressCycleRecord memory record) = _createCycle();
         vm.warp(record.nominationStart);
@@ -29,7 +29,7 @@ contract HighSeverityCongressTest is CongressElectionFixture {
         );
         congressElectionApp.castBallot(cycle, candidates, allocations);
         assertEq(congressCandidateRegistry.getCandidate(cycle, WALLET_THREE).voteTotal, 9_000);
-        // Former owner can move the receipt to their new wallet; neither ballot is destroyed or doubled.
+        // The former owner can move the receipt to their new wallet. Both people retain one ballot.
         _castFullWeightBallot(WALLET_ONE_NEW, cycle, WALLET_THREE);
         _castFullWeightBallot(WALLET_ONE, cycle, WALLET_THREE);
         assertEq(congressCandidateRegistry.getCandidate(cycle, WALLET_THREE).voteTotal, 17_000);

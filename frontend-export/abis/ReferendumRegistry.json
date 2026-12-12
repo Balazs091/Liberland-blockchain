@@ -752,6 +752,30 @@
   },
   {
     "type": "function",
+    "name": "getVotingContext",
+    "inputs": [
+      {
+        "name": "referendumId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "votingPowerPolicy",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "snapshotBlock",
+        "type": "uint48",
+        "internalType": "uint48"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "hasVoted",
     "inputs": [
       {

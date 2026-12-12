@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 
@@ -13,6 +13,7 @@ import {ReferendumRegistry} from "../../contracts/registries/ReferendumRegistry.
 import {StakeRegistry} from "../../contracts/registries/StakeRegistry.sol";
 import {OfficeRegistry} from "../../contracts/registries/OfficeRegistry.sol";
 import {ConstitutionKernel} from "../../contracts/core/ConstitutionKernel.sol";
+import {ICountryRepresentativeElections} from "../../contracts/interfaces/ICountryRepresentativeElections.sol";
 import {KernelModuleIds} from "../../contracts/libraries/KernelModuleIds.sol";
 import {ElectionTypes} from "../../contracts/types/ElectionTypes.sol";
 import {ReferendumTypes} from "../../contracts/types/ReferendumTypes.sol";
@@ -130,6 +131,34 @@ contract DeployDemoIntegrationTest is Test {
         vm.roll(1_000);
         deployment = new DeployDemoIntegrationHarness();
         deployment.deployForTest(REGISTRAR);
+    }
+
+    function test_CountryElectionRequiresActiveStakeToVoteEvenForVerifiedCitizens() public {
+        ICountryRepresentativeElections elections = ICountryRepresentativeElections(
+            deployment.kernelForTest().getModule(KernelModuleIds.COUNTRY_REPRESENTATIVE_ELECTIONS)
+        );
+        DemoCitizenGateway gateway = deployment.gatewayForTest();
+        vm.prank(NEW_USER);
+        bytes32 personId = gateway.registerSelf(keccak256("country-candidate"), "");
+        vm.prank(REGISTRAR);
+        gateway.confirmCitizenship(NEW_USER, true, true);
+        vm.prank(NEW_USER);
+        uint64 id = elections.nominate("HU");
+        vm.prank(SEEDED_VOTER);
+        elections.nominate("HU");
+        vm.warp(elections.election(id).nominationsEnd);
+        LLMToken llm = deployment.llmForTest();
+        llm.mint(NEW_USER, 5_000 * ONE_LLM);
+        vm.startPrank(NEW_USER);
+        vm.expectRevert(abi.encodeWithSelector(ICountryRepresentativeElections.NotEligible.selector, personId));
+        elections.vote(id, 1, personId);
+        llm.approve(address(gateway), 5_000 * ONE_LLM);
+        gateway.stake(5_000 * ONE_LLM);
+        elections.vote(id, 1, personId);
+        vm.stopPrank();
+        vm.warp(elections.election(id).votingEnd);
+        elections.finalize(id, 1);
+        assertEq(elections.representativeOf("HU"), personId);
     }
 
     function test_FinalizedTopologySupportsOnboardingAndStandardIdentityLifecycle() public {

@@ -1,8 +1,6 @@
 # Constitutional Source Provenance
 
-The alignment review pins the PDF's exact bytes with a SHA-256 hash.
-
-Pinned audit artifact:
+The contracts use this draft as their constitutional reference. Verify the file with the SHA-256 hash below.
 
 - file: [2024-09-24 Constitution.pdf](<2024-09-24 Constitution.pdf>)
 - SHA-256: `A24E56A4077D3513D3467091BDD81EA445208D4F5D1CDE207BA87EFFE076BEE6`
@@ -14,14 +12,14 @@ Pinned audit artifact:
 The public [Congress discussion](https://forum.liberland.org/t/congress-discussion/363) links a
 [Google document](https://docs.google.com/document/d/1Wz2xkM15LNWVgX_Wm7cdUAGzZimhpHVYQFq80EhtuFg/edit?tab=t.0), but both
 the document revision and export serialization can change. On 2026-08-03, the PDF supplied by the project owner and
-a fresh PDF export from that Google document were byte-for-byte identical at the pinned hash above. A fresh
+a PDF export from that Google document had the same hash. A fresh
 plain-text export had SHA-256 `15576C6AB5AFA0785F29303163BDACB79587A0E9E7B8D6A19E6436DE6CF58AFE`.
 
-The supplied filename predates the visible document date; the audit copy retains that name. The PDF labels its
+The original filename predates the document date. The PDF labels its
 final two pages `24/23` and `25/23`, although the file contains 25 complete, readable pages. The retained copy
 preserves this footer-count inconsistency.
 
-Run the [verification script](../../scripts/verify-constitution-source.sh) from the repository root:
+Run the [verification script](../../scripts/verify-constitution-source.sh) from the repository root.
 
 ```bash
 bash scripts/verify-constitution-source.sh

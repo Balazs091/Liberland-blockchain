@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 
 import {KernelModule} from "../base/KernelModule.sol";
 import {IIdentityRegistry} from "../interfaces/IIdentityRegistry.sol";
@@ -14,7 +14,7 @@ import {IdentityTypes} from "../types/IdentityTypes.sol";
 
 /// @title LLMStakingVault
 /// @notice Sole token-custody boundary for active political stake and unstaking payouts.
-contract LLMStakingVault is ILLMStakingVault, KernelModule, ReentrancyGuard {
+contract LLMStakingVault is ILLMStakingVault, KernelModule, ReentrancyGuardTransient {
     using SafeERC20 for IERC20;
 
     IIdentityRegistry private immutable _identityRegistry;

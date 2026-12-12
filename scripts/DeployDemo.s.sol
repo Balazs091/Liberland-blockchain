@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {console2} from "forge-std/console2.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 import {CabinetApp} from "../contracts/apps/CabinetApp.sol";
+import {CountryRepresentativeElections} from "../contracts/registries/CountryRepresentativeElections.sol";
 import {CompanyRegistryApp} from "../contracts/apps/CompanyRegistryApp.sol";
 import {CongressElectionApp} from "../contracts/apps/CongressElectionApp.sol";
 import {DecisionApp} from "../contracts/apps/DecisionApp.sol";
@@ -74,8 +75,8 @@ contract DeployDemo is DeploymentScriptBase {
     uint256 internal constant MINIMUM_CANDIDATE_STAKE = SepoliaDemoParameters.MINIMUM_CANDIDATE_STAKE;
     uint256 internal constant CANDIDATE_BOND_REQUIREMENT = SepoliaDemoParameters.CANDIDATE_BOND_REQUIREMENT;
     uint64 internal constant WELFARE_PERIOD = SepoliaDemoParameters.WELFARE_PERIOD;
-    // 1064 bps (10.64%/yr): with the 30-day compounding unstake portion, twelve 30-day unstakes release ~10.00% of
-    // the original stake over 360 days (each release is annualRate * 30/365 of the current, shrinking balance).
+    // At 1,064 bps per year, each 30-day withdrawal releases about 0.875% of the remaining stake.
+    // Twelve withdrawals release about 10% of the original stake before floors and rounding.
     uint16 internal constant ANNUAL_UNSTAKE_RATE_BPS = SepoliaDemoParameters.ANNUAL_UNSTAKE_RATE_BPS;
     uint64 internal constant STANDARD_ADOPTION_DELAY = SepoliaDemoParameters.STANDARD_ADOPTION_DELAY;
     uint256 internal constant CITIZEN_QUORUM = SepoliaDemoParameters.CITIZEN_QUORUM;
@@ -101,8 +102,7 @@ contract DeployDemo is DeploymentScriptBase {
         SepoliaDemoParameters.FINANCE_CLERK_USDC_OPERATIONS_LIMIT;
     uint256 internal constant FINANCE_CLERK_USDC_SALARY_LIMIT = SepoliaDemoParameters.FINANCE_CLERK_USDC_SALARY_LIMIT;
     uint256 internal constant DEMO_OPERATIONS_BUDGET_AMOUNT = SepoliaDemoParameters.DEMO_OPERATIONS_BUDGET_AMOUNT;
-    // Launch lending parameters are sourced from the Sepolia manifest so demo behavior matches production risk
-    // mechanics while remaining independently configurable.
+    // The demo uses the same lending policies as production with separate Sepolia parameters.
     uint256 internal constant LAUNCH_LLM_USDC_PRICE = SepoliaDemoParameters.LAUNCH_LLM_USDC_PRICE;
     uint256 internal constant LENDING_BORROW_CAP = SepoliaDemoParameters.LENDING_BORROW_CAP;
     uint64 internal constant IDENTITY_MIGRATION_DELAY = SepoliaDemoParameters.IDENTITY_MIGRATION_DELAY;
@@ -167,6 +167,7 @@ contract DeployDemo is DeploymentScriptBase {
     IdentityApp internal _identityApp;
     CivicAppealReview internal _civicAppealReview;
     LandRegistryApp internal _landRegistryApp;
+    CountryRepresentativeElections internal _countryRepresentativeElections;
     CompanyRegistryApp internal _companyRegistryApp;
     PayoutQueue internal _payoutQueue;
     OfficeExecutor internal _officeExecutor;
@@ -235,6 +236,7 @@ contract DeployDemo is DeploymentScriptBase {
         address identityApp;
         address civicAppealReview;
         address landRegistryApp;
+        address countryRepresentativeElections;
         address companyRegistryApp;
         address payoutQueue;
         address officeExecutor;
@@ -271,7 +273,7 @@ contract DeployDemo is DeploymentScriptBase {
         _logDeployment(deployment);
     }
 
-    /// @dev Network-specific profiles use their own credential variable without weakening the chain gate.
+    /// Each network profile names its own signing key. All profiles check the chain ID.
     function _deployerPrivateKey() internal view virtual returns (uint256) {
         return vm.envUint("PRIVATE_KEY");
     }
@@ -302,7 +304,7 @@ contract DeployDemo is DeploymentScriptBase {
         _kernel.disableBootstrapAuthority();
     }
 
-    /// @dev Optional profile extensions are installed before the same irreversible setup retirement.
+    /// Install profile extensions before permanently disabling setup.
     function _installTestExtensions() internal virtual {}
 
     function _deployCore(address deployer) internal {
@@ -462,6 +464,8 @@ contract DeployDemo is DeploymentScriptBase {
             address(_landPartyPolicy),
             LAND_OFFICE_ID
         );
+        _countryRepresentativeElections =
+            new CountryRepresentativeElections(address(_kernel), address(_identityRegistry));
         _companyRegistryApp = new CompanyRegistryApp(
             address(_companyRegistry),
             address(_officeRegistry),
@@ -478,8 +482,7 @@ contract DeployDemo is DeploymentScriptBase {
             deployer
         );
 
-        // Stake-backed lending stack (ERC20 money) plus the office-keyed ministry treasury. The lien registry
-        // sources its retained-stake floor live from the citizenship policy, so no floor amount is passed here.
+        // The lien registry reads the citizenship stake floor from the current policy when a loan opens.
         _stakeLienRegistry = new StakeLienRegistry(address(_kernel));
         _llmUsdcOracle = new FixedLlmUsdcPriceOraclePolicy(address(_usdcToken), LAUNCH_LLM_USDC_PRICE);
         _lendingInterestRatePolicy = new KinkedInterestRatePolicy(
@@ -507,7 +510,7 @@ contract DeployDemo is DeploymentScriptBase {
     }
 
     function _registerBootstrapModules() internal {
-        (bytes32[] memory moduleIds, address[] memory moduleAddresses) = _allocateModuleBatch(58);
+        (bytes32[] memory moduleIds, address[] memory moduleAddresses) = _allocateModuleBatch(59);
         uint256 index;
 
         _setModuleBatchEntry(
@@ -662,6 +665,13 @@ contract DeployDemo is DeploymentScriptBase {
             moduleIds, moduleAddresses, index++, KernelModuleIds.LAND_REGISTRY_APP, address(_landRegistryApp)
         );
         _setModuleBatchEntry(
+            moduleIds,
+            moduleAddresses,
+            index++,
+            KernelModuleIds.COUNTRY_REPRESENTATIVE_ELECTIONS,
+            address(_countryRepresentativeElections)
+        );
+        _setModuleBatchEntry(
             moduleIds, moduleAddresses, index++, KernelModuleIds.COMPANY_REGISTRY_APP, address(_companyRegistryApp)
         );
         _setModuleBatchEntry(moduleIds, moduleAddresses, index++, KernelModuleIds.PAYOUT_QUEUE, address(_payoutQueue));
@@ -681,19 +691,16 @@ contract DeployDemo is DeploymentScriptBase {
             KernelModuleIds.STAKE_USER_GATEWAY_AUTHORITY,
             address(_demoCitizenGateway)
         );
-        // Standing President-registry authority (fixes the post-genesis freeze): the HeadOfStateApp is the sole
-        // live writer of the President registry after genesis and is not repointed by _switchToFinalDemoWiring.
+        // HeadOfStateApp remains the President registry's writer after bootstrap.
         _setModuleBatchEntry(
             moduleIds, moduleAddresses, index++, KernelModuleIds.PRESIDENT_REGISTRY_AUTHORITY, address(_headOfStateApp)
         );
-        // Standing Executive-registry authority: the CabinetApp is the sole live writer of the Executive registry
-        // (Prime Minister + Cabinet) after genesis and is not repointed by _switchToFinalDemoWiring.
+        // CabinetApp remains the Executive registry's writer after bootstrap.
         _setModuleBatchEntry(
             moduleIds, moduleAddresses, index++, KernelModuleIds.EXECUTIVE_REGISTRY_AUTHORITY, address(_cabinetApp)
         );
 
-        // Lending stack: the pool is its own stake-lien and liquidation authority; oracle/interest/risk policies are
-        // governed replaceable modules resolved live by the pool.
+        // The pool manages liens and liquidations and reads the current price, interest and risk policies.
         _setModuleBatchEntry(
             moduleIds, moduleAddresses, index++, KernelModuleIds.STAKE_LIEN_REGISTRY, address(_stakeLienRegistry)
         );
@@ -724,7 +731,7 @@ contract DeployDemo is DeploymentScriptBase {
             moduleIds, moduleAddresses, index++, KernelModuleIds.USDC_LENDING_POOL_APP, address(_lendingPool)
         );
 
-        // Ministry treasury: office-keyed ERC20 funds, funded by Congress decision (DecisionApp is the authority).
+        // DecisionApp authorizes Congress-approved deposits to each office's treasury balance.
         _setModuleBatchEntry(
             moduleIds, moduleAddresses, index++, KernelModuleIds.MINISTRY_TREASURY, address(_ministryTreasury)
         );
@@ -1021,9 +1028,8 @@ contract DeployDemo is DeploymentScriptBase {
 
     function _switchToFinalDemoWiring() internal {
         (bytes32[] memory moduleIds, address[] memory moduleAddresses) = _allocateModuleBatch(10);
-        // Standing identity authority: DemoCitizenGateway inherits IdentityApp, so demo
-        // self-onboarding and the standard office/renunciation/migration flows share one canonical registry writer.
-        // The staking vault remains the sole stake-registry custody boundary.
+        // DemoCitizenGateway inherits IdentityApp so one writer handles office actions and self-registration.
+        // The staking vault holds the tokens backing stake.
         _setModuleBatchEntry(
             moduleIds, moduleAddresses, 0, KernelModuleIds.IDENTITY_REGISTRY_AUTHORITY, address(_identityApp)
         );
@@ -1094,8 +1100,7 @@ contract DeployDemo is DeploymentScriptBase {
         });
     }
 
-    /// @dev Demo money is ERC20 only: the vault is always funded with enough USDC to cover the seeded demo budget,
-    ///      plus any optional env-configured USDC/LLM top-ups. Native ETH is gas-only and never treasury money.
+    /// Fund the seeded budget in USDC, then add any configured USDC or LLM amounts. ETH pays for gas.
     function _prefundTreasury() internal {
         _usdcToken.mint(address(_treasuryVault), DEMO_OPERATIONS_BUDGET_AMOUNT + _treasuryPrefundUsdc);
         if (_treasuryPrefundLlm != 0) {
@@ -1103,7 +1108,7 @@ contract DeployDemo is DeploymentScriptBase {
         }
     }
 
-    /// @dev Default demo asset remains public-mint; governed staging overrides with the fixed-supply token.
+    /// The demo uses open minting. Governed Sepolia overrides this with a fixed supply.
     function _deployLlmToken() internal virtual returns (IERC20) {
         return IERC20(address(new LLMToken()));
     }
@@ -1208,6 +1213,7 @@ contract DeployDemo is DeploymentScriptBase {
         deployment.identityApp = address(_identityApp);
         deployment.civicAppealReview = address(_civicAppealReview);
         deployment.landRegistryApp = address(_landRegistryApp);
+        deployment.countryRepresentativeElections = address(_countryRepresentativeElections);
         deployment.companyRegistryApp = address(_companyRegistryApp);
         deployment.payoutQueue = address(_payoutQueue);
         deployment.officeExecutor = address(_officeExecutor);
@@ -1283,6 +1289,7 @@ contract DeployDemo is DeploymentScriptBase {
             );
         }
         vm.serializeAddress(deploymentKey, "landRegistryApp", deployment.landRegistryApp);
+        vm.serializeAddress(deploymentKey, "countryRepresentativeElections", deployment.countryRepresentativeElections);
         vm.serializeAddress(deploymentKey, "companyRegistryApp", deployment.companyRegistryApp);
         vm.serializeAddress(deploymentKey, "payoutQueue", deployment.payoutQueue);
         vm.serializeAddress(deploymentKey, "officeExecutor", deployment.officeExecutor);
@@ -1370,6 +1377,7 @@ contract DeployDemo is DeploymentScriptBase {
         console2.log("IdentityApp:", deployment.identityApp);
         console2.log("CivicAppealReview:", deployment.civicAppealReview);
         console2.log("LandRegistryApp:", deployment.landRegistryApp);
+        console2.log("CountryRepresentativeElections:", deployment.countryRepresentativeElections);
         console2.log("CompanyRegistryApp:", deployment.companyRegistryApp);
         console2.log("PayoutQueue:", deployment.payoutQueue);
         console2.log("OfficeExecutor:", deployment.officeExecutor);

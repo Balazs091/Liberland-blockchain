@@ -13,12 +13,12 @@ import tempfile
 from pathlib import Path
 
 
-# Current manual triage: docs/Static-Analysis-Triage.md.
+# See docs/Static-Analysis.md for the detector list and its assumptions.
 EXPECTED_COUNTS = {
     "High": 6,
-    "Medium": 79,
-    "Low": 355,
-    "Informational": 184,
+    "Medium": 87,
+    "Low": 354,
+    "Informational": 193,
     "Optimization": 0,
 }
 
@@ -63,7 +63,7 @@ def main() -> int:
         impact: count for impact, count in counted_impacts.items() if impact not in EXPECTED_COUNTS
     }
     if actual_counts != EXPECTED_COUNTS or unexpected_counts:
-        print("Slither finding counts changed; perform and document a fresh manual triage.", file=sys.stderr)
+        print("Slither finding counts changed; inspect the reports and update the documentation.", file=sys.stderr)
         print(f"Expected: {EXPECTED_COUNTS}", file=sys.stderr)
         print(f"Actual:   {actual_counts}", file=sys.stderr)
         if unexpected_counts:
@@ -76,7 +76,7 @@ def main() -> int:
     actual_fingerprints = finding_fingerprints(detectors)
     if baseline.get("schemaVersion") != 1 or actual_fingerprints != baseline.get("findings"):
         print(
-            "Slither finding identities changed; manually triage the full report before updating the baseline.",
+            "Slither finding identities changed; inspect the full report before updating the baseline.",
             file=sys.stderr,
         )
         expected = collections.Counter(baseline.get("findings", {}))

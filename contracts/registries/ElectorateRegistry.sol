@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Checkpoints} from "@openzeppelin/contracts/utils/structs/Checkpoints.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
@@ -22,11 +22,11 @@ contract ElectorateRegistry is IElectorateRegistry, KernelModule {
     struct PersonCheckpoint {
         uint64 epoch;
         bool eligible;
+        uint64 welfareUntil;
         uint256 votingPower;
         uint256 identityRevision;
         uint256 stakeRevision;
         uint256 membershipRevision;
-        uint64 welfareUntil;
     }
 
     IIdentityRegistry private immutable _identityRegistry;
@@ -79,9 +79,7 @@ contract ElectorateRegistry is IElectorateRegistry, KernelModule {
 
     /// @inheritdoc IElectorateRegistry
     function isReady() public view returns (bool ready) {
-        (address membership, bool excludeWelfare, bool valid) = _policyConfiguration();
-        return valid && membership == address(_membershipRegistry) && excludeWelfare == _excludeWelfare && !_expiryDue()
-            && _synchronizedMembershipMutations == _membershipMutationCount()
+        return _policyMatchesEpoch() && !_expiryDue() && _synchronizedMembershipMutations == _membershipMutationCount()
             && _synchronizedIdentities == _identityRegistry.totalIdentityCount()
             && _synchronizedIdentityMutations == _identityRegistry.electorateMutationCount()
             && _synchronizedStakeMutations == _stakeRegistry.electorateMutationCount();
@@ -105,7 +103,7 @@ contract ElectorateRegistry is IElectorateRegistry, KernelModule {
             revert ElectorateMembershipIncomplete(_synchronizedMembershipMutations, membershipMutations);
         }
         if (_expiryDue()) revert ElectorateWelfareExpiryPending(nextWelfareExpiry());
-        if (!isReady()) revert ElectoratePolicyConfigurationInvalid();
+        if (!_policyMatchesEpoch()) revert ElectoratePolicyConfigurationInvalid();
         return (_citizenCount, _votingPower);
     }
 
@@ -342,6 +340,11 @@ contract ElectorateRegistry is IElectorateRegistry, KernelModule {
 
     function _membershipMutationCount() private view returns (uint256) {
         return address(_membershipRegistry) == address(0) ? 0 : _membershipRegistry.electorateMutationCount();
+    }
+
+    function _policyMatchesEpoch() private view returns (bool) {
+        (address membership, bool excludeWelfare, bool valid) = _policyConfiguration();
+        return valid && membership == address(_membershipRegistry) && excludeWelfare == _excludeWelfare;
     }
 
     function _ensurePolicyConfiguration() private {

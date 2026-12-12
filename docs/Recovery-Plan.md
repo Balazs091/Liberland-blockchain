@@ -1,4 +1,4 @@
-# Upgrade and stuck-state recovery plan
+# Upgrade and incident recovery
 
 Use the existing governance path to replace failed modules and reconcile records. A separate recovery ballot
 requires approval. See the [implementation decisions](phase-a/IMPLEMENTATION-DECISIONS.md).
@@ -32,7 +32,7 @@ identifies the additional rules needed if those limits are unacceptable.
 2. **Classify what must survive.** List balances and backing, debt and LP shares, liens, budgets and consumed payout
    IDs, identity links and nonces, membership orders and their revisions, pending cases/appeals, votes and consent
    signatures. Record whether each item stays in its original ledger, finishes before cutover, or needs a specific
-   reviewed migration. A source-data export is evidence, not an importer or a legal decision to cancel a case.
+   reviewed migration. An export preserves evidence. Migrating a case or closing it requires separate authority.
 3. **Retain stable ledgers where possible.** Replacing a policy or controller while preserving its ledger is the
    preferred small change. In particular, replace the synthetic membership controller against the existing
    MembershipRegistry when testing authority changes. Replacing that registry requires a separate order/history
@@ -54,7 +54,7 @@ identifies the additional rules needed if those limits are unacceptable.
    incumbent, exact successor and runtime hash, plus an evidence commitment and chain/kernel/registry domain. The
    existing referendum route approves the complete plan at the constitutional threshold. One timelock action
    applies all pointer updates or none; there are no separately executable members. Verify that implementation in
-   the selected fresh deployment. The older `executeActions` convenience call still does not make its separately
+   the selected fresh deployment. Calling `executeActions` does not make its separately
    queued members indivisible. Atomic pointer changes do not themselves migrate state or custody.
 8. **Publish the reviewed manifest.** Include the exact authorised effects, preserved processes, rehearsed failure
    cases and rollback conditions. Keep private case evidence outside public manifests according to the approved
@@ -92,7 +92,7 @@ repair path before executing a ledger change.
 
 ## Incident procedure
 
-### Establish what actually failed
+### Identify the failure
 
 Record a confirmed block/hash, the failed transaction or read, revert data, current pointers, relevant authority
 records, deadline and asset balances. Repeat important reads through an independent source when available. Separate
@@ -119,7 +119,7 @@ to make an eligibility or readiness check pass.
 | Finite membership restriction expires | Read the current rights summary; expiry takes effect without cleanup | Source mutation counters do not change merely because time passed. They are not historical electorate certificates |
 | Indefinite restriction or protected-office consequence | Obtain the competent body's exact lawful relief through its approved route | Neither an operator nor a deployment script can remove the order or bypass an office-specific procedure |
 
-### Do not cross the unavailable-authority boundary
+### When no authorized route remains
 
 If a faulty ReferendumApp or required dependency prevents all suitable proposal/finalisation paths, no suitable
 pre-opened repair exists, or Senate/review powers form a cross-lock, this ordinary runbook cannot authorise an

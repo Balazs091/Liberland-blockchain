@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {SignatureChecker} from "@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol";
@@ -18,9 +18,8 @@ import {LandTypes} from "../types/LandTypes.sol";
 import {OfficeTypes} from "../types/OfficeTypes.sol";
 
 /// @title LandRegistryApp
-/// @notice Cadastral workflows with clerk preparation, registrar finalization, and dual-consent title transfers.
-/// @dev The app is replaceable. Future settlement, fee, insurance, ownership-group, or judicial modules can be
-///      composed in a reviewed replacement without adding a bypass to the stable registry.
+/// @notice Manages parcel records, title transfers with both parties' consent and disputes.
+/// @dev A registrar needs a distinct clerk's approval to accept, resolve or dismiss a dispute.
 contract LandRegistryApp is ILandRegistryApp, EIP712 {
     bytes32 private constant _TITLE_TRANSFER_TYPEHASH = keccak256(
         "TitleTransfer(bytes32 titleId,bytes32 expectedVersionHash,bytes32 expectedParcelVersionHash,bytes32 sellerPartyKey,bytes32 newHolderPartyKey,bytes32 anchorHash,bytes32 transactionId,uint256 nonce,uint64 deadline)"
@@ -99,7 +98,8 @@ contract LandRegistryApp is ILandRegistryApp, EIP712 {
         view
         returns (bytes32 digest)
     {
-        return _hashTitleTransferAuthorization(request, _landRegistry.getTitle(request.titleId).holder);
+        (, LandTypes.PartyRef memory seller,) = _landRegistry.getTransferContext(request.titleId);
+        return _hashTitleTransferAuthorization(request, seller);
     }
 
     /// @inheritdoc ILandRegistryApp
@@ -179,31 +179,13 @@ contract LandRegistryApp is ILandRegistryApp, EIP712 {
             revert InvalidTransferNonce(request.titleId, request.nonce, expectedNonce);
         }
 
-        LandTypes.TitleRecord memory titleRecord = _landRegistry.getTitle(request.titleId);
-        _requireTransferParcelVersion(request, titleRecord.parcelId);
-        ILandPartyPolicy partyPolicy = _currentLandPartyPolicy();
-        if (!partyPolicy.partyExists(titleRecord.holder)) {
-            revert InvalidParty(titleRecord.holder);
-        }
-        if (!partyPolicy.canAcquireLand(request.newHolder)) {
-            revert InvalidParty(request.newHolder);
-        }
-
-        bytes32 sellerPartyKey = _partyKey(titleRecord.holder);
-        bytes32 buyerPartyKey = _partyKey(request.newHolder);
-        if (!partyPolicy.isAuthorizedSigner(titleRecord.holder, sellerSigner)) {
-            revert InvalidPartySigner(sellerPartyKey, sellerSigner);
-        }
-        if (!partyPolicy.isAuthorizedSigner(request.newHolder, buyerSigner)) {
-            revert InvalidPartySigner(buyerPartyKey, buyerSigner);
-        }
-
-        bytes32 digest = _hashTitleTransferAuthorization(request, titleRecord.holder);
+        LandTypes.PartyRef memory seller = _validateTransferParties(request, sellerSigner, buyerSigner);
+        bytes32 digest = _hashTitleTransferAuthorization(request, seller);
         if (!SignatureChecker.isValidSignatureNowCalldata(sellerSigner, digest, sellerSignature)) {
-            revert InvalidSignature(sellerPartyKey, sellerSigner);
+            revert InvalidSignature(_partyKey(seller), sellerSigner);
         }
         if (!SignatureChecker.isValidSignatureNowCalldata(buyerSigner, digest, buyerSignature)) {
-            revert InvalidSignature(buyerPartyKey, buyerSigner);
+            revert InvalidSignature(_partyKey(request.newHolder), buyerSigner);
         }
 
         _titleTransferNonces[request.titleId] = expectedNonce + 1;
@@ -457,13 +439,30 @@ contract LandRegistryApp is ILandRegistryApp, EIP712 {
         );
     }
 
-    function _requireTransferParcelVersion(LandTypes.TitleTransferRequest calldata request, bytes32 parcelId)
-        private
-        view
-    {
-        bytes32 parcelVersionHash = _landRegistry.getParcel(parcelId).versionHash;
+    function _validateTransferParties(
+        LandTypes.TitleTransferRequest calldata request,
+        address sellerSigner,
+        address buyerSigner
+    ) private view returns (LandTypes.PartyRef memory seller) {
+        bytes32 parcelId;
+        bytes32 parcelVersionHash;
+        (parcelId, seller, parcelVersionHash) = _landRegistry.getTransferContext(request.titleId);
         if (request.expectedParcelVersionHash != parcelVersionHash) {
             revert StaleTransferParcelVersion(parcelId, request.expectedParcelVersionHash, parcelVersionHash);
+        }
+        ILandPartyPolicy partyPolicy = _currentLandPartyPolicy();
+        if (!partyPolicy.partyExists(seller)) {
+            revert InvalidParty(seller);
+        }
+        if (!partyPolicy.canAcquireLand(request.newHolder)) {
+            revert InvalidParty(request.newHolder);
+        }
+
+        if (!partyPolicy.isAuthorizedSigner(seller, sellerSigner)) {
+            revert InvalidPartySigner(_partyKey(seller), sellerSigner);
+        }
+        if (!partyPolicy.isAuthorizedSigner(request.newHolder, buyerSigner)) {
+            revert InvalidPartySigner(_partyKey(request.newHolder), buyerSigner);
         }
     }
 
@@ -522,13 +521,13 @@ contract LandRegistryApp is ILandRegistryApp, EIP712 {
         if (_kernel.getModule(KernelModuleIds.OFFICE_REGISTRY) != address(_officeRegistry)) {
             revert InvalidOfficeRegistry(address(_officeRegistry));
         }
-        OfficeTypes.OfficeRecord memory officeRecord = _officeRegistry.getOfficeRecord(_landOfficeId);
-        if (officeRecord.officeId == bytes32(0) || officeRecord.kind != OfficeTypes.OfficeKind.LandRegistryOffice) {
+        (OfficeTypes.OfficeKind kind,) = _officeRegistry.getOfficeStatus(_landOfficeId);
+        if (kind != OfficeTypes.OfficeKind.LandRegistryOffice) {
             revert InvalidLandRegistryOffice(_landOfficeId);
         }
 
         officeRole = _officeRegistry.roleOf(_landOfficeId, caller);
-        if (!_currentOfficePermissionPolicy().isActionAuthorized(officeRecord.kind, officeRole, actionClass)) {
+        if (!_currentOfficePermissionPolicy().isActionAuthorized(kind, officeRole, actionClass)) {
             revert UnauthorizedLandRegistryOfficeAction(caller, _landOfficeId, actionClass);
         }
     }

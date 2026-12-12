@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 /// @title IUnstakingPolicy
-/// @notice Policy interface for the discrete 30-day unstaking model and welfare effect.
+/// @notice Rules for periodic withdrawals and the welfare period they trigger.
 interface IUnstakingPolicy {
     /// @notice Returns the configured stake registry address.
     /// @return registryAddress The stake registry address.
@@ -32,7 +32,7 @@ interface IUnstakingPolicy {
     /// @return inWelfare Whether the person is in welfare.
     function isInWelfare(bytes32 personId) external view returns (bool inWelfare);
 
-    /// @notice Returns true when the person may execute a discrete unstake right now.
+    /// @notice Returns whether the current stake, floor and welfare period permit a withdrawal.
     /// @param personId The canonical person identifier.
     /// @return allowed Whether an unstake would release a non-zero amount.
     function canUnstake(bytes32 personId) external view returns (bool allowed);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Script} from "forge-std/Script.sol";
 
@@ -9,7 +9,7 @@ import {EthereumMainnetParameters} from "./parameters/EthereumMainnetParameters.
 
 /// @title DeployMerit
 /// @notice Deploys the fixed-supply production asset separately from the governance system.
-/// @dev Genesis allocation inputs must be supplied and reviewed before broadcast. This script is not a minter.
+/// @dev Review allocations before broadcast. The token constructor mints the full supply at genesis.
 contract DeployMerit is Script {
     struct GenesisInputs {
         address recipient;
@@ -42,7 +42,7 @@ contract DeployMerit is Script {
         vm.writeJson(json, string.concat(vm.projectRoot(), "/deployments/ethereum-mainnet-merit.json"));
     }
 
-    /// @dev A manifest hash is an operator-supplied provenance reference, not proof of legal approval.
+    /// The operator supplies the manifest hash. Verify legal approval separately.
     function _readGenesisInputs() internal view returns (GenesisInputs memory inputs) {
         inputs.recipient = vm.envAddress("LLM_GENESIS_RECIPIENT");
         inputs.supply = vm.envUint("LLM_GENESIS_SUPPLY");

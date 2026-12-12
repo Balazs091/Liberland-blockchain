@@ -37,6 +37,11 @@ jobs:
       - name: Show Forge version
         run: forge --version
 
+      - name: Verify and prepare pinned OpenZeppelin sources for Solidity 0.9.0
+        run: |
+          python3 scripts/prepare-solidity-deps.py
+          python3 scripts/prepare-solidity-deps.py --check
+
       - name: Run Forge fmt
         run: forge fmt --check
 
@@ -46,11 +51,11 @@ jobs:
       - name: Run Forge tests
         run: forge test -vvv
 
-      - name: Run audit invariant profile with three seeds
-        # Foundry groups predicates per contract; retain the prior aggregate handler-call budget.
+      - name: Run the extended invariant suite with three seeds
+        # Each seed runs 256 sequences of 256 calls for each invariant contract.
         run: |
           for invariant_seed in 0x709 0x110338 0x381; do
-            FOUNDRY_PROFILE=audit forge test --match-path 'test/invariant/*.t.sol' --fuzz-seed "$invariant_seed" -vvv
+            FOUNDRY_PROFILE=extended forge test --match-path 'test/invariant/*.t.sol' --fuzz-seed "$invariant_seed" -vvv
           done
 
       - name: Run Forge coverage
@@ -65,8 +70,8 @@ jobs:
       - name: Install pinned Slither
         run: CC=gcc python -m pip install --disable-pip-version-check slither-analyzer==0.11.6 crytic-compile==0.4.2
 
-      - name: Run full Slither report and enforce triaged baseline
-        # Unsuppressed output plus reviewed severity counts and normalized finding identities.
+      - name: Run full Slither report and enforce pinned baseline
+        # Compare all severity counts and report fingerprints, including duplicates.
         run: python scripts/check-slither-baseline.py
 
       - name: Verify current documentation and exact ABI parity

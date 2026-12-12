@@ -1,11 +1,8 @@
-"""Exploratory oracle for timed roll eligibility and completed-block certificates.
+"""Compare voting rolls with and without temporary restrictions.
 
-This deliberately scans a tiny population. It specifies safety examples, not a
-gas-bounded Solidity algorithm. Its citizen-and-positive-stake predicate is a
-simplified scenario, not the approved roll rule (age, verification, minimum
-stake, wallet links and welfare are outside this model). L02 chooses whether
-restrictions affect the roll; L10 chooses existing-process semantics. Neither
-choice is made by these tests, which do not prove full pinned-process continuity.
+The model scans a small population and checks certificates at vote creation.
+Its base rule requires citizenship and positive stake. Age, verification,
+minimum stake, wallet links and welfare fall outside this example.
 """
 
 from dataclasses import dataclass
@@ -35,7 +32,7 @@ class Certificate:
 
 
 class SnapshotModel:
-    """Conservative explicit-certification candidate; no production integration."""
+    """Require a certificate from the previous block under the current policy."""
 
     def __init__(self, restrictions_affect_roll: bool):
         self.affects_roll = restrictions_affect_roll
@@ -302,7 +299,7 @@ class SnapshotSafetyTests(unittest.TestCase):
 
 
 class VotingIdentityExamples(unittest.TestCase):
-    """Explicit threshold scenarios; none selects a legal threshold for deployment."""
+    """Compare seat weight, distinct voters and majority denominators."""
 
     @staticmethod
     def supporters(seats, ballots):

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 import {ActionTimelock} from "../../contracts/core/ActionTimelock.sol";
@@ -13,7 +13,7 @@ import {GovernanceTypes} from "../../contracts/types/GovernanceTypes.sol";
 import {LegislationTypes} from "../../contracts/types/LegislationTypes.sol";
 import {TreasuryTypes} from "../../contracts/types/TreasuryTypes.sol";
 
-/// @notice A selected typed target may be hostile; its callback must not replay its executing action.
+/// @notice The target tries to execute the same action again during its callback.
 contract ReentrantTypedTreasuryTarget {
     error TargetRejected();
 
@@ -43,7 +43,7 @@ contract ReentrantTypedTreasuryTarget {
     }
 }
 
-/// @notice Independent minimal core fixture; no inherited test cases inflate the regression count.
+/// @notice Checks routing, execution and callback handling in the core contracts.
 contract CoreAdversarialSafetyTest is Test {
     bytes32 private constant EXTENSION = keccak256("adversarial.extension");
     bytes32 private constant REFERENCE = keccak256("approved.reference");

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IActionTimelock} from "../interfaces/IActionTimelock.sol";
 import {IConstitutionKernel} from "../interfaces/IConstitutionKernel.sol";
@@ -19,12 +19,10 @@ import {ReferendumTypes} from "../types/ReferendumTypes.sol";
 import {SenateTypes} from "../types/SenateTypes.sol";
 
 /// @title SenateApp
-/// @notice User-facing application for v1 Senate succession flows and bounded action-cancellation support.
-/// @dev The four negative-control processes (action cancellation, referendum veto, sub-legal repeal, and
-///      disbursement suspension) share a single per-seat support representation (`SenateTypes.VoteSupport`) and a
-///      common set of generic tally/threshold helpers. Only the sub-legal repeal process uses `attemptNonce`; the
-///      other three always pass zero. Every negative power requires a majority of occupied seats and at least
-///      two direct seat approvals. The President cannot vote for absent seats.
+/// @notice Handles Senate succession, action cancellation, referendum veto, sub-legal repeal and
+///         temporary suspension of treasury disbursements. Each vote requires a majority of occupied seats
+///         and at least two direct seat approvals. The President cannot vote for absent seats.
+/// @dev Each process uses SenateTypes.VoteSupport. Only a repeatable repeal vote uses attemptNonce.
 contract SenateApp is ISenateApp {
     uint64 internal constant SUB_LEGAL_REPEAL_VOTING_PERIOD = 7 days;
 
@@ -308,7 +306,7 @@ contract SenateApp is ISenateApp {
 
     /// @inheritdoc ISenateApp
     function removeActionCancellationSupport(bytes32 actionId, uint32 seatIndex) external {
-        _requireSeatHolder(seatIndex, msg.sender);
+        uint64 currentOccupancyNonce = _requireSeatHolder(seatIndex, msg.sender);
 
         SenateTypes.ActionCancellationRecord storage actionCancellationRecord = _actionCancellationRecords[actionId];
         if (actionCancellationRecord.finalized) {
@@ -317,7 +315,6 @@ contract SenateApp is ISenateApp {
         _requireVoteOpen(actionCancellationRecord.deadline);
 
         SenateTypes.VoteSupport storage support = _actionCancellationSupports[actionId][seatIndex];
-        uint64 currentOccupancyNonce = _currentSeatOccupancyNonce(seatIndex);
         if (support.option == SenateTypes.VoteOption.Undefined || support.seatOccupancyNonce != currentOccupancyNonce) {
             revert SenateSupportNotActive(actionId, seatIndex);
         }
@@ -350,9 +347,7 @@ contract SenateApp is ISenateApp {
         // forge-lint: disable-next-line(unsafe-typecast)
         actionCancellationRecord.requiredSupportSnapshot = uint32(threshold);
 
-        // Only cancel while the queued action is still actionable. If support+floor are met but the action
-        // has already Expired (or is no longer Queued), finalize the record without reverting and skip the
-        // external cancel sink so a stalled vote can always be closed.
+        // Close the vote even if the action expired or left the queue before cancellation.
         if (supportCount >= threshold && _isActionCancelable(actionId)) {
             actionCancellationRecord.canceled = true;
             actionCancellationRecord.canceledAt = currentTimestamp;
@@ -376,7 +371,7 @@ contract SenateApp is ISenateApp {
 
     /// @inheritdoc ISenateApp
     function removeReferendumVetoSupport(bytes32 referendumId, uint32 seatIndex) external {
-        _requireSeatHolder(seatIndex, msg.sender);
+        uint64 currentOccupancyNonce = _requireSeatHolder(seatIndex, msg.sender);
 
         SenateTypes.ReferendumVetoRecord storage referendumVetoRecord = _referendumVetoRecords[referendumId];
         if (referendumVetoRecord.finalized) {
@@ -385,7 +380,6 @@ contract SenateApp is ISenateApp {
         _requireVoteOpen(referendumVetoRecord.deadline);
 
         SenateTypes.VoteSupport storage support = _referendumVetoSupports[referendumId][seatIndex];
-        uint64 currentOccupancyNonce = _currentSeatOccupancyNonce(seatIndex);
         if (support.option == SenateTypes.VoteOption.Undefined || support.seatOccupancyNonce != currentOccupancyNonce) {
             revert SenateSupportNotActive(referendumId, seatIndex);
         }
@@ -441,7 +435,7 @@ contract SenateApp is ISenateApp {
 
     /// @inheritdoc ISenateApp
     function removeSubLegalMeasureRepealSupport(bytes32 measureId, uint32 seatIndex) external {
-        _requireSeatHolder(seatIndex, msg.sender);
+        uint64 currentOccupancyNonce = _requireSeatHolder(seatIndex, msg.sender);
 
         SenateTypes.SubLegalMeasureRepealRecord storage repealRecord = _subLegalMeasureRepealRecords[measureId];
         if (repealRecord.finalized) {
@@ -450,7 +444,6 @@ contract SenateApp is ISenateApp {
         _requireVoteOpen(repealRecord.deadline);
 
         SenateTypes.VoteSupport storage support = _subLegalMeasureRepealSupports[measureId][seatIndex];
-        uint64 currentOccupancyNonce = _currentSeatOccupancyNonce(seatIndex);
         if (
             support.option == SenateTypes.VoteOption.Undefined || support.attemptNonce != repealRecord.attemptNonce
                 || support.seatOccupancyNonce != currentOccupancyNonce
@@ -486,9 +479,7 @@ contract SenateApp is ISenateApp {
         // forge-lint: disable-next-line(unsafe-typecast)
         repealRecord.requiredSupportSnapshot = uint32(threshold);
 
-        // Only repeal while the measure is still sub-legal, active, and unrepealed. If support+floor are met
-        // but the measure was already repealed/inactivated, finalize the record without reverting and skip the
-        // external repeal sink so a stalled vote can always be closed.
+        // Close the vote even if the measure became inactive or another vote already repealed it.
         if (supportCount >= threshold && _isSubLegalMeasureRepealable(measureId)) {
             repealRecord.repealed = true;
             repealRecord.repealedAt = currentTimestamp;
@@ -518,11 +509,10 @@ contract SenateApp is ISenateApp {
 
     /// @inheritdoc ISenateApp
     function supportDisbursementSuspension(bytes32 actionId, uint32 seatIndex) external {
-        _requireSeatHolder(seatIndex, msg.sender);
+        uint64 currentOccupancyNonce = _requireSeatHolder(seatIndex, msg.sender);
         _requireSuspendableDisbursement(actionId);
 
         SenateTypes.VoteSupport storage support = _disbursementSuspensionSupports[actionId][seatIndex];
-        uint64 currentOccupancyNonce = _currentSeatOccupancyNonce(seatIndex);
         if (
             support.supported && support.option == SenateTypes.VoteOption.For
                 && support.seatOccupancyNonce == currentOccupancyNonce
@@ -541,10 +531,9 @@ contract SenateApp is ISenateApp {
 
     /// @inheritdoc ISenateApp
     function removeDisbursementSuspensionSupport(bytes32 actionId, uint32 seatIndex) external {
-        _requireSeatHolder(seatIndex, msg.sender);
+        uint64 currentOccupancyNonce = _requireSeatHolder(seatIndex, msg.sender);
 
         SenateTypes.VoteSupport storage support = _disbursementSuspensionSupports[actionId][seatIndex];
-        uint64 currentOccupancyNonce = _currentSeatOccupancyNonce(seatIndex);
         if (support.option == SenateTypes.VoteOption.Undefined || support.seatOccupancyNonce != currentOccupancyNonce) {
             revert SenateSupportNotActive(actionId, seatIndex);
         }
@@ -620,16 +609,16 @@ contract SenateApp is ISenateApp {
         }
     }
 
-    function _requireSeatHolder(uint32 seatIndex, address caller) private view {
+    function _requireSeatHolder(uint32 seatIndex, address caller) private view returns (uint64 occupancyNonce) {
         SenateTypes.SenateSeatRecord memory seatRecord = _senateSeatRegistry.getSeatRecord(seatIndex);
         if (seatRecord.vacant || !_isActiveWalletForPerson(caller, seatRecord.holderPersonId)) {
             revert NotSeatHolder(seatIndex, caller);
         }
+        return seatRecord.occupancyNonce;
     }
 
     function _isActiveWalletForPerson(address wallet, bytes32 personId) private view returns (bool active) {
-        return personId != bytes32(0) && _identityRegistry.hasActiveWalletLink(wallet)
-            && _identityRegistry.resolveWalletToPersonId(wallet) == personId;
+        return wallet != address(0) && personId != bytes32(0) && _identityRegistry.activeWalletOf(personId) == wallet;
     }
 
     function _resolveCitizenPersonId(address wallet) private view returns (bytes32 personId) {
@@ -646,7 +635,7 @@ contract SenateApp is ISenateApp {
     }
 
     function _castActionCancellationVote(bytes32 actionId, uint32 seatIndex) private {
-        _requireSeatHolder(seatIndex, msg.sender);
+        uint64 currentOccupancyNonce = _requireSeatHolder(seatIndex, msg.sender);
 
         GovernanceTypes.ActionRecord memory actionRecord = _requireCancelableAction(actionId);
         SenateTypes.ActionCancellationRecord storage actionCancellationRecord = _actionCancellationRecords[actionId];
@@ -660,7 +649,6 @@ contract SenateApp is ISenateApp {
         _requireVoteOpen(actionCancellationRecord.deadline);
 
         SenateTypes.VoteSupport storage support = _actionCancellationSupports[actionId][seatIndex];
-        uint64 currentOccupancyNonce = _currentSeatOccupancyNonce(seatIndex);
         if (support.option == SenateTypes.VoteOption.For && support.seatOccupancyNonce == currentOccupancyNonce) {
             revert SenateSupportAlreadyActive(actionId, seatIndex);
         }
@@ -679,7 +667,7 @@ contract SenateApp is ISenateApp {
     }
 
     function _castReferendumVetoVote(bytes32 referendumId, uint32 seatIndex) private {
-        _requireSeatHolder(seatIndex, msg.sender);
+        uint64 currentOccupancyNonce = _requireSeatHolder(seatIndex, msg.sender);
 
         ReferendumTypes.ReferendumRecord memory referendumRecord = _requireVetoEligibleReferendum(referendumId);
         SenateTypes.ReferendumVetoRecord storage referendumVetoRecord = _referendumVetoRecords[referendumId];
@@ -693,7 +681,6 @@ contract SenateApp is ISenateApp {
         _requireVoteOpen(referendumVetoRecord.deadline);
 
         SenateTypes.VoteSupport storage support = _referendumVetoSupports[referendumId][seatIndex];
-        uint64 currentOccupancyNonce = _currentSeatOccupancyNonce(seatIndex);
         if (support.option == SenateTypes.VoteOption.For && support.seatOccupancyNonce == currentOccupancyNonce) {
             revert SenateSupportAlreadyActive(referendumId, seatIndex);
         }
@@ -712,7 +699,7 @@ contract SenateApp is ISenateApp {
     }
 
     function _castSubLegalMeasureRepealVote(bytes32 measureId, uint32 seatIndex) private {
-        _requireSeatHolder(seatIndex, msg.sender);
+        uint64 currentOccupancyNonce = _requireSeatHolder(seatIndex, msg.sender);
 
         LegislationTypes.LegislationRecord memory legislationRecord = _requireSubLegalMeasureRepealable(measureId);
         SenateTypes.SubLegalMeasureRepealRecord storage repealRecord = _subLegalMeasureRepealRecords[measureId];
@@ -723,7 +710,6 @@ contract SenateApp is ISenateApp {
         _requireVoteOpen(repealRecord.deadline);
 
         SenateTypes.VoteSupport storage support = _subLegalMeasureRepealSupports[measureId][seatIndex];
-        uint64 currentOccupancyNonce = _currentSeatOccupancyNonce(seatIndex);
         if (
             support.option == SenateTypes.VoteOption.For && support.attemptNonce == repealRecord.attemptNonce
                 && support.seatOccupancyNonce == currentOccupancyNonce
@@ -814,7 +800,7 @@ contract SenateApp is ISenateApp {
         }
     }
 
-    /// @dev Non-reverting cancelability probe used at finalization so a met-but-unactionable vote can still close.
+    /// @dev A failed cancellation check must still allow the vote to close.
     function _isActionCancelable(bytes32 actionId) private view returns (bool cancelable) {
         GovernanceTypes.ActionRecord memory actionRecord = _actionTimelock.getAction(actionId);
         return _currentSenatePowersPolicy().isActionCancellationAllowed(actionRecord);
@@ -853,7 +839,7 @@ contract SenateApp is ISenateApp {
         }
     }
 
-    /// @dev Non-reverting repealability probe used at finalization so a met-but-unactionable vote can still close.
+    /// @dev A failed repeal check must still allow the vote to close.
     function _isSubLegalMeasureRepealable(bytes32 measureId) private view returns (bool repealable) {
         LegislationTypes.LegislationRecord memory legislationRecord =
             _legislationRegistry.getLegislationRecord(measureId);
@@ -873,9 +859,7 @@ contract SenateApp is ISenateApp {
         }
     }
 
-    /// @dev A disbursement suspension is a temporary pause bounded by the action's own life: it never blocks past
-    ///      the action's expiry. This keeps suspension from acting as an unbounded, renew-forever kill switch that
-    ///      outlasts the execution window — permanently stopping a disbursement is the cancellation path's job.
+    /// @dev Suspensions and renewals end no later than the action's expiry. Cancellation is a separate vote.
     function _boundedSuspensionDeadline(uint64 currentTimestamp, uint64 actionExpiresAt)
         private
         view
@@ -922,15 +906,13 @@ contract SenateApp is ISenateApp {
         if (count < floor) count = floor;
     }
 
-    /// @dev Live count of seats currently registering an active For support, shared by every process's support-count
-    ///      view. `attemptNonce` gates the sub-legal repeal process (zero for the others).
+    /// @dev Counts current seat approvals. Only sub-legal repeal votes use a nonzero attemptNonce.
     function _supportCount(mapping(uint32 => SenateTypes.VoteSupport) storage seatSupports, uint64 attemptNonce)
         private
         view
         returns (uint256 count)
     {
-        // The stable registry owns the fixed seat universe. A replacement rules policy must not hide valid seat
-        // votes or turn this bounded tally into an arbitrary-length loop by misreporting its compatibility getter.
+        // Read the seat count from the registry so a replacement policy cannot hide seats or extend the loop.
         uint32 seatCount = _senateSeatRegistry.totalSeats();
         for (uint32 seatIndex = 0; seatIndex < seatCount; ++seatIndex) {
             if (_isSupportActive(seatIndex, seatSupports[seatIndex], attemptNonce)) {
@@ -939,9 +921,7 @@ contract SenateApp is ISenateApp {
         }
     }
 
-    /// @dev A seat support is currently active if it is a For support from the seat's still-current occupant with a
-    ///      matching attempt nonce. Shared by the support-count views, support getters, and the live disbursement
-    ///      tally.
+    /// @dev Only an affirmative vote from the current occupant for the same attempt counts.
     function _isSupportActive(uint32 seatIndex, SenateTypes.VoteSupport memory support, uint64 attemptNonce)
         private
         view
@@ -959,10 +939,6 @@ contract SenateApp is ISenateApp {
 
     function _subLegalMeasureRepealId(bytes32 measureId, uint64 attemptNonce) private view returns (bytes32 repealId) {
         return keccak256(abi.encode(block.chainid, address(this), "senate-sub-legal-repeal", measureId, attemptNonce));
-    }
-
-    function _currentSeatOccupancyNonce(uint32 seatIndex) private view returns (uint64 occupancyNonce) {
-        return _senateSeatRegistry.getSeatRecord(seatIndex).occupancyNonce;
     }
 
     function _currentSenatePowersPolicy() private view returns (ISenatePowersPolicy policy) {

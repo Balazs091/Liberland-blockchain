@@ -1,13 +1,9 @@
-# Upgrade and Liveness Boundaries
+# Module upgrades and recovery limits
 
-The kernel permits governed replacement of every non-Core module ID. That is an address-update capability, not a
-guarantee that every faulty module, record set or asset position can be recovered. This document is the operational
-boundary for the current source. Existing deployments do not acquire these protections from a documentation or ABI
-update. See [Governance](Governance.md), the revision-specific [Release Readiness](Release-Readiness.md), and the
-[predeployment review](Predeployment-Review.md), which adds concrete healthy-upgrade, rollback and stuck-state tests.
-The later [governance and recovery review](Governance-Recovery-Review.md) records the typed indivisible upgrade route
-and bounded financial exits. [Recovery Plan](Recovery-Plan.md) is the current runbook, with unresolved authority
-choices in [Recovery Decisions](Recovery-Decisions.md).
+Governance can replace the address of a non-core module. Whether the system can recover depends
+on the remaining voting path, the records it needs and who still controls the assets. The
+[recovery plan](Recovery-Plan.md) lists the available actions. See [Recovery decisions](Recovery-Decisions.md)
+for proposals that require further authority.
 
 ## What can change
 
@@ -52,12 +48,9 @@ citizen-upgrade ballot or broad exemption from negative powers.
   existing authorized workflows. Loss of quorum, lost controlling keys or external token failure also remain
   operational/architectural availability risks.
 
-These limits must be accepted explicitly by the human auditors and launch decision-makers. The source must not be
-described as impossible to freeze. They are not permission to add a recovery administrator or bypass a failed vote.
+Record who accepts these risks before launch. A failed vote does not authorize an administrator to intervene.
 
 ## Retained voting and fiscal rules
-
-The current release retains these policy boundaries:
 
 - Two citizen signatures initiate a Law-tier repeal referendum; they do not enact the repeal. Ordinary weighted
   passage uses an absolute stake quorum without an electorate-headcount quorum. Two eligible voters can therefore
@@ -185,6 +178,6 @@ shares or reserves. A replacement or index reset does not erase outstanding debt
 consideration. Each heap operation is O(log N), and selected outcomes still need bounded current-eligibility
 revalidation. Open admission does not imply a constant gas cost for an arbitrarily large population.
 
-After canonical status becomes Finalized, anyone explicitly calls `createNextElectionCycle()` when current policy
+Once the cycle reaches `Finalized`, anyone can call `createNextElectionCycle()` when current policy
 and certified electorate state permit. It registers incumbents and preserves the configured UTC cadence. Failure
 to create the next cycle does not undo the completed election. There is no automatic scheduler or guaranteed keeper.

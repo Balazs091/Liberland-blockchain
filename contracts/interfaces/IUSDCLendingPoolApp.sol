@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {LendingTypes} from "../types/LendingTypes.sol";
 
@@ -160,7 +160,7 @@ interface IUSDCLendingPoolApp {
     /// @return repaidAmount The actual amount repaid.
     function repayFor(bytes32 personId, uint256 amount) external returns (uint256 repaidAmount);
 
-    /// @notice Repays unsafe debt and receives seized active stake as active stake for the liquidator's person ID.
+    /// @notice Repays unsafe debt and credits the seized active stake to the liquidator's person ID.
     /// @param borrowerPersonId The borrower person identifier to liquidate.
     /// @param repayAmount The maximum USDC debt amount to repay.
     /// @return repaidAmount The actual USDC repaid.
@@ -170,14 +170,14 @@ interface IUSDCLendingPoolApp {
         returns (uint256 repaidAmount, uint256 seizedStake);
 
     /// @notice Writes off residual debt when recoverable collateral cannot fund the smallest effective liquidation.
-    /// @dev The protected/captured retained floor and unliquidatable rounding dust are not recoverable collateral.
-    ///      A retired pool can recover at most its remaining recorded lien; later unpledged stake does not block closure.
-    ///      Protocol reserves absorb the write-off first; any remainder lowers LP share value until governance
-    ///      restores it with a treasury disbursement to this pool.
+    /// @dev Protected stake, the retained floor and rounding dust cannot fund liquidation. A retired pool can
+    ///      recover at most its remaining lien. Later unpledged stake does not block closure.
+    ///      Reserves absorb losses first. Any shortfall lowers the value of LP shares. A treasury transfer
+    ///      to replenish the pool requires separate approval.
     /// @param borrowerPersonId The borrower person identifier to write off.
     /// @return writtenOffDebt The debt amount cleared.
     /// @return coveredByReserves The portion absorbed by protocol reserves.
-    /// @return supplierShortfall The portion borne by suppliers until covered by the treasury.
+    /// @return supplierShortfall Loss borne by suppliers after reserves.
     function absorbBadDebt(bytes32 borrowerPersonId)
         external
         returns (uint256 writtenOffDebt, uint256 coveredByReserves, uint256 supplierShortfall);

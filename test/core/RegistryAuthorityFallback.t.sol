@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 
@@ -14,7 +14,7 @@ import {ElectionTypes} from "../../contracts/types/ElectionTypes.sol";
 import {IdentityTypes} from "../../contracts/types/IdentityTypes.sol";
 
 /// @title RegistryAuthorityFallbackTest
-/// @notice An unregistered primary registry authority must not brick the setup-authority fallback.
+/// @notice During bootstrap the setup authority can write even if the primary authority is unregistered.
 /// @notice Exercises the narrow getCitizenshipSummary accessor used for the electorate snapshot.
 contract RegistryAuthorityFallbackTest is Test {
     ConstitutionKernel internal kernel;
@@ -30,10 +30,8 @@ contract RegistryAuthorityFallbackTest is Test {
         stakeRegistry = new StakeRegistry(address(kernel));
         congressCandidateRegistry = new CongressCandidateRegistry(address(kernel));
 
-        // Register ONLY the one-time setup authority. The three primary registry authorities are left
-        // unregistered so getModule reverts for them, exercising the try/catch fallback. Bootstrap
-        // stays active because the setup authority is a genesis-only convenience whose fallback is intentionally
-        // scoped to the live bootstrap phase.
+        // Register only the setup authority. Each primary lookup reverts, so the registries must use
+        // their bootstrap fallback.
         kernel.bootstrapSetModule(KernelModuleIds.INITIAL_SETUP_AUTHORITY, address(this));
     }
 
@@ -65,8 +63,7 @@ contract RegistryAuthorityFallbackTest is Test {
         assertEq(congressCandidateRegistry.getCycle(1).cycleId, 1);
     }
 
-    /// @notice Once genesis bootstrap is disabled, the setup-authority fallback is inert, so a lingering
-    ///         setup-authority module can never be a standing backdoor into high-value registry writes.
+    /// @notice Disabling bootstrap ends the setup authority's write access even if it stays registered.
     function test_SetupAuthorityFallbackDiesAfterBootstrapDisabled() public {
         kernel.disableBootstrapAuthority();
 

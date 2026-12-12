@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 
@@ -30,7 +30,7 @@ import {StakeRegistry} from "../../contracts/registries/StakeRegistry.sol";
 import {ElectionTypes} from "../../contracts/types/ElectionTypes.sol";
 import {IdentityTypes} from "../../contracts/types/IdentityTypes.sol";
 
-/// @notice Shared Congress deployment, citizen, ballot, and assertion fixtures; contains no test entrypoints.
+/// @notice Shared setup for Congress elections, voter registration and ballots.
 abstract contract CongressElectionFixture is Test {
     uint256 internal constant MINIMUM_CITIZEN_STAKE = 5_000;
     uint256 internal constant MINIMUM_CANDIDATE_STAKE = 6_000;
@@ -157,12 +157,8 @@ abstract contract CongressElectionFixture is Test {
         arbitraryExecutionCount += 1;
     }
 
-    /// @notice A person who migrates wallets mid-cycle cannot double-vote the same stake; the old cycle ballot is
-    ///         dropped when the person re-votes from the new wallet.
-
     function _assertOpenAdmissionCount(uint256 count) internal {
-        // Seeding represents many prior transactions. Keep its aggregate cost outside the test budget;
-        // candidate admission and every finalization chunk remain metered below.
+        // Exclude citizen registration from the gas count. Meter candidate admission and each counting batch.
         vm.pauseGasMetering();
         for (uint256 i; i < count; ++i) {
             _registerCitizen(bytes32(1000 + i), address(uint160(1000 + i)), 6_000);
@@ -171,7 +167,7 @@ abstract contract CongressElectionFixture is Test {
         vm.roll(block.number + 1);
         (uint256 cycleId, ElectionTypes.CongressCycleRecord memory cycle) = _createCycle();
         vm.warp(cycle.nominationStart);
-        // Reverse admission order exercises heap ordering; timestamp ties resolve by canonical address.
+        // Admit candidates in reverse order. The canonical address breaks ties on application time.
         for (uint256 i = count; i > 0; --i) {
             _applyCandidate(cycleId, address(uint160(999 + i)), "open candidate");
         }
@@ -401,8 +397,8 @@ abstract contract CongressElectionFixture is Test {
 
 /// @notice Covers Congress election scheduling, signed ballots, ranked outcomes, and runner-up replacement.
 contract CongressElectionsTest is CongressElectionFixture {
-    function test_PredeploymentApi_RecallAfterCitizenshipLossUpdatesThePublicReadSurface() public {
-        // A client can discover the exact current contracts before submitting the ordinary election workflow.
+    function test_RecallAfterCitizenshipLossUpdatesThePublicReadSurface() public {
+        // Read the current module addresses before submitting a ballot.
         assertEq(congressElectionApp.identityRegistry(), address(identityRegistry));
         assertEq(congressElectionApp.congressCandidateRegistry(), address(congressCandidateRegistry));
         assertEq(congressElectionApp.candidateEligibilityPolicy(), address(candidateEligibilityPolicy));
@@ -704,6 +700,20 @@ contract CongressElectionsTest is CongressElectionFixture {
         assertEq(cycleRecord.policy, address(congressElectionPolicy));
     }
 
+    function test_BallotLimitsMatchIndividualSnapshotReads() public {
+        (, ElectionTypes.CongressCycleRecord memory cycle) = _createCycle();
+        uint48 snapshot = cycle.votingPowerSnapshotBlock;
+        (uint256 weight, uint32 positive, uint256 negative) =
+            congressElectionPolicy.ballotLimitsAt(WALLET_ONE, snapshot);
+        assertGt(weight, 0);
+        assertEq(weight, congressElectionPolicy.votingWeightAt(WALLET_ONE, snapshot));
+        assertEq(positive, congressElectionPolicy.maxPositiveCandidates());
+        assertEq(negative, congressElectionPolicy.maxNegativeAllocationAt(WALLET_ONE, snapshot));
+        (weight,, negative) = congressElectionPolicy.ballotLimitsAt(address(0xBAAD), snapshot);
+        assertEq(weight, 0);
+        assertEq(negative, 0);
+    }
+
     function test_ActiveElectionKeepsItsStartingPolicyAfterKernelReplacement() public {
         (uint256 cycleId, ElectionTypes.CongressCycleRecord memory cycleRecord) = _createCycle();
         CongressElectionPolicy replacementPolicy = new CongressElectionPolicy(
@@ -931,7 +941,7 @@ contract CongressElectionsTest is CongressElectionFixture {
         assertEq(congressCandidateRegistry.getCandidate(cycleId, WALLET_FOUR).voteTotal, 2_000);
     }
 
-    function test_Audit_BallotRemovalFollowsPersonAfterMigrationAndAddressReassignment() public {
+    function test_BallotRemovalFollowsPersonAfterMigrationAndAddressReassignment() public {
         (uint256 cycleId, ElectionTypes.CongressCycleRecord memory cycleRecord) = _createCycle();
         vm.warp(cycleRecord.nominationStart);
         _applyAllDefaultCandidates(cycleId);
@@ -964,11 +974,11 @@ contract CongressElectionsTest is CongressElectionFixture {
         _castBallot(WALLET_ONE, cycleId, _asAddressArray(WALLET_THREE), _asIntArray(int256(9_000)));
         assertEq(congressCandidateRegistry.getCandidate(cycleId, WALLET_THREE).voteTotal, 9_000);
 
-        // Office-approved wallet migration: revoke WALLET_ONE, activate a fresh wallet for the SAME person.
+        // Revoke WALLET_ONE and activate a new wallet for the same person.
         _setWalletLink(PERSON_ONE_ID, WALLET_ONE, IdentityTypes.WalletLinkStatus.Revoked);
         _setWalletLink(PERSON_ONE_ID, WALLET_ONE_NEW, IdentityTypes.WalletLinkStatus.Active);
 
-        // Voting again from the new wallet must REPLACE the person's ballot, not stack a second 9,000.
+        // The new ballot replaces the earlier 9,000 votes.
         _castBallot(WALLET_ONE_NEW, cycleId, _asAddressArray(WALLET_THREE), _asIntArray(int256(9_000)));
         assertEq(congressCandidateRegistry.getCandidate(cycleId, WALLET_THREE).voteTotal, 9_000);
 

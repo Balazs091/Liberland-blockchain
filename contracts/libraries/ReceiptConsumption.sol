@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 /// @title ReceiptConsumption
-/// @notice Internal one-shot storage mechanics keyed by the complete domain-separated receipt digest.
-/// @dev This library provides no approval or authority. Callers MUST authenticate the issuer/writer, verify
-///      approved exact effects and check effect-specific effective/final/stay conditions before consuming.
-///      Store this state in the issuing workflow; a new deployment does not inherit old consumption markers.
+/// @notice Records a domain-separated receipt digest once per issuing workflow.
+/// @dev Before consuming, authenticate the issuer and writer, verify the approved effect, and check
+///      effective dates, finality and stays. Preserve the consumed digests when replacing the issuer.
 library ReceiptConsumption {
     /// @notice The zero value is not a receipt identifier.
     error InvalidReceiptDigest();

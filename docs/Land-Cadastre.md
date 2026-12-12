@@ -1,8 +1,8 @@
 # Land Cadastre
 
-This document describes the implemented cadastral trust boundary. The EVM records compact, verifiable facts and
-workflow state. Legal instruments, signatures on source documents, surveys, maps, and GIS validation remain in the
-document and geospatial systems whose hashes are anchored on-chain.
+The Land Registry stores parcel and title versions, party IDs, disputes, encumbrances and document
+hashes. Keep the legal instruments, original signatures, surveys and maps in the document system.
+The registrar checks the geography in GIS.
 
 ## Contract split
 
@@ -12,12 +12,11 @@ document and geospatial systems whose hashes are anchored on-chain.
   signers and decides whether a party may acquire land.
 - `OfficePermissionPolicy` separates preparation, finalization, and dispute-resolution permissions.
 
-The registry accepts writes only from the current kernel `LAND_REGISTRY_AUTHORITY`. The deployed authority is the
-app. Frontends must use the app for writes and the registry for canonical reads and event indexing.
+The registry accepts writes only from the current kernel `LAND_REGISTRY_AUTHORITY`. The deployment scripts assign this role to the app. Frontends must use the app for writes and the registry for canonical reads and event indexing.
 
 ## Stable parties
 
-Titles contain `PartyRef(namespace, id)`, never a wallet address. The initial policy supports:
+Titles identify parties by `PartyRef(namespace, id)`. The policy supports three namespaces.
 
 | Namespace | Stable ID | Acquisition rule | Authorized signer |
 | --- | --- | --- | --- |
@@ -27,11 +26,11 @@ Titles contain `PartyRef(namespace, id)`, never a wallet address. The initial po
 
 A director or office administrator may be an EIP-1271 contract wallet such as a Safe. A person's wallet migration
 changes authorization for their personal title without rewriting it. The Company Registry Office records changes to
-a director's registered wallet separately. Unknown namespaces fail closed today. A future reviewed
+a director's registered wallet separately. The policy rejects unknown namespaces. A replacement
 `LandPartyPolicy` can recognize ownership groups, trusts, foreign entities, or another legal-party registry without
 changing existing title storage.
 
-Acquisition eligibility is intentionally stricter than disposition authority. A person/company/office must have a
+Acquisition and sale have different requirements. A person/company/office must have a
 current signer to acquire, and a company must have at least one active director. An existing holder's authorized
 signer remains recognized if the party later becomes ineligible to acquire, so it can dispose of property.
 
@@ -42,11 +41,12 @@ current director may still sign a disposition with an eligible buyer. While the 
 Registry Office can record a replacement director before removing the last one. Historical cases with no authorized
 signer still need an approved succession process before import.
 
-An applicant may propose a registration number. Only office approval assigns and reserves an official number. A public incorporation submission grants no
+An applicant may propose a registration number. Only office approval assigns and reserves it.
+A public incorporation request grants no
 director or land-acquisition authority. Pending submissions cannot accumulate directors, share classes, shares or
 filings that survive rejection and resubmission. Compliance filings remain possible for previously approved
 suspended or dissolving companies. Company-office administrators and clerks can record directors under the current
-office permission policy; land registrars must treat that fact source as an operational trust boundary.
+office permission policy. Land registrars rely on those appointments when checking signatures.
 
 Person acquisition checks read the fixed-size citizenship summary, identity existence and active-wallet link.
 They do not copy the person's unrelated dynamic metadata URI into a land-authorization call.
@@ -57,20 +57,19 @@ An active encumbrance locks the parcel geometry, coordinate system, spatial type
 
 ## Versioned records
 
-Every cadastral payload uses a `RecordAnchor`:
+The `RecordAnchor` fields identify the source of each record.
 
-- `schemaId` and `schemaVersion` identify the canonical serialization rules;
-- `contentHash` identifies the complete off-chain record;
-- `sourceDocumentHash` identifies the legal instrument, decision, or survey supporting the change; and
+- `schemaId` and `schemaVersion` identify the canonical serialization rules.
+- `contentHash` identifies the complete off-chain record.
+- `sourceDocumentHash` identifies the legal instrument, decision, or survey supporting the change.
 - `lineageHash` binds the new record to its predecessor or source records.
 
-Parcel and title writes generate a chain- and registry-domain-separated on-chain `versionHash`, increment a revision,
-store a nonzero `transactionId`, and emit content/source hashes for indexing. Encumbrance registration also emits its
-nonzero `transactionId`, so an indexer can bind the fact to the same external transaction dossier even though the
-compact encumbrance record does not duplicate that field in storage. Ordinary revisions must name the previous `versionHash` as their
-lineage. This detects stale writes and creates a tamper-evident chain without storing large documents or geometry.
-The schema definition, canonicalization algorithm, document retention rules, and URI resolution belong in the
-external cadastre specification and must be versioned alongside the frontend/backend release.
+Each parcel or title change advances the revision and stores a nonzero `transactionId`. The
+`versionHash` binds the record to the chain and registry. The registry emits the content and source
+hashes. Encumbrance registration emits the transaction ID without storing another copy of it.
+
+An ordinary revision must use the previous `versionHash` as its lineage. Version the external cadastre
+specification with the client and backend, including serialization, document retention and URI resolution.
 For an imported/genesis record, `lineageHash` should commit to the source-system record or signed migration manifest.
 
 ## Office workflow
@@ -84,10 +83,10 @@ For an imported/genesis record, `lineageHash` should commit to the source-system
 - A filed dispute becomes a transfer and structural lock only on acceptance. Resolution releases only that dispute's
   lock and records the outcome. A lock persists until resolution. Active encumbrances have their own release path.
 
-The current app cannot close a live freehold/provisional/customary/communal title and recreate it for another party;
-that would bypass dual consent. A future court-order, surrender, or compensation workflow must be implemented and
-audited explicitly. An encumbrance's `validUntil` is evidence metadata and does not release the lock automatically;
-the registrar must record its release.
+A registrar can close only an expired lease. Closing a live freehold, provisional, customary or
+communal title and recreating it for a new party would bypass dual consent. Court orders, surrender
+and compensation require separate legal procedures. An encumbrance's `validUntil` records evidence.
+The lock stays in place until the registrar records its release.
 
 The clerk approves a commitment to the action, case, evidence or ruling hash, and transaction ID. Use an
 unpredictable transaction ID and keep the underlying documents in the case file. The app also binds approval to
@@ -98,17 +97,13 @@ Office appointment procedures must ensure that the two wallets have independent 
 
 ## Title transfers
 
-A title transfer requires all of the following in one registrar transaction:
+The registrar submits one transaction through `LandRegistryApp`. The buyer must qualify under the
+current party policy. Each party's authorized signer signs the same EIP-712 digest. The request names
+the current title and parcel versions, the title nonce, a deadline and a new anchor whose lineage is
+the current title version.
 
-1. the title's current `versionHash` and its parcel's current `versionHash`;
-2. a buyer that the live party policy currently permits to acquire land;
-3. an EIP-712 authorization signed by a current authorized signer for both the seller and buyer;
-4. a title-scoped nonce and deadline;
-5. a new anchor whose lineage is the current title version; and
-6. registrar finalization through `LandRegistryApp`.
-
-The EIP-712 domain is name `Liberland Land Registry`, version `1`, the connected chain ID, and the deployed app
-address. The signed struct is:
+The EIP-712 domain uses the name `Liberland Land Registry`, version `1`, the connected chain ID and the
+deployed app address. Both signatures cover the following fields in order.
 
 ```text
 TitleTransfer(
@@ -125,17 +120,16 @@ TitleTransfer(
 ```
 
 Use `hashTitleTransferAuthorization(request)` to reproduce the digest and
-`titleTransferNonce(titleId)` immediately before signing. The seller party is derived from the current title; it is
-not caller-supplied. The same digest is signed by both sides. The registrar submits both signer addresses and
-signatures. EOAs and EIP-1271 wallets are supported. `expectedParcelVersionHash` comes from
-`getParcel(getTitle(titleId).parcelId).versionHash`. Any parcel revision, including boundary adjustment, invalidates
+`titleTransferNonce(titleId)` immediately before signing. The app reads the seller from
+the current title. The registrar submits both signer addresses and
+signatures. EOAs and EIP-1271 wallets are supported. `getTransferContext(titleId)` returns the parcel ID,
+current holder and `expectedParcelVersionHash`. Read `getTitle(titleId).versionHash` for the title version. Any parcel revision, including boundary adjustment, invalidates
 existing transfer intent even if the title itself is unchanged. Refresh both versions and obtain both signatures again.
 
-Signer removal prevents execution while that address is unauthorized; it does not permanently cancel earlier
-signatures. If the same director or office administrator is reappointed before the deadline, an old consent can
+Removing a signer blocks execution while the signer lacks authority. If the same director or office administrator is reappointed before the deadline, an old consent can
 become usable again when its versions and nonce are still current. There is no appointment epoch in the signed
 payload. Use short consent deadlines and review outstanding signatures before reappointment. Permanent cancellation
-on removal would need an explicitly approved and tested change to the authorization model.
+would require changing the authorization rules.
 
 `sellerPartyKey` and `newHolderPartyKey` are `keccak256(abi.encode(namespace, id))`. `anchorHash` is
 `keccak256(abi.encode(schemaId, schemaVersion, contentHash, sourceDocumentHash, lineageHash))`. Frontends should call
@@ -143,36 +137,27 @@ the app's digest helper instead of duplicating EIP-712 encoding when possible.
 
 ## Parcel operations
 
-Subdivision, merge, and two-parcel boundary adjustment are atomic:
+Each operation succeeds or reverts as a whole.
 
-- subdivision retires one parcel/title and creates 2-16 active child parcels/titles for the same holder and tenure;
-- merge retires 2-16 active parcels/titles and creates one replacement, but all source titles must have the same
-  holder and tenure; and
-- boundary adjustment revises exactly two active parcels together while leaving their titles unchanged.
+- Subdivision replaces one parcel and title with 2–16 child parcels and titles for the same holder and tenure.
+- Merge replaces 2–16 active parcels and titles with one. All titles must share the same holder and tenure.
+- Boundary adjustment revises exactly two active parcels together while leaving their titles unchanged.
 
-Source revisions and version lineage are checked before any write. A failed child/source validation reverts the
-whole transaction. An expired leasehold cannot be subdivided or merged; it must follow the explicit expired-lease
-closure workflow. Geometry validity, non-overlap, area conservation, and CRS transformation are deliberately not
-computed by Solidity; the registrar must validate them in the GIS system, then anchor the canonical result.
+The registry checks source revisions and lineage before writing. Close expired leases before splitting
+or merging parcels. The registrar must verify geometry, non-overlap, area conservation and coordinate
+transformations in GIS before recording the result.
 
-## Intentionally deferred extensions
+## Deferred extensions
 
-The current system does not invent law for transaction fees, insurance, compensation, adjudication, or multi-party
-ownership. It also does not tokenize titles as NFTs or store raw maps/documents on-chain.
+Fees, insurance, compensation, court remedies and co-ownership need legal and operational rules.
+A future app could require a fee receipt, escrow settlement, insurance proof or court order before
+writing a record. A party policy could recognize ownership groups. New registries could track fee
+schedules, claims, judgments and additional rights or restrictions. An OGC-compatible backend could
+serve the geometry and documents identified by `RecordAnchor`.
 
-These features can be added later without weakening the stable registry:
-
-- a reviewed replacement app can require a typed fee receipt, escrow settlement, insurance proof, compensation
-  decision, or court-order reference before it invokes a registry write;
-- a replaceable party policy can recognize a stable ownership-group namespace for shares and co-ownership;
-- dedicated registries can store fee schedules, insurance/compensation claims, court orders, or richer RRR
-  (rights, restrictions, responsibilities) facts; and
-- an OGC-compatible backend can serve geometry and documents whose canonical hashes remain in `RecordAnchor`.
-
-No generic calldata executor, administrator override, or placeholder fee/insurance custody exists. Adding a module
-requires an explicit audited deployment and the normal kernel registration/replacement process. If a future feature
-changes registry storage, it also requires an independently reviewed state migration; changing a pointer does not
-copy records.
+Titles are not NFTs. The contracts have no generic executor, administrator override or fee and insurance
+custody. New modules require independent review and normal kernel registration or replacement. Changes
+to storage also require a plan to move and verify the records.
 
 ## Deployment compatibility
 
@@ -187,4 +172,4 @@ ledger. This keeps an incomplete cutover from treating an empty replacement as e
 Replacing the Company Registry also requires a LandPartyPolicy built against the new registry. Reconcile records,
 then activate the affected registries, policy, apps and writers together through a reviewed atomic module upgrade
 plan. A matching set of addresses does not prove that the records were migrated. See
-[Upgrade and Liveness](Upgrade-And-Liveness.md); a pointer vote alone cannot migrate a cadastre.
+[Upgrade and liveness](Upgrade-And-Liveness.md).

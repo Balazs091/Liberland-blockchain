@@ -1,26 +1,15 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {ExecutiveTypes} from "../types/ExecutiveTypes.sol";
 
 /// @title ICabinetApp
-/// @notice User-facing application for the Congress-appointed Prime Minister and the four-seat Cabinet
-///         (Constitution Art V §1-2). Congress appoints the Prime Minister by strict majority of occupied
-///         seats for a fixed five-year term, and may remove the Prime Minister with at least as many valid
-///         removal votes as the tally that appointed him (owner's rule: appointed by N ⇒ removal needs >= N).
-///         The Prime Minister appoints the four ministers (Finance, Foreign Affairs, Interior, Justice), each
-///         for a five-year term, and cannot fire them: a sitting in-term minister slot cannot be reassigned, so
-///         only Congress may dismiss a minister by strict majority. Registered as the kernel
-///         EXECUTIVE_REGISTRY_AUTHORITY, it is the sole standing writer of the Executive registry after genesis.
-///
-///         Congress ballots are bound to the Congress office cycle: a member's ballot counts only while the
-///         voter is a current active Congress member and the ballot's cycle matches the registry's current
-///         office term cycle, so a prior Congress's ballots never carry into the next. Separate ballot books
-///         (each with its own voiding nonce) back the appointment vote, the removal vote, and each ministry's
-///         dismissal vote. Beyond recording the political cabinet, it wires each ministry to its operational
-///         OfficeRegistry office (where one exists): appointing a minister makes that minister the office admin and
-///         activates the office, while dismissal or resignation deactivates the office so no operations run without
-///         a minister.
+/// @notice Congress appoints the Prime Minister by a strict majority of occupied seats (Constitution Art V §1-2).
+///         Removal takes at least as many valid votes as the appointment received. The Prime Minister appoints
+///         the ministers of Finance, Foreign Affairs, Interior and Justice. All five terms last five years.
+///         Only Congress may dismiss a minister, by a strict majority of occupied seats.
+/// @dev Only active members' ballots from the current Congress term count. A separate nonce applies to
+///      each appointment, removal and ministry dismissal vote. Mapped offices follow their ministers' terms.
 interface ICabinetApp {
     error InvalidExecutiveRegistry(address registryAddress);
     error InvalidCongressCandidateRegistry(address registryAddress);
@@ -132,7 +121,7 @@ interface ICabinetApp {
 
     /// @notice Returns the operational office wired to a ministry, or zero when the ministry has no mapped office.
     /// @param ministry The ministry to resolve.
-    /// @return officeId The mapped office identifier, or zero when the ministry is unwired.
+    /// @return officeId Office ID or zero for a ministry without an operational office.
     function ministryOfficeId(ExecutiveTypes.MinistryKind ministry) external view returns (bytes32 officeId);
 
     /// @notice Returns the identity registry used to record appointee person identifiers.
@@ -258,9 +247,7 @@ interface ICabinetApp {
     /// @notice Resigns the Prime Minister; callable only by the sitting Prime Minister, leaving the office vacant.
     function resignPrimeMinister() external;
 
-    /// @notice Appoints a minister to a currently vacant or expired ministry slot; callable only by the sitting
-    ///         in-term Prime Minister. A sitting in-term minister slot cannot be reassigned (the Prime Minister
-    ///         cannot fire ministers).
+    /// @notice Only the serving Prime Minister may fill a vacant or expired ministry seat.
     /// @param ministry The ministry to fill; must not be Undefined.
     /// @param minister The citizen-in-good-standing minister wallet, distinct from the Prime Minister and any
     ///        other sitting minister.
@@ -279,10 +266,8 @@ interface ICabinetApp {
     /// @param ministry The ministry the caller resigns from.
     function resignMinister(ExecutiveTypes.MinistryKind ministry) external;
 
-    /// @notice Permissionlessly retires a minister whose fixed term has lapsed: clears the stale record and
-    ///         deactivates the ministry office so an out-of-term official cannot retain operational (treasury)
-    ///         authority when no sitting Prime Minister is available to re-appoint over the slot. Reverts if the
-    ///         minister is still in term. Permissionless because term expiry is a pure function of time.
+    /// @notice Anyone may clear an expired minister's record and deactivate the mapped office.
+    /// @dev The admin's authority expires with the term, even if nobody calls this function.
     /// @param ministry The ministry whose expired minister is retired.
     function retireExpiredMinister(ExecutiveTypes.MinistryKind ministry) external;
 }

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 /// @title IDemoCitizenGateway
-/// @notice Demo-only onboarding and merit staking interface for live frontend testing.
+/// @notice Demo-only citizen registration, staking and unstaking.
 interface IDemoCitizenGateway {
     error AlreadyRegistered(address wallet);
     error InvalidRegistrar(address registrar_);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {ICivicAppealReview} from "../interfaces/ICivicAppealReview.sol";
 import {IIdentityApp} from "../interfaces/IIdentityApp.sol";
@@ -88,8 +88,9 @@ contract CivicAppealReview is ICivicAppealReview {
         uint8 bitmap = _votes[rulingId(personId, requestId, uphold, evidenceHash)];
         bytes32[5] memory countedPeople;
         for (uint256 i; i < REVIEWER_COUNT; ++i) {
+            if (bitmap & uint8(1 << i) == 0) continue;
             address reviewer = _reviewers[i];
-            if (bitmap & _reviewerBits[reviewer] == 0 || !_isIndependent(reviewer, personId, request)) continue;
+            if (!_isIndependent(reviewer, personId, request)) continue;
             bytes32 reviewerPersonId = _identityRegistry.resolveWalletToPersonId(reviewer);
             bool duplicate;
             for (uint256 j; j < support; ++j) {

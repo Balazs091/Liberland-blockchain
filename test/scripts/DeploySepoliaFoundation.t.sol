@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 
@@ -57,7 +57,7 @@ contract DeploySepoliaFoundationHarness is DeploySepoliaFoundation {
     }
 }
 
-/// @notice Integration checks for the isolated synthetic Sepolia deployment, not the legal decision workflows.
+/// @notice Checks the isolated Sepolia deployment with synthetic identities and balances.
 contract DeploySepoliaFoundationTest is Test {
     DeploySepoliaFoundationHarness private _script;
     DeploySepoliaFoundation.Deployment private _deployment;
@@ -135,7 +135,7 @@ contract DeploySepoliaFoundationTest is Test {
         _script.seedAgain(address(_controller));
         assertEq(_identity.totalIdentityCount(), 3);
 
-        // This deployment intentionally contains no voting/treasury governance or stake accounting.
+        // The foundation deployment omits voting, treasury governance and stake accounting.
         _expectMissing(KernelModuleIds.GOVERNANCE_ROUTER);
         _expectMissing(KernelModuleIds.ACTION_TIMELOCK);
         _expectMissing(KernelModuleIds.STAKE_REGISTRY);

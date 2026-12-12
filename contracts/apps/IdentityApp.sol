@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IIdentityApp} from "../interfaces/IIdentityApp.sol";
 import {IConstitutionKernel} from "../interfaces/IConstitutionKernel.sol";
@@ -12,10 +12,9 @@ import {KernelModuleIds} from "../libraries/KernelModuleIds.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 
 /// @title IdentityApp
-/// @notice Standing governed identity authority. Registered as the kernel identity-registry authority, it is the
-///         only live mutator of the identity registry after genesis: it drives the office-gated citizenship
-///         lifecycle, honors caller-initiated citizenship renunciation, and executes timelocked, office-approved
-///         single-active-wallet migrations that keep person-keyed stake intact.
+/// @notice Handles office-approved citizenship changes, personal renunciation and wallet migration
+///         when installed as the identity registry's writer. Stake follows the person across wallet changes.
+/// @dev The Justice profile installs JusticeIdentityWriter instead.
 contract IdentityApp is IIdentityApp {
     /// @notice Minimum public challenge/notice period for exceptional recovery and civic changes.
     uint64 public constant EXCEPTIONAL_DELAY = 7 days;
@@ -158,7 +157,7 @@ contract IdentityApp is IIdentityApp {
     function correctMetadata(bytes32 personId, bytes32 metadataHash, string calldata metadataURI) external {
         _requireIdentityOfficeAdmin(msg.sender);
         IdentityTypes.IdentityRecord memory record = _requireRecord(personId);
-        IdentityTypes.IdentityRecordInput memory input = _rewriteCitizenship(record, record.citizenshipStatus);
+        IdentityTypes.IdentityRecordInput memory input = IdentityTypes.withCitizenship(record, record.citizenshipStatus);
         input.metadataHash = metadataHash;
         input.metadataURI = metadataURI;
         _identityRegistry.setIdentityRecord(personId, input);
@@ -181,7 +180,7 @@ contract IdentityApp is IIdentityApp {
         }
         if (_civicChanges[personId].requestId != bytes32(0)) revert CivicChangePending(personId);
         delete _initialCitizenshipGrantAvailable[personId];
-        _identityRegistry.setIdentityRecord(personId, _rewriteCitizenship(record, status));
+        _identityRegistry.setIdentityRecord(personId, IdentityTypes.withCitizenship(record, status));
     }
 
     /// @inheritdoc IIdentityApp
@@ -198,7 +197,9 @@ contract IdentityApp is IIdentityApp {
         // Preserve every other field; do not revoke the wallet link so the person can still unstake their LLM.
         delete _initialCitizenshipGrantAvailable[personId];
         if (_civicChanges[personId].requestId != bytes32(0)) _cancelCivicChange(personId);
-        _identityRegistry.setIdentityRecord(personId, _rewriteCitizenship(record, IdentityTypes.CitizenshipStatus.None));
+        _identityRegistry.setIdentityRecord(
+            personId, IdentityTypes.withCitizenship(record, IdentityTypes.CitizenshipStatus.None)
+        );
 
         emit CitizenshipRenounced(personId, msg.sender, uint64(block.timestamp));
     }
@@ -339,9 +340,8 @@ contract IdentityApp is IIdentityApp {
 
         delete _migrations[personId];
 
-        // Revoke first so the person's active-wallet count returns to zero, then activate the new wallet. The
-        // one-active-wallet invariant in the registry passes precisely because of this ordering, and staked LLM
-        // stays with personId (never touched here).
+        // Revoke the old link first. The registry permits only one active wallet per person, and stake
+        // stays with the person ID.
         if (migration.oldWallet != address(0)) {
             _identityRegistry.setWalletLink(personId, migration.oldWallet, IdentityTypes.WalletLinkStatus.Revoked);
         }
@@ -558,22 +558,6 @@ contract IdentityApp is IIdentityApp {
                 record.finalSuspension
             )
         );
-    }
-
-    function _rewriteCitizenship(IdentityTypes.IdentityRecord memory record, IdentityTypes.CitizenshipStatus status)
-        private
-        pure
-        returns (IdentityTypes.IdentityRecordInput memory input)
-    {
-        input = IdentityTypes.IdentityRecordInput({
-            metadataHash: record.metadataHash,
-            metadataURI: record.metadataURI,
-            verificationStatus: record.verificationStatus,
-            citizenshipStatus: status,
-            ageClass: record.ageClass,
-            correctionFlag: record.correctionFlag,
-            finalSuspension: record.finalSuspension
-        });
     }
 
     function _requireActiveWallet(address wallet) private view returns (bytes32 personId) {

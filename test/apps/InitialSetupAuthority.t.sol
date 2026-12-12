@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 
@@ -137,7 +137,7 @@ contract InitialSetupAuthorityTest is Test {
         setupAuthority.increaseStake(PERSON_ONE_ID, 1);
     }
 
-    function test_PredeploymentApi_SetupConfiguresStakeAndOfficeThenPermanentlyRetiresItsWrites() public {
+    function test_SetupConfiguresStakeAndOfficeThenPermanentlyRetiresItsWrites() public {
         address clerk = address(0xF1C1);
         address nextAdmin = address(0xF1A2);
         _configureCitizen(PERSON_ONE_ID, WALLET_ONE, 10_000);

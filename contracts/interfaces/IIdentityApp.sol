@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IdentityTypes} from "../types/IdentityTypes.sol";
 
 /// @title IIdentityApp
-/// @notice Standing governed identity authority: office-gated citizenship lifecycle, caller-initiated
-///         citizenship renunciation, and timelocked, office-approved single-wallet migration.
+/// @notice Office-approved citizenship changes and wallet migration, plus personal renunciation.
 interface IIdentityApp {
     error InvalidIdentityRegistry(address registryAddress);
     error InvalidOfficeRegistry(address registryAddress);
@@ -172,7 +171,7 @@ interface IIdentityApp {
     /// @param personId The person identifier whose migration is finalized.
     function finalizeWalletMigration(bytes32 personId) external;
 
-    /// @notice Cancels a pending wallet migration. Callable by the recorded old wallet or an identity officer.
+    /// @notice Either wallet in a pending migration or an identity officer can cancel it.
     /// @param personId The person identifier whose migration is cancelled.
     function cancelWalletMigration(bytes32 personId) external;
 

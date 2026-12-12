@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IdentityStakePoliciesTest} from "../policies/IdentityStakePolicies.t.sol";
 import {LLMStakingVault} from "../../contracts/apps/LLMStakingVault.sol";
@@ -12,7 +12,7 @@ contract FailingElectorateCallback {
     }
 }
 
-contract HighSeverityElectorateTest is IdentityStakePoliciesTest {
+contract ElectorateCallbacksTest is IdentityStakePoliciesTest {
     function test_Security_UnderfundedStakeCannotCommitUnsynchronizedMutation() public {
         _registerCitizen(PERSON_ID, WALLET, MINIMUM_CITIZEN_STAKE);
         LLMToken token = new LLMToken();

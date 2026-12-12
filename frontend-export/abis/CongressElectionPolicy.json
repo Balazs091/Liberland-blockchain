@@ -70,6 +70,40 @@
   },
   {
     "type": "function",
+    "name": "ballotLimitsAt",
+    "inputs": [
+      {
+        "name": "wallet",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "blockNumber",
+        "type": "uint48",
+        "internalType": "uint48"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "weight",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "maxPositive",
+        "type": "uint32",
+        "internalType": "uint32"
+      },
+      {
+        "name": "maxNegative",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "candidateBondRequirement",
     "inputs": [],
     "outputs": [
@@ -156,7 +190,7 @@
         "internalType": "uint32"
       }
     ],
-    "stateMutability": "view"
+    "stateMutability": "pure"
   },
   {
     "type": "function",

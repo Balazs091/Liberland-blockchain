@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 
@@ -56,7 +56,7 @@ contract MockReferendumAppForTreasury {
 }
 
 /// @title TreasuryAndOfficesTest
-/// @notice Covers v1 office administration, budget approval, delayed payouts, and Senate-vetoable treasury execution.
+/// @notice Covers office administration, budget approval, delayed payouts, and Senate-vetoable treasury execution.
 contract TreasuryAndOfficesTest is Test {
     uint256 internal constant MINIMUM_CITIZEN_STAKE = 5_000;
     uint32 internal constant SENATE_CANCELLATION_THRESHOLD = 2;
@@ -150,7 +150,7 @@ contract TreasuryAndOfficesTest is Test {
         assertTrue(ITreasurySpendingPolicy.isPayoutAllowed.selector != bytes4(0));
     }
 
-    function test_PredeploymentApi_OfficeAdminCanRenameWithoutChangingRolesOrApprovals() public {
+    function test_OfficeAdminCanRenameWithoutChangingRolesOrApprovals() public {
         vm.prank(MINISTER_OF_FINANCE);
         officeExecutor.assignClerk(FINANCE_OFFICE_ID, FINANCE_CLERK);
         OfficeTypes.OfficeRecord memory beforeRename = officeRegistry.getOfficeRecord(FINANCE_OFFICE_ID);
@@ -207,6 +207,64 @@ contract TreasuryAndOfficesTest is Test {
         officeExecutor.setOfficeActive(FINANCE_OFFICE_ID, true);
         assertTrue(officeRegistry.isOfficeAdmin(FINANCE_OFFICE_ID, MINISTER_OF_FINANCE));
         assertTrue(officeRegistry.isOfficeClerk(FINANCE_OFFICE_ID, FINANCE_CLERK));
+    }
+
+    function test_OfficeStatusDistinguishesInactiveAndUnknownOffices() public {
+        (OfficeTypes.OfficeKind kind, bool active) = officeRegistry.getOfficeStatus(bytes32(0));
+        assertEq(uint8(kind), uint8(OfficeTypes.OfficeKind.Undefined));
+        assertFalse(active);
+
+        vm.prank(MINISTER_OF_FINANCE);
+        officeExecutor.setOfficeActive(FINANCE_OFFICE_ID, false);
+        (kind, active) = officeRegistry.getOfficeStatus(FINANCE_OFFICE_ID);
+        assertEq(uint8(kind), uint8(OfficeTypes.OfficeKind.MinistryOfFinance));
+        assertFalse(active);
+    }
+
+    function test_PayoutQuoteKeepsOriginalReferenceAndThresholds() public view {
+        _assertQuote(
+            OfficeTypes.OfficeRole.Clerk,
+            TreasuryTypes.DisbursementType.Salary,
+            FINANCE_CLERK_SALARY_LIMIT,
+            true,
+            6 hours
+        );
+        _assertQuote(
+            OfficeTypes.OfficeRole.Clerk,
+            TreasuryTypes.DisbursementType.Salary,
+            FINANCE_CLERK_SALARY_LIMIT + 1,
+            false,
+            0
+        );
+        _assertQuote(OfficeTypes.OfficeRole.Admin, TreasuryTypes.DisbursementType.Grant, ONE_USDC, true, 1 days);
+        _assertQuote(
+            OfficeTypes.OfficeRole.Admin, TreasuryTypes.DisbursementType.ContributionReward, ONE_USDC, false, 0
+        );
+    }
+
+    function _assertQuote(
+        OfficeTypes.OfficeRole role,
+        TreasuryTypes.DisbursementType kind,
+        uint256 amount,
+        bool expected,
+        uint64 delay
+    ) private view {
+        (bool allowed, uint64 duration, bytes32 quote) =
+            treasurySpendingPolicy.quotePayout(FINANCE_OFFICE_ID, role, kind, address(usdc), amount);
+        assertEq(allowed, expected);
+        assertEq(duration, delay);
+        assertEq(
+            quote,
+            keccak256(
+                abi.encode(address(treasurySpendingPolicy), FINANCE_OFFICE_ID, role, kind, address(usdc), amount, delay)
+            )
+        );
+        assertEq(
+            duration, treasurySpendingPolicy.minimumQueueDelay(FINANCE_OFFICE_ID, role, kind, address(usdc), amount)
+        );
+        assertEq(
+            quote, treasurySpendingPolicy.computePolicyReference(FINANCE_OFFICE_ID, role, kind, address(usdc), amount)
+        );
     }
 
     function test_TreasurySpendingPolicy_RejectsZeroLlmAsset() public {
@@ -454,6 +512,12 @@ contract TreasuryAndOfficesTest is Test {
         assertEq(budgetEnvelope.committedAmount, 0);
         assertTrue(budgetEnvelopeRegistry.isBudgetActive(OPERATIONS_BUDGET_ID));
         assertEq(budgetEnvelopeRegistry.availableAmount(OPERATIONS_BUDGET_ID), 8_000 * ONE_USDC);
+
+        (bytes32 officeId, TreasuryTypes.DisbursementType disbursementType, address asset) =
+            budgetEnvelopeRegistry.getBudgetTerms(OPERATIONS_BUDGET_ID);
+        assertEq(officeId, budgetEnvelope.officeId);
+        assertEq(uint8(disbursementType), uint8(budgetEnvelope.disbursementType));
+        assertEq(asset, address(usdc));
     }
 
     function test_SenateCanVetoQueuedBudgetApproval() public {
@@ -899,7 +963,7 @@ contract TreasuryAndOfficesTest is Test {
         vm.expectPartialRevert(IOfficeExecutor.StalePayoutAuthorization.selector);
         officeExecutor.routePayout(FINANCE_OFFICE_ID, PAYOUT_REQUEST_ID);
         vm.stopPrank();
-        // A new explicit approval, not mere reappointment, restores the second officer's authorization.
+        // After reappointment, the second officer must approve again.
         _approvePayoutBySecondOfficer(PAYOUT_REQUEST_ID);
         vm.prank(MINISTER_OF_FINANCE);
         officeExecutor.routePayout(FINANCE_OFFICE_ID, PAYOUT_REQUEST_ID);

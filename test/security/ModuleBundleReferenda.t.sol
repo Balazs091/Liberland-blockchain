@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 import {ReferendumApp} from "../../contracts/apps/ReferendumApp.sol";
@@ -26,7 +26,7 @@ import {LegislationTypes} from "../../contracts/types/LegislationTypes.sol";
 import {ReferendumTypes} from "../../contracts/types/ReferendumTypes.sol";
 import {SenateTypes} from "../../contracts/types/SenateTypes.sol";
 
-/// @notice Only the Senate boundary is synthetic; proposal eligibility, voting and execution use real contracts.
+/// @notice This Senate stand-in controls veto responses while the governance contracts handle voting and execution.
 contract ModuleBundleSenateBoundary {
     bool public referendumPending;
     bool public actionPending;
@@ -69,7 +69,7 @@ contract ModuleBundleSenateBoundary {
     }
 }
 
-/// @notice Full public proposal/ballot/queue journeys for typed atomic module upgrades.
+/// @notice Checks atomic module upgrades from proposal through voting, queueing and execution.
 contract ModuleBundleReferendaTest is Test {
     address private constant ALICE = address(0xA11CE);
     address private constant BOB = address(0xB0B);
@@ -216,7 +216,7 @@ contract ModuleBundleReferendaTest is Test {
         vm.warp(proposal.endTime);
         app.finalizeReferendum(id);
         ReferendumTypes.ReferendumResult memory result = referenda.getReferendumResult(id);
-        assertFalse(result.passed); // 20,000 / 32,000 = 62.5%, although 2 support and for > against.
+        assertFalse(result.passed); // Two supporters hold 20,000 of 32,000 votes (62.5%).
         assertEq(result.headcountQuorumRequired, 2);
         assertEq(result.quorumRequired, 20_800);
         assertEq(result.enactmentActionId, bytes32(0));

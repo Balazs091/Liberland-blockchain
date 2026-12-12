@@ -11,6 +11,7 @@ CongressElectionApp
 CongressElectionPolicy
 CongressRankingStore
 ConstitutionKernel
+CountryRepresentativeElections
 DecisionApp
 DemoCitizenGateway
 ElectorateRegistry

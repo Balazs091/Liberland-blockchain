@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {VetoTypes} from "../types/VetoTypes.sol";
 
 /// @title IPublicVetoApp
-/// @notice User-facing interface for headcount-based public veto and legislation repeal.
+/// @notice Two eligible citizens can petition for a referendum to repeal a Law-tier measure.
 interface IPublicVetoApp {
     error InvalidPolicy(address policyAddress);
     error InvalidRegistry(address registryAddress);
@@ -70,12 +70,12 @@ interface IPublicVetoApp {
     /// @return policyAddress The citizen eligibility policy address.
     function citizenEligibilityPolicy() external view returns (address policyAddress);
 
-    /// @notice Returns the immutable headcount threshold required for repeal.
-    /// @return threshold The repeal threshold.
+    /// @notice Returns the number of petitioners needed to open a repeal referendum.
+    /// @return threshold The petition threshold.
     function repealThreshold() external view returns (uint256 threshold);
 
-    /// @notice Returns the current number of unique citizens in good standing who may participate in public veto.
-    /// @return count The number of eligible citizens.
+    /// @notice Returns the current civic roll headcount. Petitioners must separately meet live eligibility rules.
+    /// @return count Number of people on the roll.
     function eligibleCitizenCount() external view returns (uint256 count);
 
     /// @notice Returns the deterministic public veto identifier for a measure.
@@ -94,21 +94,21 @@ interface IPublicVetoApp {
     /// @return active Whether the person currently has an active veto recorded.
     function hasActivePublicVeto(bytes32 measureId, bytes32 personId) external view returns (bool active);
 
-    /// @notice Returns the remaining support needed to reach the repeal threshold for a measure.
+    /// @notice Returns the support still needed to open a repeal referendum.
     /// @param measureId The legislation measure identifier.
-    /// @return remaining The number of additional supports required.
+    /// @return remaining The number of additional petitioners required.
     function remainingRepealSupport(bytes32 measureId) external view returns (uint256 remaining);
 
-    /// @notice Returns the currently eligible active support count for a measure.
+    /// @notice Returns eligible support while collecting signatures, then the recorded count at submission.
     /// @param measureId The legislation measure identifier.
-    /// @return count The active support count after excluding stale ineligible receipts.
+    /// @return count Petition support.
     function currentPublicVetoSupportCount(bytes32 measureId) external view returns (uint256 count);
 
-    /// @notice Casts a headcount-based public veto on an eligible legislation measure.
+    /// @notice Signs a repeal petition. The second eligible signature opens the referendum.
     /// @param measureId The legislation measure identifier.
     function castPublicVeto(bytes32 measureId) external;
 
-    /// @notice Removes a previously cast public veto before repeal finalizes.
+    /// @notice Withdraws the caller's signature before the referendum opens.
     /// @param measureId The legislation measure identifier.
     function removePublicVeto(bytes32 measureId) external;
 }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IKernelModule} from "./IKernelModule.sol";
 import {GovernanceTypes} from "../types/GovernanceTypes.sol";
@@ -20,7 +20,7 @@ interface IModuleUpgradePlanRegistry is IKernelModule {
 
     /// @notice Computes the complete domain-separated plan identifier without requiring current-pointer equality.
     /// @param updates Sorted unique updates, including expected old pointers and new runtime hashes.
-    /// @param evidenceHash Commitment to the reviewed transition/migration dossier; not proof of its truth.
+    /// @param evidenceHash Commitment to the migration evidence. The registry cannot verify the evidence.
     function computePlanId(GovernanceTypes.ModuleUpdate[] calldata updates, bytes32 evidenceHash)
         external
         view

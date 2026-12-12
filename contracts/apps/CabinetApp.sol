@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {ICabinetApp} from "../interfaces/ICabinetApp.sol";
 import {ICitizenEligibilityPolicy} from "../interfaces/ICitizenEligibilityPolicy.sol";
@@ -12,38 +12,16 @@ import {KernelModuleIds} from "../libraries/KernelModuleIds.sol";
 import {ExecutiveTypes} from "../types/ExecutiveTypes.sol";
 
 /// @title CabinetApp
-/// @notice Standing authority for the Congress-appointed Prime Minister and the four-seat Cabinet (Constitution
-///         Art V §1-2). Registered as the kernel EXECUTIVE_REGISTRY_AUTHORITY, it is the sole live writer of the
-///         Executive registry after genesis.
-///
-///         Appointment: Congress members cast wallet-keyed ballots; a permissionless finalizer installs a
-///         candidate whose valid ballots are a strict majority of the current Congress office term's occupied
-///         seats (`votes * 2 > occupiedSeatCount`) for a fixed five-year term, and records the winning tally as
-///         the removal threshold. Removal: a permissionless finalizer clears the Prime Minister once valid
-///         removal votes reach that recorded tally (`removalVotes >= appointmentSupport`) — a fixed absolute
-///         count independent of the current seat count (owner's rule: appointed by N ⇒ removal needs >= N).
-///
-///         Ministers: the sitting in-term Prime Minister appoints each of the four ministers for a five-year
-///         term but cannot fire them — an in-term minister slot cannot be reassigned, so replacement is only
-///         possible once the slot is vacant or expired. Only Congress dismisses a minister, by strict majority
-///         of occupied seats, which leaves the slot vacant for the Prime Minister to re-appoint.
-///
-///         Congress ballots are bound to the Congress office cycle: a ballot counts only while the voter is a
-///         current active Congress member and its cycle matches the registry's current office term cycle, and an
-///         internal per-book nonce voids a book's ballots after each finalized decision.
-///
-///         Operational wiring: each ministry that has a mapped OfficeRegistry office is kept in sync with its
-///         political minister. Appointing a minister transfers that office's admin to the minister and activates
-///         the office (the minister gains operational power, e.g. the Finance Minister running the Ministry of
-///         Finance treasury office); dismissal or resignation deactivates the office so no operations run without a
-///         sitting minister. Only the Finance ministry has an operational office today; the other three stay
-///         unwired (`bytes32(0)`) until their offices exist and a future CabinetApp deployment maps them via
-///         module-pointer governance. Registered as the kernel CABINET_APP module pointer, the OfficeRegistry
-///         accepts it as a registry authority for these admin/active transitions.
+/// @notice Congress appoints the Prime Minister by a strict majority of occupied seats (Constitution Art V §1-2).
+///         Removal requires at least the original winning vote count, even if occupancy changes.
+///         The Prime Minister fills vacant or expired Cabinet seats. Only Congress can dismiss a minister,
+///         by a strict majority of occupied seats. All five officials serve five-year terms.
+/// @dev Anyone may finalize a vote. Only active members' ballots from the current Congress term count.
+///      Each appointment, removal or dismissal has a separate nonce to prevent ballot reuse.
+///      CabinetApp writes the Executive registry and manages office authority for mapped ministries.
 contract CabinetApp is ICabinetApp {
-    /// @dev Fixed five-year Prime Minister term (5 * 365 days) that ends by passage of time.
+    /// @dev Five 365-day years, independent of leap days.
     uint64 internal constant PRIME_MINISTER_TERM = 1825 days;
-    /// @dev Fixed five-year minister term (5 * 365 days) that ends by passage of time.
     uint64 internal constant MINISTER_TERM = 1825 days;
 
     IExecutiveRegistry private immutable _executiveRegistry;
@@ -52,7 +30,7 @@ contract CabinetApp is ICabinetApp {
     IOfficeRegistry private immutable _officeRegistry;
     address private immutable _kernel;
 
-    /// @dev Ministry → operational office wired to it; `bytes32(0)` means the ministry has no office (unwired).
+    /// @dev A zero office ID means the ministry has no operational office here.
     mapping(ExecutiveTypes.MinistryKind ministry => bytes32 officeId) private _ministryOfficeId;
 
     struct CongressBallot {
@@ -65,8 +43,7 @@ contract CabinetApp is ICabinetApp {
     }
 
     mapping(address voter => CongressBallot ballot) private _appointmentBallots;
-    // A recast from a migrated wallet supersedes that person's earlier wallet receipt permanently. Retain the
-    // raw wallet records for provenance, but never revive an older choice if the person later returns to that key.
+    // Only the last wallet to cast a ballot for this person counts, even if they return to an earlier wallet.
     mapping(bytes32 voterPersonId => address latestWallet) private _appointmentVoterWallets;
     mapping(address voter => CongressBallot ballot) private _removalBallots;
     mapping(ExecutiveTypes.MinistryKind ministry => mapping(address voter => CongressBallot ballot)) private
@@ -79,9 +56,7 @@ contract CabinetApp is ICabinetApp {
     /// @param executiveRegistryAddress The Executive registry mutated as the standing authority.
     /// @param congressCandidateRegistryAddress The Congress candidate registry used to resolve members and cycles.
     /// @param citizenEligibilityPolicyAddress The policy used to validate Prime Minister and minister appointees.
-    /// @param financeOfficeId The operational Ministry of Finance office wired to the Finance ministry; the other
-    ///        three ministries stay unwired (`bytes32(0)`) until their operational offices exist and a future
-    ///        CabinetApp deployment maps them via module-pointer governance.
+    /// @param financeOfficeId The Finance office ID. The other three ministries have no office mapping.
     /// @param officeRegistryAddress The office registry whose ministry offices track cabinet appointments.
     constructor(
         address executiveRegistryAddress,
@@ -135,8 +110,6 @@ contract CabinetApp is ICabinetApp {
         _officeRegistry = IOfficeRegistry(officeRegistryAddress);
         _kernel = executiveKernel;
 
-        // Wire the Finance ministry to its operational Ministry of Finance office. The other three ministries are
-        // left unwired (`bytes32(0)`) until their offices exist and a future CabinetApp maps them.
         _ministryOfficeId[ExecutiveTypes.MinistryKind.Finance] = financeOfficeId;
 
         // Start book nonces at 1 so a never-voted member's default (zero) ballot never matches an open book.
@@ -433,8 +406,7 @@ contract CabinetApp is ICabinetApp {
         if (ministry == ExecutiveTypes.MinistryKind.Undefined) {
             revert InvalidMinistry(ministry);
         }
-        // "The PM cannot fire ministers": a sitting in-term slot cannot be reassigned; only a vacant or expired
-        // slot may be filled. Congress dismissal (or minister resignation/term expiry) is the only way to vacate.
+        // Only Congress may dismiss a serving minister. The Prime Minister cannot replace one by appointment.
         if (_executiveRegistry.isMinisterInTerm(ministry)) {
             revert MinisterSlotOccupied(ministry, _executiveRegistry.getMinister(ministry).minister);
         }
@@ -567,16 +539,18 @@ contract CabinetApp is ICabinetApp {
             return 0;
         }
 
+        bytes32 candidateId = _identityRegistry.resolveWalletToPersonId(candidate);
+        if (!_isActiveWalletForPerson(candidate, candidateId)) return 0;
         uint256 cycleId = _currentCongressCycleId();
         uint64 nonce = _appointmentNonce;
         address[] memory members = _congressCandidateRegistry.currentCongressMembers();
         for (uint256 index = 0; index < members.length; ++index) {
-            CongressBallot memory ballot = _appointmentBallots[members[index]];
+            CongressBallot storage ballot = _appointmentBallots[members[index]];
             if (
-                ballot.target == candidate && _isActiveWalletForPerson(candidate, ballot.targetPersonId)
-                    && _isActiveWalletForPerson(members[index], ballot.voterPersonId)
+                ballot.congressCycleId == cycleId && ballot.ballotNonce == nonce && ballot.target == candidate
+                    && ballot.targetPersonId == candidateId
                     && _appointmentVoterWallets[ballot.voterPersonId] == members[index]
-                    && ballot.congressCycleId == cycleId && ballot.ballotNonce == nonce
+                    && _isActiveWalletForPerson(members[index], ballot.voterPersonId)
             ) {
                 voteCount += 1;
             }
@@ -591,10 +565,10 @@ contract CabinetApp is ICabinetApp {
         uint256 cycleId = _currentCongressCycleId();
         address[] memory members = _congressCandidateRegistry.currentCongressMembers();
         for (uint256 index = 0; index < members.length; ++index) {
-            CongressBallot memory ballot = ballots[members[index]];
+            CongressBallot storage ballot = ballots[members[index]];
             if (
-                _isActiveWalletForPerson(members[index], ballot.voterPersonId) && ballot.congressCycleId == cycleId
-                    && ballot.ballotNonce == nonce
+                ballot.congressCycleId == cycleId && ballot.ballotNonce == nonce
+                    && _isActiveWalletForPerson(members[index], ballot.voterPersonId)
             ) {
                 voteCount += 1;
             }
@@ -610,7 +584,7 @@ contract CabinetApp is ICabinetApp {
             ExecutiveTypes.MinistryKind.Justice
         ];
         for (uint256 index = 0; index < ministries.length; ++index) {
-            // Single registry read: isMinisterInTerm is (active && now < termEnd) on the same record.
+            // Use the term check from isMinisterInTerm without a second registry read.
             ExecutiveTypes.MinisterRecord memory record = _executiveRegistry.getMinister(ministries[index]);
             if (record.active && block.timestamp < record.termEnd && record.personId == personId) {
                 return true;
@@ -620,10 +594,8 @@ contract CabinetApp is ICabinetApp {
         return false;
     }
 
-    /// @dev Syncs a ministry's operational office with its political minister. A no-op for unwired ministries
-    ///      (`officeId == 0`). On appointment the minister becomes the office admin and the office is (re)activated;
-    ///      on dismissal or resignation the office is deactivated so no operations run without a sitting minister.
-    ///      The `setOfficeActive` calls are guarded on the current active state so they never revert on same-state.
+    /// @dev Appointment grants office authority until the term ends. Dismissal, resignation and retirement
+    ///      revoke the admin and deactivate the office. Skip unchanged flags because setOfficeActive rejects them.
     function _syncMinisterOffice(
         ExecutiveTypes.MinistryKind ministry,
         address minister,
@@ -664,8 +636,7 @@ contract CabinetApp is ICabinetApp {
     }
 
     function _isActiveWalletForPerson(address wallet, bytes32 personId) private view returns (bool active) {
-        return personId != bytes32(0) && _identityRegistry.hasActiveWalletLink(wallet)
-            && _identityRegistry.resolveWalletToPersonId(wallet) == personId;
+        return wallet != address(0) && personId != bytes32(0) && _identityRegistry.activeWalletOf(personId) == wallet;
     }
 
     function _currentCongressCycleId() private view returns (uint256 cycleId) {

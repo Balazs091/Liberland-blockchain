@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 /// @title MembershipTypes
-/// @notice Independent restriction facts; full membership removal is a separate registry lifecycle flag.
+/// @notice Tracks individual restrictions separately from full membership removal.
 library MembershipTypes {
-    /// @dev Bit positions follow the five privileges in the implementation brief. A policy must define their
-    ///      specific consumers; a restriction never implicitly grants a financial or property power.
+    /// @dev Each enum value is a bit position in the rights mask. Policies decide which actions it restricts.
+    ///      No restriction grants authority over funds or property.
     enum Right {
         Political,
         Community,
@@ -14,7 +14,7 @@ library MembershipTypes {
         AppointmentEligibility
     }
 
-    /// @dev Unstayed is a procedural state, not a claim that the order has not expired.
+    /// @dev An unstayed order may already have expired.
     enum OrderStatus {
         Unset,
         Unstayed,
@@ -43,8 +43,8 @@ library MembershipTypes {
         OrderStatus status;
     }
 
-    /// @dev Zero restrictedUntil means no finite current restriction for that bit. indefiniteMask distinguishes
-    ///      an indefinite restriction explicitly. These are current restriction facts, not an eligibility grant.
+    /// @dev A zero restrictedUntil means no current finite restriction for that right. Check indefiniteMask
+    ///      separately. Absence of restrictions alone does not establish eligibility.
     struct RightsSummary {
         uint16 restrictedMask;
         uint16 indefiniteMask;

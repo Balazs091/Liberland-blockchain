@@ -1,9 +1,7 @@
-"""Exploratory Phase A financial oracle, not deployable contract code.
+"""Track stake by lot under alternative transfer and rounding rules.
 
-L07 remains open: classification, transfer treatment and integer rounding.
-L08 remains open: compensation/loan priority and cohort settlement rules.
-This explicit-lot model deliberately favours inspectability over bounded gas.
-It models units, not ERC20 transfers, mandate checks, adjudication or interest.
+The model counts integer units. It leaves creditor priority, legal authority,
+token transfers and interest outside the calculation.
 """
 from __future__ import annotations
 
@@ -22,11 +20,10 @@ def require_amount(amount: int) -> None:
 
 
 def apportion(amount: int, balances: list[int], *, ties_first: bool) -> list[int]:
-    """Hamilton allocation: floor exact fractions, then largest remainders.
+    """Round shares down, then assign leftover units to the largest remainders.
 
-    Tie order is an explicit EXPLORATORY assumption, not a settled legal rule.
-    The allocation is exact in total, within one base unit of each ideal share,
-    and never consumes more than a bucket owns. It is not splitting-neutral.
+    The shares sum to the requested amount and each falls within one base unit
+    of its exact share. Splitting a withdrawal can change the result.
     """
     require_amount(amount)
     if any(type(x) is not int or x < 0 for x in balances):
@@ -50,7 +47,6 @@ class Assumptions:
     # Class order is Legacy, Exposed. Every constructor must choose tie order.
     ties_first: bool
     # A transfer preserves its source class or creates recipient Legacy units.
-    # Neither is asserted to be the authorised L07 rule. No implicit consent.
     transfer_classification: str
 
     def __post_init__(self) -> None:
@@ -69,11 +65,10 @@ class Lot:
 
 
 class LotLedger:
-    """Integer lot oracle; ordinary outflows allocate by class, then by lot.
+    """Allocate each withdrawal by class, then by lot.
 
-    Allocating by class first prevents fragmentation of a class into many tiny
-    lots from changing that class's share of a single withdrawal. Allocation
-    WITHIN a class still needs an explicit rounding rule for cutoff cohorts.
+    Splitting a deposit leaves the class share unchanged. Rounding within
+    that class still affects which units remain eligible at a given cutoff.
     """
 
     def __init__(self, assumptions: Assumptions):
@@ -116,7 +111,7 @@ class LotLedger:
         self.backing += amount
 
     def accept_terms_for_all_legacy(self, person: str, *, accepted: bool) -> None:
-        """Scenario only: conversion begins NOW, not at the original deposit."""
+        """Exposure starts when the holder accepts the terms."""
         if not accepted or self.balance(person, LEGACY) == 0:
             raise ValueError("explicit acceptance and Legacy units required")
         self.clock += 1
@@ -158,11 +153,10 @@ class LotLedger:
 
     def transfer_active(self, source: str, recipient: str, amount: int,
                         *, required_floor: int) -> None:
-        """Direct ledger transfer, including a liquidation-like route: no vault cash flow.
+        """Transfer active stake without moving funds out of the vault.
 
-        Debt recalculation/priority is outside this oracle. The caller supplies
-        the required post-settlement floor from its explicit scenario.
-        Recipient acquisition is always new, even if origin/class is preserved.
+        The caller supplies the balance floor after settlement. The recipient
+        acquires the units at this step even when they keep their original class.
         """
         if not recipient or source == recipient:
             raise ValueError("distinct recipient required")
@@ -190,7 +184,7 @@ class LoanProtection:
         return max(self.protected, self.retained) + self.lien
 
 
-# Input/output shape only. No function here determines which creditor is senior.
+# Each scenario combines the active reservations with the existing loan floor.
 ReservationComposer = Callable[[LoanProtection, list[int]], int]
 
 
@@ -203,7 +197,7 @@ def overlapping_scenario(p: LoanProtection, amounts: list[int]) -> int:
 
 
 class Reservations:
-    """Independent receipts; injected composition is NOT an approved priority rule."""
+    """Track each reservation separately and apply the chosen balance floor."""
 
     def __init__(self):
         self.orders: dict[str, int] = {}
@@ -229,7 +223,7 @@ class Reservations:
 
 
 class FundedRestoration:
-    """Cash/receipt conservation only; no authority, legal entitlement or priority model."""
+    """Pay each receipt once, subject to the available balance."""
 
     def __init__(self):
         self.cash = 0
@@ -258,7 +252,7 @@ class ExposureReferenceTests(unittest.TestCase):
         m.withdraw("A", 100, required_floor=0)
         m.deposit("A", 100, EXPOSED)
         scalar_cap = min(100, m.balance("A", EXPOSED), historical_stake)
-        self.assertEqual(scalar_cap, 100)  # Counterexample to the proposed scalar cap.
+        self.assertEqual(scalar_cap, 100)  # A balance cap counts the replacement deposit.
         self.assertEqual(m.eligible_at_cutoff("A", cutoff), 0)
 
     def test_partial_old_consumption_is_not_replenished(self):
@@ -332,7 +326,6 @@ class ExposureReferenceTests(unittest.TestCase):
         self.assertEqual(single.backing, split.backing)
         self.assertEqual((single.balance("A", LEGACY), single.balance("A", EXPOSED)), (0, 2))
         self.assertEqual((split.balance("A", LEGACY), split.balance("A", EXPOSED)), (1, 1))
-        # A successful test exposes this candidate's limitation; it does not endorse that bias.
 
     def test_direct_liquidation_like_transfer_updates_both_people_without_cash_exit(self):
         m = self.ledger()
@@ -380,7 +373,6 @@ class ExposureReferenceTests(unittest.TestCase):
             self.assertGreaterEqual(r.required_floor(p, scenario), 80)
         with self.assertRaises(ValueError):
             r.required_floor(p, lambda protection, amounts: 0)
-        # This is conservative preservation for the model, not a ruling on L08 priority.
 
     def test_released_reservation_id_cannot_be_replayed(self):
         r = Reservations()

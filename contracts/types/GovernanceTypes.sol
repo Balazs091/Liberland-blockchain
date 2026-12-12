@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {LegislationTypes} from "./LegislationTypes.sol";
 import {TreasuryTypes} from "./TreasuryTypes.sol";
@@ -71,7 +71,7 @@ library GovernanceTypes {
         address newModuleAddress;
     }
 
-    /// @notice One exact, pre-reviewed pointer replacement in an indivisible upgrade plan.
+    /// @notice One module replacement in an atomic upgrade plan.
     struct ModuleUpdate {
         bytes32 moduleId;
         address expectedCurrentAddress;
@@ -149,5 +149,13 @@ library GovernanceTypes {
         ModuleStatus status;
         uint64 activatedAt;
         uint64 lastUpdatedAt;
+    }
+
+    /// @dev The router and timelock each enforce this allowlist independently.
+    function isActionTypeSupported(ActionType actionType) internal pure returns (bool) {
+        return actionType == ActionType.ModulePointerUpdate || actionType == ActionType.ModuleBundleUpdate
+            || actionType == ActionType.ModuleRegistration || actionType == ActionType.TreasuryBudgetApproval
+            || actionType == ActionType.LegislationEnactment || actionType == ActionType.LegislationRepeal
+            || actionType == ActionType.TreasuryDisbursement;
     }
 }

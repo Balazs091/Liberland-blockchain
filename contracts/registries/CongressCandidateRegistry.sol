@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {KernelModule} from "../base/KernelModule.sol";
 import {ICongressCandidateRegistry} from "../interfaces/ICongressCandidateRegistry.sol";
@@ -392,10 +392,9 @@ contract CongressCandidateRegistry is ICongressCandidateRegistry, KernelModule {
         }
         // A person can cast at most one ballot in this cycle, even if their active wallet rotates mid-election.
         address priorWallet = _ballotWalletOfPerson[ballotInput.cycleId][ballotInput.voterPersonId];
-        if (priorWallet != address(0) && priorWallet != ballotInput.voter) {
+        if (priorWallet != address(0)) {
             _clearCycleBallot(ballotInput.cycleId, priorWallet);
         }
-        _clearCycleBallot(ballotInput.cycleId, ballotInput.voter);
         _ballotWalletOfPerson[ballotInput.cycleId][ballotInput.voterPersonId] = ballotInput.voter;
         _ballotPersonOfWallet[ballotInput.cycleId][ballotInput.voter] = ballotInput.voterPersonId;
         BallotConfig memory config = BallotConfig({
@@ -762,7 +761,7 @@ contract CongressCandidateRegistry is ICongressCandidateRegistry, KernelModule {
     }
 
     function _clearCycleBallot(uint256 cycleId, address voter) private {
-        // Release the person→wallet pointer so the person can cast a fresh single ballot afterwards (H-3).
+        // Clear the wallet reference so this person can cast a replacement ballot.
         bytes32 personId = _ballotPersonOfWallet[cycleId][voter];
         if (personId != bytes32(0)) {
             delete _ballotWalletOfPerson[cycleId][personId];
@@ -799,7 +798,6 @@ contract CongressCandidateRegistry is ICongressCandidateRegistry, KernelModule {
                 revert InvalidSignedAllocation(candidateReference, allocation);
             }
 
-            _requireActiveCandidate(config.cycleId, candidate);
             _requireUniqueCandidate(config.cycleId, config.voter, canonicalCandidates, index, candidate);
             canonicalCandidates[index] = candidate;
             totals = _applyBallotAllocation(config, candidate, allocation, totals);
@@ -938,8 +936,7 @@ contract CongressCandidateRegistry is ICongressCandidateRegistry, KernelModule {
     }
 
     function _requireRegistryAuthority(address caller) private view {
-        // Resolve the primary authority through the same try/catch used for the setup-authority fallback so
-        // that an unregistered CONGRESS_CANDIDATE_REGISTRY_AUTHORITY does not brick every write (or its fallback).
+        // The setup authority can seed the registry before the primary writer is registered.
         if (_isModuleCaller(KernelModuleIds.CONGRESS_CANDIDATE_REGISTRY_AUTHORITY, caller)) {
             return;
         }

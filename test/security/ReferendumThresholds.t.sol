@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {ReferendaTest} from "../apps/Referenda.t.sol";
 import {ICongressElectionPolicy} from "../../contracts/interfaces/ICongressElectionPolicy.sol";
@@ -22,7 +22,7 @@ contract MetadataImpersonatingPolicy {
     }
 }
 
-contract HighSeverityGovernanceTest is ReferendaTest {
+contract ReferendumThresholdsTest is ReferendaTest {
     function test_Security_ElectionPolicyMetadataCannotBuyOrdinaryApproval() public {
         MetadataImpersonatingPolicy changed = new MetadataImpersonatingPolicy(address(congressElectionPolicy));
         congressAuthority.setMember(WALLET_THREE, true);

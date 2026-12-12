@@ -1,7 +1,6 @@
-"""Check current first-party documentation targets and optionally exact generated ABI parity.
+"""Check links, source paths and ABI function names in the project documentation.
 
-This deliberately is not a full Markdown parser or a semantic validator of policy prose.
-It checks inline/reference link targets, exact backticked source paths and named ABI functions.
+Use --check-abis to compare the exported interfaces with the compiled contracts.
 """
 
 from __future__ import annotations
@@ -26,15 +25,15 @@ def abi_contracts(root: Path) -> list[str]:
 
 
 def markdown_files(root: Path) -> list[Path]:
-    """Enumerate maintained docs only; dependencies and generated output are excluded."""
+    """List project guides and reference model documentation."""
     files = list(root.glob("*.md"))
-    for directory in ("docs", "frontend-export", "deployments"):
+    for directory in ("docs", "frontend-export", "deployments", "test/reference"):
         files.extend((root / directory).rglob("*.md"))
     return sorted(files)
 
 
 def check_text(path: Path, text: str, root: Path, functions: dict[str, set[str]]) -> list[str]:
-    """Return actionable target/function errors without interpreting external content."""
+    """Return broken local links, missing source files and unknown ABI functions."""
     problems = []
     # Fenced snippets can illustrate paths that are created later; do not interpret them as live links.
     prose = re.sub(r"^```[^\n]*\n.*?^```[^\n]*$", "", text, flags=re.MULTILINE | re.DOTALL)

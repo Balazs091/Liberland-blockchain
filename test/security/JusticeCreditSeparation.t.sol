@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {LlmBackedUSDCFixture} from "../apps/LlmBackedUSDC.t.sol";
 import {IUSDCLendingPoolApp} from "../../contracts/interfaces/IUSDCLendingPoolApp.sol";
@@ -9,7 +9,7 @@ import {JusticeCitizenEligibilityPolicy} from "../../contracts/policies/JusticeC
 import {MembershipRegistry} from "../../contracts/registries/MembershipRegistry.sol";
 import {MembershipTypes} from "../../contracts/types/MembershipTypes.sol";
 
-/// @dev Deliberately implements only the earlier policy API, as older mock/custom policies do.
+/// @dev Models a citizenship policy that implements only the earlier API.
 contract JusticeLegacyPolicyStub {
     uint256 public immutable minimumCitizenStake;
     bool private immutable _eligible;

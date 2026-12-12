@@ -1001,6 +1001,47 @@
   },
   {
     "type": "function",
+    "name": "getTransferContext",
+    "inputs": [
+      {
+        "name": "titleId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "parcelId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "holder",
+        "type": "tuple",
+        "internalType": "struct LandTypes.PartyRef",
+        "components": [
+          {
+            "name": "namespace",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "id",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          }
+        ]
+      },
+      {
+        "name": "parcelVersionHash",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "kernel",
     "inputs": [],
     "outputs": [

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 import {LlmBackedUSDCFixture} from "../apps/LlmBackedUSDC.t.sol";
@@ -27,7 +27,7 @@ import {OfficeTypes} from "../../contracts/types/OfficeTypes.sol";
 import {LandTypes} from "../../contracts/types/LandTypes.sol";
 import {CompanyTypes} from "../../contracts/types/CompanyTypes.sol";
 
-contract UnusablePredeploymentRatePolicy is IInterestRatePolicy {
+contract UnavailableInterestRatePolicy is IInterestRatePolicy {
     error RateUnavailable();
 
     function ray() external pure returns (uint256) {
@@ -43,8 +43,8 @@ contract UnusablePredeploymentRatePolicy is IInterestRatePolicy {
     }
 }
 
-/// @notice User settlement across real pool instances; kernel caller is a test timelock, not a referendum harness.
-contract PredeploymentLendingReviewTest is LlmBackedUSDCFixture {
+/// @notice Checks borrower and supplier exits across pool replacements authorized by a test timelock.
+contract LendingUpgradeTest is LlmBackedUSDCFixture {
     function _sealGovernanceHarness() private {
         kernel.bootstrapSetModule(KernelModuleIds.ACTION_TIMELOCK, address(this));
         kernel.disableBootstrapAuthority();
@@ -124,7 +124,7 @@ contract PredeploymentLendingReviewTest is LlmBackedUSDCFixture {
             vm.expectRevert(IUSDCLendingPoolApp.RetiredLendingPool.selector);
             lendingPool.borrow(1);
             vm.prank(BORROWER);
-            vm.expectRevert(); // Partial activation or a still-owned old book; neither permits a second loan.
+            vm.expectRevert(); // A partial upgrade or outstanding loan blocks a second loan.
             successor.borrow(1);
             vm.prank(LIQUIDATOR);
             lendingPool.repayFor(BORROWER_PERSON_ID, 100 * USDC_UNIT);
@@ -149,7 +149,7 @@ contract PredeploymentLendingReviewTest is LlmBackedUSDCFixture {
         vm.prank(BORROWER);
         lendingPool.borrow(1_000 * USDC_UNIT);
         _sealGovernanceHarness();
-        UnusablePredeploymentRatePolicy unusable = new UnusablePredeploymentRatePolicy();
+        UnavailableInterestRatePolicy unusable = new UnavailableInterestRatePolicy();
         kernel.governanceUpdateModule(KernelModuleIds.USDC_INTEREST_RATE_POLICY, address(unusable));
         vm.prank(BORROWER);
         usdc.approve(address(lendingPool), type(uint256).max);
@@ -157,10 +157,10 @@ contract PredeploymentLendingReviewTest is LlmBackedUSDCFixture {
         uint256 oldDebt = lendingPool.currentDebtOf(BORROWER_PERSON_ID);
         uint256 cash = usdc.balanceOf(address(lendingPool));
         vm.prank(BORROWER);
-        vm.expectRevert(UnusablePredeploymentRatePolicy.RateUnavailable.selector);
+        vm.expectRevert(UnavailableInterestRatePolicy.RateUnavailable.selector);
         lendingPool.repayFor(BORROWER_PERSON_ID, 100 * USDC_UNIT);
         vm.prank(LP);
-        vm.expectRevert(UnusablePredeploymentRatePolicy.RateUnavailable.selector);
+        vm.expectRevert(UnavailableInterestRatePolicy.RateUnavailable.selector);
         lendingPool.withdraw(100 * USDC_UNIT, LP);
         assertEq(lendingPool.currentDebtOf(BORROWER_PERSON_ID), oldDebt);
         assertEq(lendingPool.balanceOf(LP), oldShares);
@@ -172,7 +172,7 @@ contract PredeploymentLendingReviewTest is LlmBackedUSDCFixture {
         assertEq(lendingPool.balanceOf(LP), 0);
         assertEq(stakeLienRegistry.loanBookOf(BORROWER_PERSON_ID), address(0));
         vm.prank(BORROWER);
-        vm.expectRevert(UnusablePredeploymentRatePolicy.RateUnavailable.selector);
+        vm.expectRevert(UnavailableInterestRatePolicy.RateUnavailable.selector);
         lendingPool.borrow(1);
     }
 
@@ -198,7 +198,7 @@ contract PredeploymentLendingReviewTest is LlmBackedUSDCFixture {
         OfficeRegistry nextOffices = new OfficeRegistry(address(kernel));
         kernel.governanceUpdateModule(KernelModuleIds.MINISTRY_TREASURY, address(successor));
         kernel.governanceUpdateModule(KernelModuleIds.OFFICE_REGISTRY, address(nextOffices));
-        // The old treasury keeps its balances/shares, but it resolves role facts from the CURRENT office ledger.
+        // The old treasury keeps its balances and shares. It checks permissions against the current office ledger.
         vm.prank(BORROWER);
         vm.expectRevert(abi.encodeWithSelector(IMinistryTreasury.InvalidMinistryOffice.selector, officeId));
         ministry.withdrawFromPoolAt(officeId, address(lendingPool), 400 * USDC_UNIT);
@@ -218,8 +218,8 @@ contract PredeploymentLendingReviewTest is LlmBackedUSDCFixture {
     }
 }
 
-/// @notice Owner, applicant and registrar journeys across canonical land/company app replacement.
-contract PredeploymentPropertyReviewTest is Test {
+/// @notice Checks open disputes, title transfers and company applications when a registry app changes.
+contract PropertyUpgradeTest is Test {
     bytes32 private constant LAND_OFFICE = keccak256("predeployment.land.office");
     bytes32 private constant COMPANY_OFFICE = keccak256("predeployment.company.office");
     bytes32 private constant PARCEL = keccak256("predeployment.parcel");
@@ -401,8 +401,8 @@ contract PredeploymentPropertyReviewTest is Test {
         assertEq(companies.getCompany(companyId).founder, seller);
     }
 
-    function test_PredeploymentApiCompanyMetadataMaintenanceAndShareClassPause() public {
-        // These are the actual bindings a company-management screen needs before it submits a transaction.
+    function test_CompanyMetadataMaintenanceAndShareClassPause() public {
+        // Read the current module addresses before submitting a company update.
         assertEq(companyApp.companyRegistry(), address(companies));
         assertEq(companyApp.officeRegistry(), address(offices));
         assertEq(companyApp.officePermissionPolicy(), address(permission));
@@ -483,7 +483,7 @@ contract PredeploymentPropertyReviewTest is Test {
         assertEq(companies.getCompany(companyId).metadataHash, updatedMetadata);
     }
 
-    function test_PredeploymentApiCorrectDraftThenActivateWithoutChangingAnActiveParcel() public {
+    function test_CorrectDraftThenActivateWithoutChangingAnActiveParcel() public {
         assertEq(landApp.landRegistry(), address(land));
         assertEq(landApp.officeRegistry(), address(offices));
         assertEq(landApp.officePermissionPolicy(), address(permission));
@@ -536,7 +536,7 @@ contract PredeploymentPropertyReviewTest is Test {
         assertEq(land.getParcel(parcelId).versionHash, active.versionHash);
     }
 
-    function test_PredeploymentApiRetireUntitledParcelAfterResolvingItsLock() public {
+    function test_RetireUntitledParcelAfterResolvingItsLock() public {
         LandTypes.ParcelRecord memory titled = land.getParcel(PARCEL);
         LandTypes.RecordAnchor memory invalidRetirement = _anchor(keccak256("api.titled.retire"), titled.versionHash);
         vm.prank(ADMIN);

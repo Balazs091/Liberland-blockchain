@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 import {CabinetApp} from "../../contracts/apps/CabinetApp.sol";
@@ -27,8 +27,8 @@ import {ExecutiveTypes} from "../../contracts/types/ExecutiveTypes.sol";
 import {IdentityTypes} from "../../contracts/types/IdentityTypes.sol";
 import {OfficeTypes} from "../../contracts/types/OfficeTypes.sol";
 
-/// @notice Independent end-user/authority replacement fixture; no inherited application tests are counted twice.
-contract PredeploymentCabinetReviewTest is Test {
+/// @notice Checks Cabinet votes and appointments across changes of wallet and authority.
+contract CabinetTransitionsTest is Test {
     bytes32 private constant FINANCE = keccak256("predeployment.finance");
     bytes32 private constant PM_PERSON = bytes32(uint256(100));
     bytes32 private constant MINISTER_PERSON = bytes32(uint256(101));
@@ -111,7 +111,7 @@ contract PredeploymentCabinetReviewTest is Test {
         assertEq(executive.getMinister(ministry).personId, MINISTER_PERSON);
     }
 
-    function test_PredeploymentApi_CabinetViewsFollowAppointmentSupportDismissalAndRemoval() public {
+    function test_CabinetViewsFollowAppointmentSupportDismissalAndRemoval() public {
         assertEq(cabinet.primeMinister(), address(0));
         assertEq(cabinet.getPrimeMinister().personId, bytes32(0));
         assertFalse(cabinet.isPrimeMinisterInTerm());
@@ -181,7 +181,7 @@ contract PredeploymentCabinetReviewTest is Test {
     function test_ExpiredMinisterCanBecomePrimeMinisterWithoutCleanup() public {
         _prepareMinisterCandidate(ExecutiveTypes.MinistryKind.Finance);
         vm.warp(executive.getMinister(ExecutiveTypes.MinistryKind.Finance).termEnd);
-        // Registry audit record remains active, but the term and office powers have expired in reads.
+        // The stored appointment remains active. Reads reflect the expiry of the term and its office powers.
         assertTrue(executive.getMinister(ExecutiveTypes.MinistryKind.Finance).active);
         assertFalse(executive.isMinisterInTerm(ExecutiveTypes.MinistryKind.Finance));
         assertEq(uint8(offices.roleOf(FINANCE, MINISTER)), uint8(OfficeTypes.OfficeRole.None));
@@ -240,7 +240,7 @@ contract PredeploymentCabinetReviewTest is Test {
         assertEq(cabinet.appointmentVoteCount(PM), 3);
         assertEq(cabinet.appointmentVoteCount(MINISTER), 1);
         _moveMemberOne(migrated, original);
-        // The latest choice was MINISTER. Returning to the earlier key must not manufacture a majority for PM.
+        // The latest vote backed MINISTER. Returning to the earlier key cannot restore a majority for PM.
         assertEq(cabinet.appointmentVoteCount(PM), 3);
         assertFalse(cabinet.canAppointPrimeMinister(PM));
         vm.prank(original);
@@ -439,8 +439,8 @@ contract PredeploymentCabinetReviewTest is Test {
     }
 }
 
-/// @notice Demonstrates replacement continuity limits and safe user recovery with actual identity/office apps.
-contract PredeploymentIdentityReviewTest is Test {
+/// @notice Checks pending migrations and appeals when the identity writer or committee changes.
+contract IdentityTransitionsTest is Test {
     bytes32 private constant OFFICE = keccak256("predeployment.identity");
     bytes32 private constant PERSON = bytes32(uint256(1));
     address private constant ADMIN = address(0x1DAD);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 
@@ -93,11 +93,11 @@ contract DecisionsTest is Test {
         _seedCongressTerm(1);
     }
 
-    function test_Audit_CongressDecisionSupportCannotBeInheritedByReassignedWallet() public {
-        bytes32 decisionId = keccak256("audit.reassigned-congress-voter");
+    function test_CongressDecisionSupportCannotBeInheritedByReassignedWallet() public {
+        bytes32 decisionId = keccak256("votes.reassigned-congress-voter");
         vm.prank(CONGRESS_MEMBER_ONE);
         decisionApp.createCongressTokenTransferDecision(
-            decisionId, CONGRESS_SOURCE, address(usdc), TREASURY_RECIPIENT, 1e6, keccak256("audit"), ""
+            decisionId, CONGRESS_SOURCE, address(usdc), TREASURY_RECIPIENT, 1e6, keccak256("terms"), ""
         );
         vm.startPrank(address(identityAuthority));
         identityRegistry.setWalletLink(bytes32(uint256(1)), CONGRESS_MEMBER_ONE, IdentityTypes.WalletLinkStatus.Revoked);
@@ -122,8 +122,8 @@ contract DecisionsTest is Test {
         assertEq(usdc.balanceOf(TREASURY_RECIPIENT), 1e6);
     }
 
-    function test_Audit_MigratedMinisterCanPrepareAndExecuteAllDecisionTypes() public {
-        bytes32 ministerPerson = keccak256("audit.minister");
+    function test_MigratedMinisterCanPrepareAndExecuteAllDecisionTypes() public {
+        bytes32 ministerPerson = keccak256("roles.minister");
         address newWallet = address(0xF100);
         _registerIdentity(ministerPerson, MINISTER_OF_FINANCE);
         vm.prank(address(officeAuthority));
@@ -145,23 +145,23 @@ contract DecisionsTest is Test {
         vm.warp(block.timestamp + 1 days);
         identityApp.finalizeWalletMigration(ministerPerson);
         assertEq(uint256(officeRegistry.roleOf(FINANCE_OFFICE_ID, newWallet)), uint256(OfficeTypes.OfficeRole.Admin));
-        bytes32 clerkDecision = keccak256("audit.clerk");
-        bytes32 transferDecision = keccak256("audit.transfer");
-        bytes32 stakeDecision = keccak256("audit.stake");
+        bytes32 clerkDecision = keccak256("roles.clerk");
+        bytes32 transferDecision = keccak256("funds.transfer");
+        bytes32 stakeDecision = keccak256("funds.stake");
         usdc.mint(newWallet, 10e6);
         llmToken.mint(newWallet, 10e18);
         vm.startPrank(newWallet);
         decisionApp.prepareMinistryClerkDecision(
-            FINANCE_OFFICE_ID, clerkDecision, FINANCE_CLERK, true, keccak256("audit"), "audit"
+            FINANCE_OFFICE_ID, clerkDecision, FINANCE_CLERK, true, keccak256("terms"), "terms"
         );
         decisionApp.executeMinistryDecision(clerkDecision);
         decisionApp.prepareMinistryTokenTransferDecision(
-            FINANCE_OFFICE_ID, transferDecision, address(usdc), TREASURY_RECIPIENT, 10e6, keccak256("audit"), "audit"
+            FINANCE_OFFICE_ID, transferDecision, address(usdc), TREASURY_RECIPIENT, 10e6, keccak256("terms"), "terms"
         );
         usdc.approve(address(decisionApp), 10e6);
         decisionApp.executeMinistryDecision(transferDecision);
         decisionApp.prepareMinistryLlmStakeDecision(
-            FINANCE_OFFICE_ID, stakeDecision, RECIPIENT_PERSON_ID, 10e18, keccak256("audit"), "audit"
+            FINANCE_OFFICE_ID, stakeDecision, RECIPIENT_PERSON_ID, 10e18, keccak256("terms"), "terms"
         );
         llmToken.approve(address(decisionApp), 10e18);
         decisionApp.executeMinistryDecision(stakeDecision);
@@ -346,8 +346,7 @@ contract DecisionsTest is Test {
     function test_CongressFundMinistryDecision_RevertsWhenFundingNotWiredToDecisionApp() public {
         MinistryTreasury ministryTreasury = new MinistryTreasury(address(kernel));
         kernel.bootstrapSetModule(KernelModuleIds.MINISTRY_TREASURY, address(ministryTreasury));
-        // Funding authority wired to a contract other than DecisionApp: the decision would be dead on arrival, so
-        // preparation must reject it up front rather than let Congress approve an unexecutable decision.
+        // Reject the proposal before Congress votes if the treasury uses a different funding authority.
         kernel.bootstrapSetModule(KernelModuleIds.MINISTRY_TREASURY_FUNDING_AUTHORITY, address(officeRegistry));
 
         vm.prank(CONGRESS_MEMBER_ONE);

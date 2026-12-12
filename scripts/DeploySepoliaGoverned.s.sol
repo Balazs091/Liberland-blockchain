@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {DeployDemo} from "./DeployDemo.s.sol";
@@ -11,8 +11,8 @@ import {KernelModuleIds} from "../contracts/libraries/KernelModuleIds.sol";
 import {ElectionTypes} from "../contracts/types/ElectionTypes.sol";
 
 /// @title DeploySepoliaGoverned
-/// @notice Full synthetic governance staging with the actual fixed-supply LLM and a replaceable restriction driver.
-/// @dev Reuses the established demo protocol, but never installs its public-mint LLM. No production recovery power.
+/// @notice Deploys synthetic governance on Sepolia with fixed-supply LLM and a replaceable restriction controller.
+/// @dev The controller has no production recovery authority.
 contract DeploySepoliaGoverned is DeployDemo {
     uint256 internal constant GOVERNED_TEST_SUPPLY = 1_000_000e18;
     uint256 internal constant TESTER_LIQUID_BALANCE = 10_000e18;
@@ -74,8 +74,7 @@ contract DeploySepoliaGoverned is DeployDemo {
 
     function _seedDemoState(address deployer) internal override {
         super._seedDemoState(deployer);
-        // This is an explicitly synthetic genesis import, not premature finalization of a public election.
-        // The input exactly matches the deterministic seeded ballot totals in the shared fixture.
+        // Import the synthetic Congress from the fixture's seeded ballot totals.
         address[] memory ranking = new address[](4);
         int256[] memory votes = new int256[](4);
         ranking[0] = deployer;

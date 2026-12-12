@@ -1,21 +1,15 @@
-# Engineering progress
+# Foundation contracts and deployment profiles
 
-The 3 November 2026 foundation added the fixed-supply token, independent restriction registry and supporting
-primitives. The 10 November Justice profile adds the standing writer, signed case effects and fresh-genesis
-integration. [Justice procedures](JUSTICE.md)
-
-## Current verification
-
-Use the release checklist and reviewed Slither findings for the submitted source. The predeployment review
-records fixes in Cabinet, Decision and Referendum, and covers policy and application replacement, rollback,
-wallet round trips, settlement and stuck states. [Release readiness](../Release-Readiness.md),
-[static triage](../Static-Analysis-Triage.md), [predeployment review](../Predeployment-Review.md)
+The 3 November 2026 foundation introduced a fixed-supply token and a registry for restrictions.
+The [Justice profile](JUSTICE.md) adds the identity writer, signed decisions and electorate checks.
+For release procedures, see [Release readiness](../Release-Readiness.md),
+[static analysis](../Static-Analysis.md) and [lifecycle checks](../Lifecycle-Checks.md).
 
 ## Sepolia foundation
 
 The isolated Sepolia fixture deploys LiberlandMerit, IdentityRegistry, MembershipRegistry,
 ConstitutionKernel and SepoliaMembershipController. Three synthetic people receive 10,000 liquid LLM each.
-The operator retains 970,000 LLM of the one-million supply. Use a dedicated Sepolia credential.
+The operator retains 970,000 of the one million LLM. Use a dedicated Sepolia credential.
 
 The controller seeds only the three fixed identities while bootstrap is active. After bootstrap retirement,
 it can apply named restriction operations only to those subjects. The fixture omits governance,
@@ -40,23 +34,21 @@ must already be effective and unexpired when added. A stay preserves the origina
 
 Recorded writes advance source revisions. Clock expiry changes direct reads without advancing those revisions.
 A writer must authenticate and consume the exact decision receipt in the same transaction as the effect.
-The 10 November Justice profile integrates the writer, case decisions and completed-block electorate checks.
-[Justice procedures](JUSTICE.md)
 
 ## Genesis fixtures
 
 The legacy localhost script uses the production LLM implementation, seven synthetic citizens and a USDC
 test double at the canonical address. It runs protocol preparation and confirmed-block completion, then
-checks setup sealing and retirement of kernel, router and office executor bootstrap. The separate Justice
-fixture uses nine synthetic citizens and five appointed rosters. Mainnet release requires official genesis data,
+checks setup sealing and retirement of kernel, router and office executor bootstrap. The Justice fixture
+uses nine synthetic citizens and five appointed rosters. Mainnet release requires official genesis data,
 production asset verification and a reviewed rehearsal with those inputs. [Deployment runbook](../Ethereum-Mainnet-Deployment.md),
 [Justice fixture](JUSTICE.md#reproduce-the-source-level-genesis-fixture)
 
 ## Remaining inputs and integration
 
-Record the adopted charter, named appointees, official genesis data and the operating rules for notice and
-private case records. The 3 November design register retains the earlier questions and requirements for
-financial provenance, loan priority and land adjudication. [Accepted decisions](IMPLEMENTATION-DECISIONS.md),
+Record the adopted charter, appointees, official genesis data and operating rules for notice and
+private case records. The earlier proposals for claims on pooled stake and land adjudication remain
+outside the Justice profile. [Accepted decisions](IMPLEMENTATION-DECISIONS.md),
 [legal register](LEGAL-DECISIONS.md), [acceptance gates](ACCEPTANCE.md)
 
 ## Foundation primitives
@@ -72,20 +64,20 @@ These libraries were introduced as internal components. EIP-712 binds the struct
 The application still needs an authenticated decision and a one-time consumption marker.
 [EIP-712 standard](https://eips.ethereum.org/EIPS/eip-712)
 
-### Models and adversarial examples
+### Reference models
 
 The snapshot examples cover both denominator choices, clock-only expiry, missed callbacks, same-block
 writes, late catch-up and completed-block certification. The voting examples distinguish seat weight,
 distinct people and wallet rotation. The financial models demonstrate why a balance at finality cannot
 identify eligible funds after withdrawal and redeposit. A vault-only hook misses direct stake transfers,
-and split withdrawals expose a rounding bias in the candidate allocation. The allocation and priority
-rules still require a decision. [Reference models and commands](../../test/reference/README.md)
+and split withdrawals expose a rounding bias in the candidate allocation. Those allocation and priority
+rules would need separate approval. Justice limits compensation to voluntary escrow deposits. [Reference models and commands](../../test/reference/README.md)
 
-The Solidity tests use a scanning oracle for the heap and exercise arithmetic boundaries, chain and app
+To check the heap, compare it with a scan of all orders. Check arithmetic boundaries, chain and app
 separation, stale and substituted effects, replay, stays and atomic rollback. [Decision primitive tests](../../test/unit/DecisionPrimitives.t.sol),
 [timed restriction tests](../../test/unit/TimedRestrictionSet.t.sol)
 
-### Gas interpretation
+### Reading the gas measurements
 
 The cold-state benchmarks measure only the external call segment. They compare persisted sets of 8, 64
 and 256 entries. The same maximum-expiry ID is the heap root and the scan-array tail. This pairs an expensive

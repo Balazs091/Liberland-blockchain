@@ -193,6 +193,35 @@
   },
   {
     "type": "function",
+    "name": "getBudgetTerms",
+    "inputs": [
+      {
+        "name": "budgetId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "officeId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "disbursementType",
+        "type": "uint8",
+        "internalType": "enum TreasuryTypes.DisbursementType"
+      },
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "hasCommittedRequest",
     "inputs": [
       {

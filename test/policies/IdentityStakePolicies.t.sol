@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 
@@ -182,7 +182,7 @@ contract IdentityStakePoliciesTest is Test {
         IdentityTypes.IdentityRecordInput memory input = _defaultIdentityInput();
         input.metadataURI = string(new bytes(32_768));
         _setIdentityRecord(PERSON_ID, input);
-        // A later transaction starts with cold storage; reading the full URI would exceed the callback budget.
+        // A full URI read from cold storage would exceed the callback budget.
         vm.cool(address(identityRegistry));
         _increaseStake(PERSON_ID, 1);
         assertTrue(electorateRegistry.isReady());
@@ -216,7 +216,7 @@ contract IdentityStakePoliciesTest is Test {
         assertEq(policy.unstakePortion(type(uint208).max), uint256(type(uint208).max) * maximumPeriod / policy.YEAR());
     }
 
-    function test_IdentityRegistry_EmitsAuditEventsAndStoresWalletLink() public {
+    function test_IdentityRegistry_EmitsIdentityUpdatesAndStoresWalletLink() public {
         IdentityTypes.IdentityRecordInput memory input = _defaultIdentityInput();
 
         vm.expectEmit(true, false, false, true, address(identityRegistry));
@@ -297,7 +297,7 @@ contract IdentityStakePoliciesTest is Test {
         assertTrue(identityRegistry.hasActiveWalletLink(WALLET));
     }
 
-    /// @notice H2: one active wallet per person, but revoke-then-activate migration is allowed.
+    /// @notice A person may activate a different wallet only after revoking their current one.
     function test_IdentityRegistry_RejectsSecondActiveWalletButAllowsMigration() public {
         _setIdentityRecord(PERSON_ID, _defaultIdentityInput());
         _setWalletLink(PERSON_ID, WALLET, IdentityTypes.WalletLinkStatus.Active);
@@ -311,7 +311,7 @@ contract IdentityStakePoliciesTest is Test {
         _setWalletLink(PERSON_ID, WALLET, IdentityTypes.WalletLinkStatus.Active);
         assertEq(identityRegistry.activeWalletCountOf(PERSON_ID), 1);
 
-        // Migration: revoke the old wallet first, then activate the new one.
+        // Revoke the old wallet before activating the new one.
         _setWalletLink(PERSON_ID, WALLET, IdentityTypes.WalletLinkStatus.Revoked);
         assertEq(identityRegistry.activeWalletCountOf(PERSON_ID), 0);
         _setWalletLink(PERSON_ID, WALLET_TWO, IdentityTypes.WalletLinkStatus.Active);
@@ -320,6 +320,26 @@ contract IdentityStakePoliciesTest is Test {
         assertTrue(identityRegistry.hasActiveWalletLink(WALLET_TWO));
         assertFalse(identityRegistry.hasActiveWalletLink(WALLET));
         assertEq(identityRegistry.activeWalletOf(PERSON_ID), WALLET_TWO);
+    }
+
+    function test_PendingWalletDoesNotCountOrDisplaceItsActiveReplacement() public {
+        _registerCitizen(PERSON_ID, WALLET, MINIMUM_CITIZEN_STAKE);
+        _setWalletLink(PERSON_ID, WALLET, IdentityTypes.WalletLinkStatus.Pending);
+        assertEq(identityRegistry.activeWalletCountOf(PERSON_ID), 0);
+        assertEq(identityRegistry.activeWalletOf(PERSON_ID), address(0));
+        (uint256 citizens, uint256 power) = electorateRegistry.snapshot();
+        assertEq(citizens, 0);
+        assertEq(power, 0);
+
+        _setWalletLink(PERSON_ID, WALLET_TWO, IdentityTypes.WalletLinkStatus.Active);
+        vm.expectRevert(abi.encodeWithSelector(IIdentityRegistry.PersonAlreadyHasActiveWallet.selector, PERSON_ID));
+        _setWalletLink(PERSON_ID, WALLET, IdentityTypes.WalletLinkStatus.Active);
+        _setWalletLink(PERSON_ID, WALLET, IdentityTypes.WalletLinkStatus.Revoked);
+        assertEq(identityRegistry.activeWalletOf(PERSON_ID), WALLET_TWO);
+        assertEq(identityRegistry.activeWalletCountOf(PERSON_ID), 1);
+        (citizens, power) = electorateRegistry.snapshot();
+        assertEq(citizens, 1);
+        assertEq(power, MINIMUM_CITIZEN_STAKE);
     }
 
     function test_StakeRegistry_RequiresAuthorizedModule() public {
@@ -404,7 +424,7 @@ contract IdentityStakePoliciesTest is Test {
         assertEq(votingPowerPolicy.votingPower(WALLET), 0);
     }
 
-    /// @notice Security property: one unstake releases the 30-day portion and suspends voting during welfare.
+    /// @notice One unstake releases the 30-day share and suspends voting during welfare.
     function test_Unstake_ReleasesDiscretePortionAndSuspendsVotingDuringWelfare() public {
         _registerCitizen(PERSON_ID, WALLET, 7_300);
 
@@ -426,7 +446,7 @@ contract IdentityStakePoliciesTest is Test {
         assertEq(stakeRegistry.activeStakeOf(PERSON_ID), 7_240);
         assertEq(stakeRegistry.getStakeRecord(PERSON_ID).totalUnstaked, 60);
 
-        // While in welfare: voting suspended and a second unstake reverts.
+        // During welfare the person cannot vote or unstake again.
         assertTrue(stakeRegistry.isInWelfare(PERSON_ID));
         assertEq(stakeRegistry.welfareUntilOf(PERSON_ID), welfareUntil);
         assertFalse(citizenEligibilityPolicy.isCitizenInGoodStanding(WALLET));
@@ -437,7 +457,7 @@ contract IdentityStakePoliciesTest is Test {
         vm.prank(address(stakeAuthority));
         stakeRegistry.unstake(PERSON_ID);
 
-        // After welfare elapses: rights restored and unstake works again.
+        // Voting and unstaking resume at expiry.
         vm.warp(welfareUntil);
         assertFalse(stakeRegistry.isInWelfare(PERSON_ID));
         assertTrue(citizenEligibilityPolicy.isCitizenInGoodStanding(WALLET));

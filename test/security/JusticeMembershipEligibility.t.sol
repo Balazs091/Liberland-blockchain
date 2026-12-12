@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 import {ConstitutionKernel} from "../../contracts/core/ConstitutionKernel.sol";
@@ -255,7 +255,7 @@ contract JusticeMembershipEligibilityTest is Test {
         }
         for (uint256 i = 1; i <= 33; ++i) {
             stake.unstake(bytes32(i));
-            // Every real source callback receives its fixed 500k budget; no manual catch-up is needed.
+            // Each callback has 500,000 gas to update the roll without a separate catch-up call.
             assertTrue(electorate.isReady());
         }
         _assertCount(0);

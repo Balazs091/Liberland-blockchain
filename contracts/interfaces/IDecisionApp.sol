@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {DecisionTypes} from "../types/DecisionTypes.sol";
 import {OfficeTypes} from "../types/OfficeTypes.sol";
@@ -156,9 +156,8 @@ interface IDecisionApp {
         string calldata metadataURI
     ) external;
 
-    /// @notice Opens a Congress decision to create a new government office or ministry. On majority approval the
-    ///         office is registered with the given kind, name, and admin, letting the polity add offices after
-    ///         genesis without redeploying the office bootstrap authority.
+    /// @notice Proposes a new government office or ministry. After majority approval, execution registers
+    ///         the office with the specified kind, name and admin.
     /// @param decisionId The unique decision identifier.
     /// @param officeId The identifier of the new office to create; must not already exist.
     /// @param kind The office kind that determines the admin's operational powers.
@@ -176,9 +175,8 @@ interface IDecisionApp {
         string calldata metadataURI
     ) external;
 
-    /// @notice Opens a Congress decision to fund a ministry/office balance in the MinistryTreasury. On majority
-    ///         approval the source wallet's tokens are pulled and credited to the office's balance. Congress-gated
-    ///         so the regular money flow is not subject to citizen-referendum friction.
+    /// @notice Proposes funding an office in MinistryTreasury. Execution requires Congress approval and
+    ///         authorization from the source wallet.
     /// @param decisionId The unique decision identifier.
     /// @param officeId The office/ministry to credit; must already exist.
     /// @param source The wallet funding the ministry; must approve this app for the amount before execution.

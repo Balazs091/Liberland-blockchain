@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 
@@ -17,8 +17,7 @@ import {IdentityTypes} from "../../contracts/types/IdentityTypes.sol";
 import {OfficeTypes} from "../../contracts/types/OfficeTypes.sol";
 
 /// @title IdentityAppTest
-/// @notice Covers the standing IdentityApp: office-gated lifecycle, caller-initiated renunciation, and the
-///         timelocked, office-approved single-wallet migration that preserves person-keyed stake.
+/// @notice Checks office permissions, renunciation and wallet changes that preserve a person's stake.
 contract IdentityAppTest is Test {
     uint64 internal constant MIGRATION_DELAY = 2 days;
     bytes32 internal constant IDENTITY_OFFICE_ID = keccak256("office.identity");
@@ -64,7 +63,7 @@ contract IdentityAppTest is Test {
         kernel.bootstrapSetModule(KernelModuleIds.IDENTITY_REGISTRY_AUTHORITY, address(identityApp));
         kernel.bootstrapSetModule(KernelModuleIds.IDENTITY_REGISTRY, address(identityRegistry));
         kernel.bootstrapSetModule(KernelModuleIds.STAKE_REGISTRY, address(stakeRegistry));
-        // The test contract seeds "genesis" stake directly to prove staked LLM follows personId across migration.
+        // Seed stake directly to check that it stays with the person across a wallet change.
         kernel.bootstrapSetModule(KernelModuleIds.STAKE_REGISTRY_AUTHORITY, address(this));
         kernel.bootstrapSetModule(KernelModuleIds.LLM_STAKING_VAULT, address(this));
         kernel.bootstrapSetModule(KernelModuleIds.OFFICE_REGISTRY, address(officeRegistry));
@@ -78,7 +77,7 @@ contract IdentityAppTest is Test {
         kernel.disableBootstrapAuthority();
     }
 
-    // --- Constructor -----------------------------------------------------------------------------------------
+    // Constructor
 
     function test_Constructor_StoresImmutables() public view {
         assertEq(identityApp.identityRegistry(), address(identityRegistry));
@@ -116,7 +115,7 @@ contract IdentityAppTest is Test {
         new IdentityApp(address(identityRegistry), address(officeRegistry), IDENTITY_OFFICE_ID, overMaximum);
     }
 
-    // --- A. Office-gated onboarding / management -------------------------------------------------------------
+    // Office permissions and onboarding
 
     function test_OfficeAdmin_RegistersLinksAndSetsCitizenshipPostGenesis() public {
         _registerCitizen(PERSON_A, WALLET_A, _citizenInput());
@@ -128,7 +127,7 @@ contract IdentityAppTest is Test {
             uint256(IdentityTypes.CitizenshipStatus.Citizen)
         );
 
-        // Direct adverse edits are no longer an admin power.
+        // An administrator cannot directly impose an adverse change.
         vm.prank(IDENTITY_ADMIN);
         vm.expectRevert(abi.encodeWithSelector(IIdentityApp.UseCivicChangeProcedure.selector, PERSON_A));
         identityApp.setCitizenship(PERSON_A, IdentityTypes.CitizenshipStatus.Suspended);
@@ -163,7 +162,7 @@ contract IdentityAppTest is Test {
         identityApp.setCitizenship(PERSON_A, IdentityTypes.CitizenshipStatus.Citizen);
     }
 
-    // --- B. Citizen self-renunciation ------------------------------------------------------------------------
+    // Voluntary renunciation
 
     function test_RenounceCitizenship_SetsNonePreservesFieldsAndKeepsWalletLink() public {
         _registerCitizen(PERSON_A, WALLET_A, _citizenInput());
@@ -182,7 +181,7 @@ contract IdentityAppTest is Test {
         assertEq(uint256(record.ageClass), uint256(IdentityTypes.AgeClass.Adult));
         assertFalse(record.correctionFlag);
         assertFalse(record.finalSuspension);
-        // Wallet link intact so the person can still unstake their LLM.
+        // The wallet stays linked so the person can unstake their LLM.
         assertTrue(identityRegistry.hasActiveWalletLink(WALLET_A));
         assertEq(identityRegistry.resolveWalletToPersonId(WALLET_A), PERSON_A);
     }
@@ -205,7 +204,7 @@ contract IdentityAppTest is Test {
     function test_RenounceCitizenship_IsCallerControlledAndOfficeCannotForceIt() public {
         _registerCitizen(PERSON_A, WALLET_A, _citizenInput());
 
-        // The office cannot force a citizen to renounce: renounce always acts on the caller's own wallet.
+        // Only the holder of the active wallet can renounce.
         vm.prank(IDENTITY_ADMIN);
         vm.expectRevert(
             abi.encodeWithSelector(IIdentityApp.NotRenounceableCitizen.selector, IDENTITY_ADMIN, bytes32(0))
@@ -219,7 +218,7 @@ contract IdentityAppTest is Test {
             uint256(IdentityTypes.CitizenshipStatus.None)
         );
 
-        // Reinstatement requires the two-officer civic process; the onboarding shortcut cannot be reused.
+        // Reinstatement requires two officers. The onboarding process cannot restore citizenship.
         vm.prank(OUTSIDER);
         vm.expectRevert(
             abi.encodeWithSelector(IIdentityApp.UnauthorizedIdentityOfficer.selector, OUTSIDER, IDENTITY_OFFICE_ID)
@@ -248,7 +247,7 @@ contract IdentityAppTest is Test {
         );
     }
 
-    // --- C. Timelocked, office-approved wallet migration -----------------------------------------------------
+    // Wallet migration
 
     function test_WalletMigration_HappyPathPreservesStakeAndOneActiveWallet() public {
         _registerCitizen(PERSON_A, WALLET_A, _citizenInput());
@@ -265,7 +264,7 @@ contract IdentityAppTest is Test {
         vm.expectRevert(abi.encodeWithSelector(IIdentityApp.MigrationNotApproved.selector, PERSON_A));
         identityApp.finalizeWalletMigration(PERSON_A);
 
-        // Approval by a clerk (admin-or-clerk gate) starts the timelock.
+        // Approval by an administrator or clerk starts the timelock.
         bytes32 requestId = _acceptMigration(PERSON_A, WALLET_B);
         vm.prank(IDENTITY_CLERK);
         identityApp.approveWalletMigration(PERSON_A, requestId);
@@ -277,7 +276,7 @@ contract IdentityAppTest is Test {
         vm.expectRevert(abi.encodeWithSelector(IIdentityApp.MigrationDelayNotElapsed.selector, PERSON_A, readyAt));
         identityApp.finalizeWalletMigration(PERSON_A);
 
-        // Finalize after the delay is callable by anyone and swaps the active wallet A -> B.
+        // After the delay, anyone can complete the switch from wallet A to wallet B.
         vm.warp(readyAt);
         vm.expectEmit(true, true, true, true, address(identityApp));
         emit WalletMigrationFinalized(PERSON_A, WALLET_A, WALLET_B, uint64(block.timestamp));
@@ -291,7 +290,7 @@ contract IdentityAppTest is Test {
             uint256(identityRegistry.getWalletLink(WALLET_A).status), uint256(IdentityTypes.WalletLinkStatus.Revoked)
         );
         assertEq(identityRegistry.activeWalletCountOf(PERSON_A), 1);
-        // Staked LLM followed the personId, untouched by the wallet swap.
+        // Stake remains with the same person.
         assertEq(stakeRegistry.activeStakeOf(PERSON_A), 10_000);
         assertFalse(identityApp.getWalletMigration(PERSON_A).exists);
     }
@@ -321,7 +320,7 @@ contract IdentityAppTest is Test {
         vm.expectRevert(abi.encodeWithSelector(IIdentityApp.WalletNotLinked.selector, OUTSIDER));
         identityApp.requestWalletMigration(WALLET_B);
 
-        // First request succeeds; a second pending request for the same person reverts.
+        // Only one request may remain pending per person.
         vm.prank(WALLET_A);
         identityApp.requestWalletMigration(WALLET_B);
         vm.prank(WALLET_A);
@@ -384,7 +383,7 @@ contract IdentityAppTest is Test {
         identityApp.finalizeWalletMigration(PERSON_A);
 
         assertEq(identityRegistry.activeWalletCountOf(PERSON_A), 1);
-        // Re-activating the revoked old wallet while the new wallet is active must revert (no 2 active wallets).
+        // The old wallet cannot be reactivated while the new wallet is active.
         vm.prank(IDENTITY_ADMIN);
         vm.expectRevert(abi.encodeWithSelector(IIdentityApp.InitialWalletOnly.selector, PERSON_A));
         identityApp.linkWallet(PERSON_A, WALLET_A, IdentityTypes.WalletLinkStatus.Active);
@@ -678,8 +677,9 @@ contract IdentityAppTest is Test {
 
     function test_CivicReviewerCanWithdrawApproval() public {
         bytes32 id = _openAppeal();
-        vm.startPrank(civicReview.reviewerAt(0));
+        vm.startPrank(civicReview.reviewerAt(4));
         civicReview.castRulingVote(PERSON_A, id, true, keccak256("ruling"), true);
+        assertEq(civicReview.rulingSupport(PERSON_A, id, true, keccak256("ruling")), 1);
         civicReview.castRulingVote(PERSON_A, id, true, keccak256("ruling"), false);
         vm.stopPrank();
         assertEq(civicReview.rulingSupport(PERSON_A, id, true, keccak256("ruling")), 0);
@@ -772,7 +772,7 @@ contract IdentityAppTest is Test {
         civicReview.executeRuling(PERSON_A, id, uphold, keccak256("ruling"));
     }
 
-    // --- helpers ---------------------------------------------------------------------------------------------
+    // Helpers
 
     function _registerCitizen(bytes32 personId, address wallet, IdentityTypes.IdentityRecordInput memory input)
         internal

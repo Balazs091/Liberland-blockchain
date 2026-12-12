@@ -473,6 +473,17 @@
   },
   {
     "type": "error",
+    "name": "ActionNotFound",
+    "inputs": [
+      {
+        "name": "actionId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "InvalidPolicy",
     "inputs": [
       {

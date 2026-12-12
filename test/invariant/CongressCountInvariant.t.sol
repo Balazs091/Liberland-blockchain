@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 import {CongressElectionApp} from "../../contracts/apps/CongressElectionApp.sol";
@@ -152,7 +152,7 @@ contract CongressCountHandler is Test {
         vm.roll(block.number + 1);
     }
 
-    /// @notice Returns whether the canonical registry, rather than merely a successful chunk, is finalized.
+    /// @notice Returns whether the registry has finalized the whole election.
     function finished() public view returns (bool) {
         return registry.getCycle(cycleId).status == ElectionTypes.ElectionStatus.Finalized;
     }

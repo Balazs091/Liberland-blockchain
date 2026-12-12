@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {ISenateSeatRegistry} from "../interfaces/ISenateSeatRegistry.sol";
 import {KernelModule} from "../base/KernelModule.sol";

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 
@@ -260,7 +260,7 @@ contract LandRegistryInvariantTest is Test {
         targetContract(address(handler));
     }
 
-    /// @notice Proves every known parcel retains revision, version, transaction, and source-document provenance.
+    /// @notice Each parcel keeps its revision, version, transaction and source-document history.
     function invariant_ParcelVersionsAlwaysRetainCompleteProvenance() public view {
         for (uint256 slot = 0; slot < RECORD_SLOTS; ++slot) {
             bytes32 parcelId = handler.parcelIdFor(slot);
@@ -277,7 +277,7 @@ contract LandRegistryInvariantTest is Test {
         }
     }
 
-    /// @notice Proves each parcel has at most one active title and both lookup directions agree.
+    /// @notice Each parcel has at most one active title and both lookup directions must agree.
     function invariant_EachParcelHasAtMostOneConsistentActiveTitle() public view {
         for (uint256 parcelSlot = 0; parcelSlot < RECORD_SLOTS; ++parcelSlot) {
             bytes32 parcelId = handler.parcelIdFor(parcelSlot);
@@ -301,7 +301,7 @@ contract LandRegistryInvariantTest is Test {
         }
     }
 
-    /// @notice Proves each parcel's active-encumbrance count matches its canonical fixture record.
+    /// @notice The active encumbrance count must match the parcel's record in the fixture.
     function invariant_EncumbranceCountsMatchActiveRecords() public view {
         for (uint256 slot = 0; slot < RECORD_SLOTS; ++slot) {
             bytes32 parcelId = handler.parcelIdFor(slot);

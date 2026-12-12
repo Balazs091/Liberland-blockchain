@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
@@ -74,9 +74,9 @@ contract DeployGenesisHarness is Deploy {
         _companyRegistryOfficeAdmin = address(0xC0);
         _civicReviewers = [address(0xA001), address(0xA002), address(0xA003), address(0xA004), address(0xA005)];
 
-        // System money is ERC20: genesis wiring needs a deployed LLM token plus the treasury spending asset set.
+        // Genesis requires a deployed LLM token and a treasury spending asset.
         _llmTokenAddress = address(new LiberlandMerit(address(this), 100_000 * 1e18));
-        // Local test double at the canonical address; this is not a mainnet USDC fork or code attestation.
+        // Install a local token double at the canonical USDC address. This fixture uses no mainnet fork.
         vm.etch(EthereumMainnetParameters.USDC_TOKEN, address(new MockUSDC()).code);
         address usdcToken = EthereumMainnetParameters.USDC_TOKEN;
         _usdcTokenAddress = usdcToken;
@@ -294,7 +294,7 @@ contract DeployGenesisTest is Test {
     function test_ProductionTokenPreflightPinsUsdcAndRejectsInvalidConfiguration() public {
         DeployGenesisHarness harness = new DeployGenesisHarness();
         LiberlandMerit merit = new LiberlandMerit(address(this), 100_000 * 1e18);
-        // Forge's environment is process-global; mutation cases run sequentially to avoid cross-test races.
+        // Run the cases sequentially because Forge shares environment variables across tests.
         vm.setEnv("LLM_TOKEN", vm.toString(address(merit)));
         vm.setEnv("USDC_TOKEN", vm.toString(EthereumMainnetParameters.USDC_TOKEN));
         vm.etch(EthereumMainnetParameters.USDC_TOKEN, address(new MockUSDC()).code);
@@ -366,13 +366,21 @@ contract DeployGenesisTest is Test {
 
         _assertProductionLendingParameters(harness);
         _assertProductionUpgradeTopology(harness);
-        // Both profiles share process-global environment keys, so rehearse them sequentially in this test.
+        // Both profiles share environment variables, so run them in sequence.
         _assertJusticeGenesisProfile();
     }
 
     function _assertProductionUpgradeTopology(DeployGenesisHarness harness) private {
         Deploy.Deployment memory deployment = harness.snapshotForTest();
         IConstitutionKernel kernel = IConstitutionKernel(deployment.kernel);
+        assertEq(
+            kernel.getModule(KernelModuleIds.COUNTRY_REPRESENTATIVE_ELECTIONS),
+            deployment.countryRepresentativeElections
+        );
+        assertEq(
+            uint256(kernel.moduleClass(KernelModuleIds.COUNTRY_REPRESENTATIVE_ELECTIONS)),
+            uint256(GovernanceTypes.ModuleClass.State)
+        );
         ModuleUpgradePlanRegistry plans = ModuleUpgradePlanRegistry(deployment.moduleUpgradePlanRegistry);
         assertEq(kernel.getModule(KernelModuleIds.MODULE_UPGRADE_PLAN_REGISTRY), address(plans));
         assertEq(plans.kernel(), address(kernel));
@@ -383,7 +391,7 @@ contract DeployGenesisTest is Test {
         assertTrue(deployment.referendumProposalValidator.code.length != 0);
         assertEq(deployment.referendumProposalValidator, ReferendumApp(deployment.referendumApp).proposalValidator());
 
-        // Plan publication remains permissionless after sealing; it grants no pointer-changing authority.
+        // Anyone may publish a plan after sealing. Publication does not change module pointers.
         ModuleUpgradePlanRegistry replacement = new ModuleUpgradePlanRegistry(address(kernel));
         GovernanceTypes.ModuleUpdate[] memory updates = new GovernanceTypes.ModuleUpdate[](1);
         updates[0] = GovernanceTypes.ModuleUpdate(
@@ -421,6 +429,13 @@ contract DeployGenesisTest is Test {
         Deploy.Deployment memory prepared = harness.snapshotForTest();
         Deploy.JusticeDeployment memory justice = prepared.justice;
         IConstitutionKernel kernel = IConstitutionKernel(prepared.kernel);
+        assertEq(
+            kernel.getModule(KernelModuleIds.COUNTRY_REPRESENTATIVE_ELECTIONS), prepared.countryRepresentativeElections
+        );
+        assertEq(
+            uint256(kernel.moduleClass(KernelModuleIds.COUNTRY_REPRESENTATIVE_ELECTIONS)),
+            uint256(GovernanceTypes.ModuleClass.State)
+        );
         assertTrue(justice.enabled);
         assertEq(justice.charter.rulesHash, rulesHash);
         assertEq(justice.charter.termEndsAt, termEnd);
@@ -504,7 +519,7 @@ contract DeployGenesisTest is Test {
 
     function _setGenesisEnv() private {
         _setEnv("GENESIS_CITIZEN_COUNT", "7");
-        // LLM uses standard 18 decimals; genesis stakes are base units (whole LLM * 1e18).
+        // Genesis stakes use base units. One LLM equals 1e18 units.
         _setCitizenEnv(0, PERSON_ONE_ID, WALLET_ONE, 20_000 * 1e18, keccak256("genesis-citizen-one"));
         _setCitizenEnv(1, PERSON_TWO_ID, WALLET_TWO, 7_500 * 1e18, keccak256("genesis-citizen-two"));
         _setCitizenEnv(2, PERSON_THREE_ID, WALLET_THREE, 12_000 * 1e18, keccak256("genesis-citizen-three"));

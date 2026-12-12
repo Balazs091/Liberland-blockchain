@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 /// @title IdentityTypes
 /// @notice Shared enums and structs for identity and citizenship state.
@@ -104,5 +104,22 @@ library IdentityTypes {
         bool appealResolved;
         bytes32 proposerAuthorizationId;
         bytes32 approverAuthorizationId;
+    }
+
+    /// @notice Copies all editable identity fields and sets the requested citizenship status.
+    function withCitizenship(IdentityRecord memory record, CitizenshipStatus status)
+        internal
+        pure
+        returns (IdentityRecordInput memory)
+    {
+        return IdentityRecordInput({
+            metadataHash: record.metadataHash,
+            metadataURI: record.metadataURI,
+            verificationStatus: record.verificationStatus,
+            citizenshipStatus: status,
+            ageClass: record.ageClass,
+            correctionFlag: record.correctionFlag,
+            finalSuspension: record.finalSuspension
+        });
     }
 }

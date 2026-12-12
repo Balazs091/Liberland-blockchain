@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {KernelModule} from "../base/KernelModule.sol";
 import {IActionTimelock} from "../interfaces/IActionTimelock.sol";
@@ -12,7 +12,7 @@ import {GovernanceTypes} from "../types/GovernanceTypes.sol";
 import {TreasuryTypes} from "../types/TreasuryTypes.sol";
 
 /// @title PayoutQueue
-/// @notice Audited payout request queue that reserves budgets before routing office-origin treasury actions.
+/// @notice Reserves budget for office payouts before routing requests to the treasury.
 contract PayoutQueue is IPayoutQueue, KernelModule {
     IBudgetEnvelopeRegistry private immutable _budgetEnvelopeRegistry;
 
@@ -148,11 +148,9 @@ contract PayoutQueue is IPayoutQueue, KernelModule {
         }
         if (request.approver == address(0)) revert InvalidPayoutRequest(requestId);
 
-        TreasuryTypes.BudgetEnvelope memory budgetEnvelope = _budgetEnvelopeRegistry.getBudgetEnvelope(request.budgetId);
-        if (
-            budgetEnvelope.officeId != request.officeId || budgetEnvelope.disbursementType != request.disbursementType
-                || budgetEnvelope.asset != request.asset
-        ) {
+        (bytes32 officeId, TreasuryTypes.DisbursementType disbursementType, address asset) =
+            _budgetEnvelopeRegistry.getBudgetTerms(request.budgetId);
+        if (officeId != request.officeId || disbursementType != request.disbursementType || asset != request.asset) {
             revert InvalidPayoutRequest(requestId);
         }
 

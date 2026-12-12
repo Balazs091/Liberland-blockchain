@@ -1,46 +1,39 @@
-# Current Documentation
+# Liberland EVM documentation
 
-Protocol rules, deployment guides and external audit scope. See the pinned constitutional PDF for the design source.
+For a local build, start with the [repository README](../README.md). To follow a transaction from a
+person's wallet to a recorded decision, see [User journeys](User-Journeys.md). Check which network,
+genesis profile and contract version the wallet uses before relying on any rule below.
 
-| Document | Purpose |
+## Rules and records
+
+| Guide | What it explains |
 | --- | --- |
-| [Comprehensive Review](Comprehensive-Review.md) | Governance safeguards and remaining risks |
-| [Architecture](Architecture.md) | Components, authority boundaries, custody and module evolution |
-| [Governance](Governance.md) | Current identity, appeal, public repeal, election and office rules |
-| [Upgrade and Liveness](Upgrade-And-Liveness.md) | Replaceability, dependency closure, supported custody/loan retirement and recovery limits |
-| [Protocol Parameters](Protocol-Parameters.md) | Production/demo values and units |
-| [Predeployment Review](Predeployment-Review.md) | User journeys, upgrade checks and lock risks |
-| [Governance and Recovery Review](Governance-Recovery-Review.md) | Upgrade plans, governed staging and financial exits |
-| [Recovery Plan](Recovery-Plan.md) | Upgrade inventory, rollback, incident routes and reconciliation |
-| [Complexity Review](Complexity-Review.md) | Contract changes and safeguards to preserve |
-| [Recovery Decisions](Recovery-Decisions.md) | Forwardable unresolved authority and economic choices, with options and recommendations |
-| [Release Readiness](Release-Readiness.md) | Protocol limits and launch requirements |
-| [Toolchain Upgrade](Toolchain-Upgrade.md) | Solidity 0.8.38 and pinned dependencies |
-| [Earlier Compiler Upgrade](Compiler-Upgrade.md) | Historical Solidity 0.8.37 comparison and deployment separation |
-| [Auditor Handoff](Auditor-Handoff.md) | Exact target, trust boundaries and reproduction |
-| [Publication and Audit](Publication-And-Audit.md) | Source provenance and submission requirements |
-| [Static Triage](Static-Analysis-Triage.md) | Unsuppressed detector context and review questions |
-| [External Audit Scope](Audit-Scope.md) | Independent review surface and limitations |
-| [Constitution Alignment](Constitution-Alignment.md) | Current differences from the pinned draft |
-| [Constitutional Source](constitutional-sources/README.md) | Immutable source and hash verification |
-| [User Journeys](User-Journeys.md) | Citizen, officer and elected-role workflows |
-| [Lending and Treasury](Lending-And-Treasury.md) | Custody, accounting, loans and retained risks |
-| [Land Cadastre](Land-Cadastre.md) | Legal parties, versioned records and signing schema |
-| [Production Assets](Production-Assets.md) | Fixed-supply Liberland Merit, canonical USDC and deployment provenance |
-| [Mainnet Deployment](Ethereum-Mainnet-Deployment.md) | Two-stage production setup and migration gates |
-| [Sepolia Demo](Sepolia-Demo-Deployment.md) | Original full demo, public-mint test token and seeded workflows |
-| [Sepolia Foundation](Sepolia-Foundation-Deployment.md) | Isolated fixed-supply token and synthetic restriction tests, without governance |
-| [Governed Sepolia](Sepolia-Governed-Deployment.md) | Fresh full staging profile, real voting upgrades and retained restriction orders |
-| [Frontend Checklist](../frontend-export/INTEGRATION-CHECKLIST.md) | Current integration requirements |
-| [Frontend Howto](../frontend-export/FRONTEND-HOWTO.md) | Contract calls and screen behavior |
+| [Governance](Governance.md) | Voting rights, elections, offices, legislation and appeals |
+| [Country representatives](Country-Representatives.md) | Which countries hold elections and who can vote, stand or manage the list |
+| [Justice](phase-a/JUSTICE.md) | Who signs each decision, what stays private and how a decision takes effect |
+| [Protocol parameters](Protocol-Parameters.md) | Thresholds, amounts and deadlines on mainnet and Sepolia |
+| [Lending and treasury](Lending-And-Treasury.md) | Stake, loans, reserves, budgets and payouts |
+| [Land and company records](Land-Cadastre.md) | Ownership, transfer signatures, parcel history, company directors and disputes |
+| [Constitutional source](constitutional-sources/README.md) and [alignment](Constitution-Alignment.md) | The pinned draft and differences between the draft and the contracts |
+| [Phase A](phase-a/README.md) | Design decisions, authority tables and migration proposals. Some procedures still need legal approval. |
 
-Confirm documented behavior against Solidity and verified deployed bytecode. Source changes do not upgrade deployments.
-Run `python3 scripts/check-docs.py --check-abis` from the repository root to check links, contract references and ABI parity.
+## Development and operations
 
-## Phase A design and implementation
+| Guide | What it explains |
+| --- | --- |
+| [Architecture](Architecture.md) and [system scope](System-Scope.md) | Which contracts hold records, make decisions and authorize changes |
+| [Build](Build.md) and [gas and storage](Gas-and-Storage.md) | Exact compiler inputs, dependency preparation, runtime sizes and storage compatibility |
+| [Public functions](review/PUBLIC-API-INVENTORY.csv) | Contract names, function signatures and four-byte selectors |
+| [Release verification](Release-Verification.md) | How to reproduce a build and run the complete checks |
+| [Lifecycle checks](Lifecycle-Checks.md) and [static analysis](Static-Analysis.md) | Cases to exercise and how to interpret Slither reports |
+| [Upgrades](Upgrade-And-Liveness.md) | What a replacement can change and which dependencies can block it |
+| [Recovery plan](Recovery-Plan.md) and [open decisions](Recovery-Decisions.md) | Procedures available now and additional powers that would need approval |
+| [Frontend checklist](../frontend-export/INTEGRATION-CHECKLIST.md) and [contract calls](../frontend-export/FRONTEND-HOWTO.md) | Matching addresses to ABIs and handling wallet requests |
 
-The [Phase A package](phase-a/README.md) records the proposed collective citizenship, membership, recovery,
-financial and land procedures, alongside implemented foundation components. It includes the authority map,
-interfaces, migration plan and unresolved legal inputs. Check each component's implementation status before
-treating a workflow sketch as a callable feature. The current-behavior documents above describe the shared protocol;
-[Release Readiness](Release-Readiness.md) records deployment requirements.
+## Deployments
+
+- [Mainnet](Ethereum-Mainnet-Deployment.md) requires [production assets](Production-Assets.md),
+  approved genesis inputs and [release sign-off](Release-Readiness.md).
+- [Governed Sepolia](Sepolia-Governed-Deployment.md) supports votes, upgrades and rollback with synthetic accounts.
+- [Sepolia foundation](Sepolia-Foundation-Deployment.md) isolates the token and membership registry.
+- [Sepolia demo](Sepolia-Demo-Deployment.md) records the public deployment and explains how to set up a new demo.

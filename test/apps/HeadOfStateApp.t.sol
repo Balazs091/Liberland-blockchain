@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 
@@ -15,9 +15,8 @@ import {SenateSeatRegistry} from "../../contracts/registries/SenateSeatRegistry.
 import {IdentityTypes} from "../../contracts/types/IdentityTypes.sol";
 
 /// @title HeadOfStateAppTest
-/// @notice Covers the Senate-elected Head of State: seat-based majority election, occupancy-nonce ballot binding,
-///         term expiry by passage of time, Vice President appointment constraints, resignation succession, and the
-///         standing authority that keeps elections runnable after genesis bootstrap is disabled.
+/// @notice Checks Senate elections, term expiry, Vice President appointments and succession.
+///         A ballot is valid only for the seat occupancy under which the senator cast it.
 contract HeadOfStateAppTest is Test {
     uint64 internal constant PRESIDENT_TERM = 1825 days;
 
@@ -75,7 +74,7 @@ contract HeadOfStateAppTest is Test {
         assertEq(senateSeatRegistry.occupiedSeatCount(), 5);
     }
 
-    function test_Audit_PresidencyNonceChangesAcrossVacancyAndReelection() public {
+    function test_PresidencyNonceChangesAcrossVacancyAndReelection() public {
         _electPresident(SENATOR_ONE);
         uint64 firstPresidency = presidentRegistry.presidencyNonce();
         vm.prank(SENATOR_ONE);
@@ -85,7 +84,7 @@ contract HeadOfStateAppTest is Test {
         assertEq(presidentRegistry.presidencyNonce(), firstPresidency + 2);
     }
 
-    function test_Audit_PresidentCandidateIdentityCannotChangeUnderVotes() public {
+    function test_PresidentCandidateIdentityCannotChangeUnderVotes() public {
         _vote(0, SENATOR_ONE, SENATOR_ONE);
         _vote(1, SENATOR_TWO, SENATOR_ONE);
         _vote(2, SENATOR_THREE, SENATOR_ONE);
@@ -175,7 +174,7 @@ contract HeadOfStateAppTest is Test {
         vm.expectRevert(abi.encodeWithSelector(IHeadOfStateApp.PresidentAlreadyInTerm.selector, SENATOR_ONE));
         headOfStateApp.electPresident(SENATOR_TWO);
 
-        // The term ends purely by passage of time; a fresh majority can then elect the challenger.
+        // A new majority can elect the challenger once the term ends.
         vm.warp(termEnd);
         assertFalse(presidentRegistry.isPresidentInTerm());
         _vote(0, SENATOR_ONE, SENATOR_TWO);
@@ -202,7 +201,7 @@ contract HeadOfStateAppTest is Test {
         vm.expectRevert(abi.encodeWithSelector(IHeadOfStateApp.NotSeatHolder.selector, uint32(0), OUTSIDER));
         headOfStateApp.voteForPresident(0, SENATOR_ONE);
 
-        // A Senator may only vote the seat they actually hold.
+        // Senators can vote only for seats they hold.
         vm.prank(SENATOR_TWO);
         vm.expectRevert(abi.encodeWithSelector(IHeadOfStateApp.NotSeatHolder.selector, uint32(0), SENATOR_TWO));
         headOfStateApp.voteForPresident(0, SENATOR_ONE);
@@ -302,7 +301,7 @@ contract HeadOfStateAppTest is Test {
         vm.prank(SENATOR_ONE);
         headOfStateApp.appointVicePresident(1, SENATOR_THREE, PID_THREE);
 
-        // Resign partway through the term; the first-sworn VP succeeds for the SAME (remaining) term.
+        // After resignation, the first Vice President sworn in serves the remainder of the term.
         vm.warp(termStart + 100 days);
         vm.prank(SENATOR_ONE);
         headOfStateApp.resignPresident();
@@ -344,19 +343,18 @@ contract HeadOfStateAppTest is Test {
     }
 
     function test_PostGenesisBootstrapDisabled_ElectionStillRuns() public {
-        // Genesis path: the bootstrap authority (this test) seeds an initial President with a term.
+        // The bootstrap authority appoints the first President.
         uint64 genesisStart = uint64(block.timestamp);
         presidentRegistry.setPresident(
             SENATOR_ONE, PID_ONE, keccak256("genesis-mandate"), genesisStart, genesisStart + PRESIDENT_TERM
         );
         assertEq(presidentRegistry.currentPresident(), SENATOR_ONE);
 
-        // Freeze the setup: disable the kernel bootstrap authority, exactly as production genesis does.
+        // Disable the kernel's bootstrap authority.
         kernel.disableBootstrapAuthority();
         assertEq(kernel.bootstrapAuthority(), address(0));
 
-        // The former bootstrap authority can no longer write the President registry directly,
-        // but the standing HeadOfStateApp authority remains the sole live writer.
+        // Only HeadOfStateApp can now update the President registry.
         vm.expectRevert(
             abi.encodeWithSelector(IPresidentRegistry.UnauthorizedPresidentRegistryCaller.selector, address(this))
         );
@@ -364,7 +362,7 @@ contract HeadOfStateAppTest is Test {
             SENATOR_TWO, PID_TWO, keccak256("x"), genesisStart, genesisStart + PRESIDENT_TERM
         );
 
-        // The genesis term ends by passage of time; the Senate then elects a successor through the standing authority.
+        // At term expiry, the Senate can elect a successor.
         vm.warp(genesisStart + PRESIDENT_TERM);
         _vote(0, SENATOR_ONE, SENATOR_TWO);
         _vote(1, SENATOR_TWO, SENATOR_TWO);

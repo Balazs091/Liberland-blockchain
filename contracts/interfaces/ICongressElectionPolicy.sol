@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 /// @title ICongressElectionPolicy
 /// @notice Policy interface for Congress election eligibility, weighting, and bounded cycle configuration.
@@ -20,8 +20,8 @@ interface ICongressElectionPolicy {
     /// @return seats The configured runner-up count.
     function runnerUpCount() external view returns (uint32 seats);
 
-    /// @notice Returns the maximum number of active candidates permitted in one cycle.
-    /// @return count The configured candidate cap.
+    /// @notice Returns the active candidate limit per cycle.
+    /// @return count Zero for open admission.
     function maxCandidateCount() external view returns (uint32 count);
 
     /// @notice Returns the minimum active stake required to stand as a bonded Congress candidate.
@@ -64,6 +64,12 @@ interface ICongressElectionPolicy {
     /// @param blockNumber The electorate and stake checkpoint block.
     /// @return weight The historical ballot weight.
     function votingWeightAt(address wallet, uint48 blockNumber) external view returns (uint256 weight);
+
+    /// @notice Returns the ballot weight, positive candidate cap and negative budget for one snapshot.
+    function ballotLimitsAt(address wallet, uint48 blockNumber)
+        external
+        view
+        returns (uint256 weight, uint32 maxPositive, uint256 maxNegative);
 
     /// @notice Returns the maximum number of positively allocated candidates permitted in a ballot.
     /// @return count The maximum number of positive ballot targets.

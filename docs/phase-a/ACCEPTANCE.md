@@ -1,29 +1,31 @@
 # Phase A acceptance and implementation gates
 
-These 3 November 2026 acceptance criteria use baseline `dd0005c15d20754c50a0495cf6d48298b795e1a4`.
-The architecture recommendations were accepted for development. Apply the relevant criteria to each release
-and review later Justice decisions against these earlier scenarios. [Justice procedures](JUSTICE.md)
+These scenarios record the 3 November 2026 design against source
+`dd0005c15d20754c50a0495cf6d48298b795e1a4`. They include alternatives that the project did not
+adopt. For the current rules, see [Justice procedures](JUSTICE.md). In particular, recovery follows
+the person across wallet changes, compensation uses voluntary deposits and land adjudication remains
+deferred. Apply only the scenarios relevant to the selected profile.
 
-## Deliverable status
+## Scope on 3 November
 
 | Work | 3 November scope | Release requirement |
 | --- | --- | --- |
 | Source baseline | October baseline and November foundation source | Review final release diff and reproducible build |
-| Architecture | Recommendations accepted; limited foundation implemented | Exact legal inputs and S01–S07 integration closure for affected slices |
+| Architecture | Recommendations accepted; limited foundation implemented | Confirm applicable legal inputs and S01–S07 checks for each workflow |
 | Authority map | Original source, new foundation gates and future workflows separated | Verify actual release deployment and independent controller arrangements |
 | Interfaces | Actual token/restriction APIs and internal primitives; future typed workflow sketches | Exact legal parameters, writer and consumer integration |
 | Genesis / conditional migration | Fresh mainnet genesis, manifest template and synthetic fixture | Actual genesis records, mapping, manifest commitment, workflow setup and full release rehearsal |
 | Legal rules | All recommendations accepted; remaining concrete inputs listed by L ID | Full governing texts, exact tables and authority/effective-date evidence |
 | Gas/algorithm proof | Reference models, restriction-registry tests and isolated cold-state primitive benchmarks | Legal allocation/mapping choices, integrated bounded progress and growth evidence |
 
-## Foundation scope on 3 November
+## Foundation contracts
 
 The foundation covered fixed supply, independent restrictions, module classification and USDC configuration.
 The legacy localhost fixture uses seven synthetic citizens and a mock USDC at the canonical address. It exercises
 preparation, completion and bootstrap retirement. The restriction registry was separate at that stage. The Justice
 profile adds the standing writer, case decisions and electorate integration. [Engineering progress](ENGINEERING-PROGRESS.md)
 
-## Worked specification vectors
+## Scenarios
 
 | ID | Given and action | Required result | Dependencies |
 | --- | --- | --- | --- |
@@ -66,19 +68,23 @@ profile adds the standing writer, case decisions and electorate integration. [En
 
 ## Algorithm and gas evidence
 
-For S01–S07, provide reference models, independently derived outcomes, adversarial boundary vectors and complexity bounds.
-Verify each required integration as well as its isolated components.
+For S01–S07, compare each workflow with a reference model and independently calculated outcomes.
+Measure persisted state from a cold start at the largest supported sizes. Cover the three-person case,
+Congress fallback, all 100 Senate seats with distinct and repeated holders, exhausted rosters, overlapping
+orders, five-right insertion and relief, expiry backlogs and failed or underfunded 500,000-gas callbacks.
+Include failed writes after receipt consumption, the largest parcel group, multiple claim cutoffs and
+migration batches where applicable.
 
-Future implementation benchmarks must cover cold persisted state and maximum supported sizes: three-person case; Congress fallback; 100 Senate seats with distinct and duplicate people; exhausted rota; many historical orders; five-right insertion/stay/removal; expiry backlog; underfunded/failing 500,000-gas source callback; receipt consumption with failed downstream write; maximum parcel set; many claim cutoffs and migration leaves.
-
-Test bounded progress independently of successful completion. Record non-vacuity counters for borrowing, repayment, liquidation, bad-debt handling, overlap/expiry, denied effects and interrupted migration. Retain the existing complete regression suite. Reject unbounded cleanup and prove consumed IDs, custody and snapshots remain correct between batches.
+Record how often each operation runs, including borrowing, repayment, liquidation, bad debt, overlapping
+orders, expiry, rejected decisions and interrupted migration. Between batches, check that work advances
+and that consumed IDs, custody and snapshots remain correct. Keep the full regression suite.
 
 ## Review and implementation approval
 
-Each feature's review record must identify exact source/doc hashes, resolved L/S items, approved interface/effect schema, required operational services and independent reviewers. Proposed roles must be assigned to actual people by the project; this package does not appoint them.
+Each feature's review record must identify exact source/doc hashes, resolved L/S items, approved interface/effect schema, required operational services and independent reviewers. Assign each responsibility to a named person.
 
 Each integration needs the exact rules and evidence it consumes. Admission can proceed separately from unresolved land remedies.
 
-Before activation, verify audited bytecode and constructor arguments, token and proxy controllers, authority retirement,
+Before activation, verify the approved bytecode and constructor arguments, token and proxy controllers, authority retirement,
 custody, snapshot certification, the applicable genesis or migration rehearsal, and the people responsible for notices,
 records and keeper calls. Obtain release approval from the competent authority.

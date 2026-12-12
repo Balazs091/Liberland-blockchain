@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 import {DeploySepoliaGoverned} from "../../scripts/DeploySepoliaGoverned.s.sol";
@@ -41,7 +41,7 @@ contract DeploySepoliaGovernedHarness is DeploySepoliaGoverned {
     }
 }
 
-/// @notice Full governed deployment and actual citizen-vote replacement, not direct kernel-authority injection.
+/// @notice Checks module replacement by citizen vote on the governed Sepolia deployment.
 contract DeploySepoliaGovernedTest is Test {
     address private constant TESTER_ONE = address(0xB101);
     address private constant TESTER_TWO = address(0xB102);
@@ -67,7 +67,7 @@ contract DeploySepoliaGovernedTest is Test {
         referenda = ReferendumApp(d.referendumApp);
         votes = ReferendumRegistry(d.referendumRegistry);
         queue = ActionTimelock(d.timelock);
-        // Live public proposals use a certified completed-block snapshot, unlike the synthetic imported examples.
+        // Public proposals require a certified snapshot from a completed block.
         vm.roll(block.number + 1);
     }
 
@@ -194,7 +194,7 @@ contract DeploySepoliaGovernedTest is Test {
         assertEq(membership.orderOf(effect.personId, effect.orderId).revision, 4);
         assertFalse(membership.isRestrictedNow(effect.personId, MembershipTypes.Right.Political));
 
-        // An expired stayed order remains revocable for a final procedural record, without resurrecting rights.
+        // An expired order under a stay can still be revoked without restoring its effects.
         vm.prank(TESTER_TWO);
         controller.revokeRestriction(effect.personId, effect.orderId, 4);
         order = membership.orderOf(effect.personId, effect.orderId);
@@ -235,7 +235,7 @@ contract DeploySepoliaGovernedTest is Test {
             )
         );
         new SepoliaGovernedMembershipController(d.identityRegistry, address(auxiliaryMembership));
-        // Valid deployment alone never grants the successor permission while the current writer is unchanged.
+        // The successor must become the registered writer before it can act.
         SepoliaGovernedMembershipController successor =
             new SepoliaGovernedMembershipController(d.identityRegistry, address(membership));
         assertFalse(successor.canSubmit(TESTER_TWO));

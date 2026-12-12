@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 
 import {ICongressCandidateRegistry} from "../interfaces/ICongressCandidateRegistry.sol";
 import {IConstitutionKernel} from "../interfaces/IConstitutionKernel.sol";
@@ -19,11 +19,10 @@ import {ElectionTypes} from "../types/ElectionTypes.sol";
 import {OfficeTypes} from "../types/OfficeTypes.sol";
 
 /// @title DecisionApp
-/// @notice Bounded Congress and ministry decisions for wallet-funded ERC20 movement, office clerk decisions, and
-///         Congress-approved creation of new government offices and ministries. Registered as the kernel
-///         DECISION_APP module pointer, the OfficeRegistry accepts it as a registry authority, which is what lets a
-///         Congress majority register new offices after the office bootstrap authority has been retired.
-contract DecisionApp is IDecisionApp, ReentrancyGuard {
+/// @notice Congress can authorize token transfers, register offices and fund ministries.
+///         Ministries can manage clerks, transfer tokens and stake LLM.
+/// @dev OfficeRegistry accepts new offices from the kernel's DECISION_APP after bootstrap.
+contract DecisionApp is IDecisionApp, ReentrancyGuardTransient {
     using SafeERC20 for IERC20;
 
     IConstitutionKernel private immutable _kernel;
@@ -298,9 +297,8 @@ contract DecisionApp is IDecisionApp, ReentrancyGuard {
             revert InvalidDecisionAction(record.action);
         }
         _requireCongressDecisionTerm(record);
-        // Re-verify support against the *current* Congress roster at execution: support from members who have since
-        // left the body no longer counts, and a backfilled seat cannot double-count with its predecessor. The bar
-        // (supportRequired) stays snapshotted from the preparing term.
+        // Recount the current Congress so a former member and their successor cannot both count.
+        // The vote threshold stays fixed at preparation.
         uint32 liveSupport = _liveCongressSupport(decisionId);
         if (liveSupport < record.supportRequired) {
             revert CongressDecisionNotApproved(decisionId, liveSupport, record.supportRequired);
@@ -325,21 +323,17 @@ contract DecisionApp is IDecisionApp, ReentrancyGuard {
             revert CongressDecisionSourceNotAuthorized(decisionId, record.source);
         }
 
-        // Effects before interactions: finalize status before any external call so a reentrant/hook-bearing
-        // token cannot re-enter while the decision is still Prepared.
+        // Mark the decision executed before calling a token that could call back.
         _markExecuted(record, msg.sender);
 
         if (action == DecisionTypes.DecisionAction.ERC20Transfer) {
             IERC20(record.token).safeTransferFrom(record.source, record.recipient, record.amount);
         } else if (action == DecisionTypes.DecisionAction.FundMinistry) {
-            // Credit the office directly: the MinistryTreasury pulls the source's approved tokens in a single
-            // transfer (this app is its gating funding authority, so only a Congress-approved decision can trigger
-            // the pull). Resolving the treasury live means a governed repoint is honored without changing this app.
+            // Resolve the current treasury at execution. It pulls approved funds directly from the source wallet.
             address ministryTreasury = _kernel.getModule(KernelModuleIds.MINISTRY_TREASURY);
             IMinistryTreasury(ministryTreasury).fund(record.officeId, record.token, record.source, record.amount);
         } else {
-            // registerOffice is a trusted intra-system call into the OfficeRegistry (no external hooks); it
-            // re-validates uniqueness and reverts if the office id was taken between preparation and execution.
+            // The registry rechecks uniqueness in case another decision already registered this office ID.
             _officeRegistry.registerOffice(record.officeId, record.officeKind, record.officeName, record.recipient);
         }
     }
@@ -567,8 +561,8 @@ contract DecisionApp is IDecisionApp, ReentrancyGuard {
 
     function _isCurrentCongressSupport(bytes32 decisionId, address member) private view returns (bool supported) {
         bytes32 voterPersonId = _congressSupports[decisionId][member];
-        return voterPersonId != bytes32(0) && _identityRegistry.hasActiveWalletLink(member)
-            && _identityRegistry.resolveWalletToPersonId(member) == voterPersonId
+        return member != address(0) && voterPersonId != bytes32(0)
+            && _identityRegistry.activeWalletOf(voterPersonId) == member
             && _congressSupportWallets[decisionId][voterPersonId] == member;
     }
 
@@ -700,9 +694,8 @@ contract DecisionApp is IDecisionApp, ReentrancyGuard {
             revert InvalidDecisionAmount(amount);
         }
 
-        // Fail fast: the funding path must be wired before a decision is prepared, so Congress cannot approve a
-        // FundMinistry decision that can never execute. getModule reverts if the treasury or the funding-authority
-        // module is unregistered; then require this app is that authority (fund() enforces the same at execution).
+        // Check the treasury and its funding authority before Congress votes. The treasury repeats the
+        // authority check at execution.
         address ministryTreasury = _kernel.getModule(KernelModuleIds.MINISTRY_TREASURY);
         if (ministryTreasury.code.length == 0) {
             revert InvalidRegistry(ministryTreasury);

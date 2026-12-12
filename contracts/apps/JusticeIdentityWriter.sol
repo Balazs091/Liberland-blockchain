@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {KernelModule} from "../base/KernelModule.sol";
 import {IIdentityRegistry} from "../interfaces/IIdentityRegistry.sol";
@@ -8,9 +8,9 @@ import {KernelModuleIds} from "../libraries/KernelModuleIds.sol";
 import {IdentityTypes} from "../types/IdentityTypes.sol";
 
 /// @title JusticeIdentityWriter
-/// @notice Sole typed identity writer when installed as the canonical registry authority.
-/// @dev The current JusticeApp decides legal cases and binds exact effects to source revisions. This contract
-///      independently checks registry ownership, permissible transitions and current wallet invariants.
+/// @notice Applies approved identity changes when registered as the identity writer.
+/// @dev JusticeApp verifies signed decisions and source revisions. This writer checks registry authority,
+///      allowed status changes and wallet links.
 contract JusticeIdentityWriter is IJusticeIdentityWriter, KernelModule {
     IIdentityRegistry private immutable _identityRegistry;
     mapping(bytes32 personId => WalletMigrationRequest request) private _walletMigrations;
@@ -51,7 +51,7 @@ contract JusticeIdentityWriter is IJusticeIdentityWriter, KernelModule {
         }
 
         IdentityTypes.IdentityRecordInput memory input =
-            _withCitizenship(record, IdentityTypes.CitizenshipStatus.Citizen);
+            IdentityTypes.withCitizenship(record, IdentityTypes.CitizenshipStatus.Citizen);
         if (record.personId == bytes32(0)) input.metadataHash = evidenceHash;
         input.verificationStatus = IdentityTypes.VerificationStatus.Verified;
         input.ageClass = ageClass;
@@ -74,7 +74,9 @@ contract JusticeIdentityWriter is IJusticeIdentityWriter, KernelModule {
         _requireJusticeAuthority();
         IdentityTypes.IdentityRecord memory record = _identityRegistry.getIdentityRecord(personId);
         if (record.citizenshipStatus != IdentityTypes.CitizenshipStatus.Revoked) revert IdentityNotRevoked(personId);
-        _identityRegistry.setIdentityRecord(personId, _withCitizenship(record, IdentityTypes.CitizenshipStatus.Citizen));
+        _identityRegistry.setIdentityRecord(
+            personId, IdentityTypes.withCitizenship(record, IdentityTypes.CitizenshipStatus.Citizen)
+        );
         emit CitizenshipRestored(personId);
     }
 
@@ -88,7 +90,7 @@ contract JusticeIdentityWriter is IJusticeIdentityWriter, KernelModule {
                 || (record.citizenshipStatus != IdentityTypes.CitizenshipStatus.Citizen
                     && record.citizenshipStatus != IdentityTypes.CitizenshipStatus.EResident)
         ) revert IdentityCannotRecognizeAdulthood(personId);
-        IdentityTypes.IdentityRecordInput memory input = _withCitizenship(record, record.citizenshipStatus);
+        IdentityTypes.IdentityRecordInput memory input = IdentityTypes.withCitizenship(record, record.citizenshipStatus);
         input.ageClass = IdentityTypes.AgeClass.Adult;
         _identityRegistry.setIdentityRecord(personId, input);
         emit AdulthoodRecognized(personId);
@@ -210,23 +212,7 @@ contract JusticeIdentityWriter is IJusticeIdentityWriter, KernelModule {
     function _changeCitizenStatus(bytes32 personId, IdentityTypes.CitizenshipStatus newStatus) private {
         IdentityTypes.IdentityRecord memory record = _identityRegistry.getIdentityRecord(personId);
         if (record.citizenshipStatus != IdentityTypes.CitizenshipStatus.Citizen) revert IdentityNotCitizen(personId);
-        _identityRegistry.setIdentityRecord(personId, _withCitizenship(record, newStatus));
-    }
-
-    function _withCitizenship(IdentityTypes.IdentityRecord memory record, IdentityTypes.CitizenshipStatus status)
-        private
-        pure
-        returns (IdentityTypes.IdentityRecordInput memory)
-    {
-        return IdentityTypes.IdentityRecordInput({
-            metadataHash: record.metadataHash,
-            metadataURI: record.metadataURI,
-            verificationStatus: record.verificationStatus,
-            citizenshipStatus: status,
-            ageClass: record.ageClass,
-            correctionFlag: record.correctionFlag,
-            finalSuspension: record.finalSuspension
-        });
+        _identityRegistry.setIdentityRecord(personId, IdentityTypes.withCitizenship(record, newStatus));
     }
 
     function _requireJusticeAuthority() private view {

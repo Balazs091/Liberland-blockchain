@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 
@@ -54,7 +54,7 @@ contract ConstantInterestRatePolicy is IInterestRatePolicy {
     }
 }
 
-/// @notice Shared deployment, citizen, and funding fixture; contains no test entrypoints.
+/// @notice Shared setup for the lending pool, citizens and supplier deposits.
 abstract contract LlmBackedUSDCFixture is Test {
     uint256 internal constant ONE_LLM = 1e18;
     uint256 internal constant MINIMUM_RETAINED_STAKE = 5_000 * ONE_LLM;
@@ -102,8 +102,8 @@ abstract contract LlmBackedUSDCFixture is Test {
         usdc = new MockUSDC();
         oraclePolicy = new FixedLlmUsdcPriceOraclePolicy(address(usdc), USDC_UNIT);
         interestRatePolicy = new KinkedInterestRatePolicy(500, 800, 10_000, 8e26);
-        // Launch risk model: 30% LTV, 40% threshold, 15% bonus, 15% reserve factor, plus an unlimited (0)
-        // per-person borrow cap for this isolated pool fixture.
+        // The fixture uses 30% LTV, a 40% liquidation threshold, a 15% bonus, a 15% reserve factor
+        // and no per-person borrow cap.
         riskParameterPolicy = new LendingRiskParameterPolicy(3_000, 4_000, 1_500, 1_500, 0);
         lendingPool = new USDCLendingPoolApp(
             address(kernel),
@@ -163,10 +163,6 @@ abstract contract LlmBackedUSDCFixture is Test {
         lendingPool.borrow(quoted);
         assertEq(lendingPool.maxBorrowable(personId), 0);
     }
-
-    /// @notice A person with no lien exits down to their own protected floor, ignoring the retained minimum.
-
-    /// @notice H2: a person cannot obtain a second active wallet, blocking cross-wallet self-liquidation.
 
     function _fundAndDeposit(address liquidityProvider, uint256 amount) internal {
         usdc.mint(liquidityProvider, amount);
@@ -387,7 +383,7 @@ contract LlmBackedUSDCTest is LlmBackedUSDCFixture {
         vm.expectRevert(abi.encodeWithSelector(LendingRiskParameterPolicy.InvalidReserveFactor.selector, uint16(6_000)));
         new LendingRiskParameterPolicy(3_000, 4_000, 1_500, 6_000, 0);
 
-        // Threshold and bonus must also be safe together: a threshold-sized debt cannot seize over 100% collateral.
+        // At the threshold, the debt plus the liquidation bonus cannot exceed collateral.
         vm.expectRevert(
             abi.encodeWithSelector(
                 LendingRiskParameterPolicy.UnsafeLiquidationParameters.selector, uint16(9_000), uint16(2_000)
@@ -397,10 +393,10 @@ contract LlmBackedUSDCTest is LlmBackedUSDCFixture {
     }
 
     function test_GovernanceRepointOfRiskPolicyRetunesLivePool() public {
-        // 30% LTV policy in setUp: 5,000 LLM surplus at 1 USDC/LLM caps borrowing at 1,500 USDC.
+        // At 1 USDC per LLM and 30% LTV, 5,000 surplus LLM allow a loan of 1,500 USDC.
         assertEq(lendingPool.maxBorrowable(BORROWER_PERSON_ID), 1_500 * USDC_UNIT);
 
-        // Governance deploys a 50% LTV policy and repoints the module; the change takes effect live on the pool.
+        // The pool uses the new 50% LTV as soon as governance replaces the policy.
         LendingRiskParameterPolicy loosenedPolicy = new LendingRiskParameterPolicy(5_000, 6_000, 1_500, 1_500, 0);
         kernel.bootstrapSetModule(KernelModuleIds.LENDING_RISK_PARAMETER_POLICY, address(loosenedPolicy));
 
@@ -437,12 +433,12 @@ contract LlmBackedUSDCTest is LlmBackedUSDCFixture {
     }
 
     function test_GovernanceCanSwapPriceOracleWithoutRedeployingPool() public {
-        // A new manual oracle priced at 2 USDC per LLM (double the launch price) is repointed by governance.
+        // Governance switches to an oracle that values one LLM at 2 USDC.
         FixedLlmUsdcPriceOraclePolicy repricedOracle = new FixedLlmUsdcPriceOraclePolicy(address(usdc), 2 * USDC_UNIT);
         kernel.bootstrapSetModule(KernelModuleIds.LLM_USDC_PRICE_ORACLE_POLICY, address(repricedOracle));
 
         assertEq(lendingPool.priceOraclePolicy(), address(repricedOracle));
-        // 5,000 LLM surplus now values at 10,000 USDC, so 30% LTV allows 3,000 USDC — read live from the new oracle.
+        // The new oracle values 5,000 LLM at 10,000 USDC. At 30% LTV that allows a 3,000 USDC loan.
         assertEq(lendingPool.maxBorrowable(BORROWER_PERSON_ID), 3_000 * USDC_UNIT);
     }
 
@@ -537,7 +533,7 @@ contract LlmBackedUSDCTest is LlmBackedUSDCFixture {
         assertEq(stakeLienRegistry.lienedStakeOf(BORROWER_PERSON_ID), 0);
         assertEq(stakeLienRegistry.minimumRetainedStake(), MINIMUM_RETAINED_STAKE);
 
-        // Because there is no lien, the 5,000 retained minimum does not bind: the floor is 0.
+        // Without a lien, the 5,000 retained minimum does not apply.
         assertEq(stakeRegistry.requiredActiveStakeFloorOf(BORROWER_PERSON_ID), 0);
         assertTrue(unstakingPolicy.canUnstake(BORROWER_PERSON_ID));
 
@@ -608,8 +604,7 @@ contract LlmBackedUSDCTest is LlmBackedUSDCFixture {
         assertEq(stakeRegistry.activeStakeOf(BORROWER_PERSON_ID), borrowerStakeBefore - seizedStake);
         assertEq(stakeRegistry.activeStakeOf(LIQUIDATOR_PERSON_ID), liquidatorStakeBefore + seizedStake);
 
-        // The liquidator's seized stake is now active stake; releasing it still runs through the
-        // discrete unstake path and starts a welfare period rather than paying out in full instantly.
+        // The liquidator receives active stake. The usual unstaking limits and welfare period apply.
         assertTrue(unstakingPolicy.canUnstake(LIQUIDATOR_PERSON_ID));
         vm.prank(address(stakeAuthority));
         (uint256 released, uint64 welfareUntil) = stakeRegistry.unstake(LIQUIDATOR_PERSON_ID);
@@ -624,7 +619,7 @@ contract LlmBackedUSDCTest is LlmBackedUSDCFixture {
         vm.prank(BORROWER);
         lendingPool.borrow(1_000 * USDC_UNIT);
 
-        // 5,000 LLM of surplus is still seizable, so liquidators must act first — no write-off is allowed yet.
+        // The pool cannot write off debt while 5,000 LLM remain available for liquidation.
         vm.expectRevert(
             abi.encodeWithSelector(IUSDCLendingPoolApp.PositionNotBadDebt.selector, BORROWER_PERSON_ID, 5_000 * ONE_LLM)
         );
@@ -635,7 +630,7 @@ contract LlmBackedUSDCTest is LlmBackedUSDCFixture {
         vm.prank(BORROWER);
         lendingPool.borrow(1_250 * USDC_UNIT);
 
-        // LLM/USDC price crashes to 0.115 USDC per LLM; governance repoints the manual oracle to the new price.
+        // Governance sets a new manual oracle price of 0.115 USDC per LLM.
         FixedLlmUsdcPriceOraclePolicy crashedOracle = new FixedLlmUsdcPriceOraclePolicy(address(usdc), 115_000);
         kernel.bootstrapSetModule(KernelModuleIds.LLM_USDC_PRICE_ORACLE_POLICY, address(crashedOracle));
 
@@ -652,7 +647,7 @@ contract LlmBackedUSDCTest is LlmBackedUSDCFixture {
         assertEq(residualDebt, 750 * USDC_UNIT);
         uint256 managedBefore = lendingPool.totalManagedAssets();
 
-        // Only the untouchable citizenship floor remains, so the residual is unrecoverable and gets written off.
+        // Only the protected floor remains. The pool can write off the remaining debt.
         (uint256 writtenOff, uint256 coveredByReserves, uint256 supplierShortfall) =
             lendingPool.absorbBadDebt(BORROWER_PERSON_ID);
 
@@ -662,10 +657,10 @@ contract LlmBackedUSDCTest is LlmBackedUSDCFixture {
         assertEq(lendingPool.currentDebtOf(BORROWER_PERSON_ID), 0);
         assertEq(lendingPool.totalBorrows(), 0);
         assertEq(stakeLienRegistry.lienedStakeOf(BORROWER_PERSON_ID), 0);
-        // Suppliers bear the shortfall (share value drops) until the treasury covers it.
+        // The loss reduces the value of supplier shares.
         assertEq(lendingPool.totalManagedAssets(), managedBefore - supplierShortfall);
 
-        // Governance covers it with a treasury disbursement to the pool: a plain USDC transfer in restores value.
+        // A USDC transfer from the treasury restores the share value.
         usdc.mint(address(lendingPool), supplierShortfall);
         assertEq(lendingPool.totalManagedAssets(), managedBefore);
     }
@@ -775,7 +770,7 @@ contract LlmBackedUSDCTest is LlmBackedUSDCFixture {
     }
 
     function test_PriceOracleMustPriceThePoolsUsdc() public {
-        // Repoint the oracle module to one that prices a different token; every collateral read must reject it.
+        // Every collateral read must reject an oracle that prices a different token.
         MockUSDC otherToken = new MockUSDC();
         FixedLlmUsdcPriceOraclePolicy wrongOracle = new FixedLlmUsdcPriceOraclePolicy(address(otherToken), USDC_UNIT);
         kernel.bootstrapSetModule(KernelModuleIds.LLM_USDC_PRICE_ORACLE_POLICY, address(wrongOracle));

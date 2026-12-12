@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IPresidentRegistry} from "../interfaces/IPresidentRegistry.sol";
 import {KernelModule} from "../base/KernelModule.sol";
 import {KernelModuleIds} from "../libraries/KernelModuleIds.sol";
 
 /// @title PresidentRegistry
-/// @notice Stable fact registry for the Senate-elected Head of State: the President wallet, its fixed-length term,
-///         and the two Vice President slots. All writes are gated to the kernel PRESIDENT_REGISTRY_AUTHORITY module
-///         pointer (the standing HeadOfStateApp) or the temporary bootstrap authority used only at genesis.
+/// @notice Stores the President's appointment and term, plus two Vice President appointments.
+/// @dev Only the bootstrap authority and PRESIDENT_REGISTRY_AUTHORITY can update these records.
 contract PresidentRegistry is IPresidentRegistry, KernelModule {
     uint8 internal constant VICE_PRESIDENT_SLOT_COUNT = 2;
 

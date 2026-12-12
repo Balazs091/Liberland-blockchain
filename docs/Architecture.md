@@ -1,30 +1,37 @@
-# Liberland EVM Architecture
+# Contract architecture
 
-Liberland EVM is a modular, constitution-aligned governance system on the EVM. It is not a generic DAO.
+A transaction enters an application, which checks the caller and applies the relevant policy.
+The registry checks that the application can write the record. A governance action also passes
+through the router and timelock. Each boundary answers a different question about authority.
 
-Current governance rules are recorded in `Governance.md`: consent/nonce-bound
-migration, separate documented two-officer recovery/civic notices, referendum-based public repeal, open candidate
-admission and resumable ranking, and office-scoped admin appointments. Existing deployments require explicit compatibility and state/custody/process migration review;
-this source documentation does not establish an upgrade to a public deployment.
+See [Governance](Governance.md) for voting and office rules. A deployment keeps its installed code
+and records until a valid transition replaces them.
+
+## Solidity 0.9.0 compatibility
+
+The [interface table](Gas-and-Storage.md#integration-and-storage) lists six new read methods and their consumers. Deploy these
+modules as a compatible set. Four storage layouts changed in the identity, electorate, referendum and
+Congress ranking records. Each fresh genesis starts with empty registries. A pointer change cannot import old
+records. The custody and workflow guards require transaction-scoped storage on an EIP-1153 chain.
 
 ## Layers
 
-The optional fresh-genesis justice profile adds a typed identity writer, collective decision application,
-stable replay ledger, membership eligibility and voluntary compensation escrow. The appointed bodies sign
-exact effects after private proceedings. Legacy and synthetic profiles have separate authorities.
-[Justice procedures](phase-a/JUSTICE.md) records the charter bounds and execution rules.
+| Directory | Responsibility |
+| --- | --- |
+| `contracts/core` | Select active modules, authenticate proposal sources and enforce execution windows |
+| `contracts/registries` | Store records, balances, checkpoints and receipts |
+| `contracts/policies` | Read registry facts and apply replaceable rules |
+| `contracts/apps` | Handle user and government workflows |
 
-- `contracts/core`: canonical module registry, origin router, and explicit action timelock
-- `contracts/registries`: stable fact and accounting storage
-- `contracts/policies`: replaceable rule evaluation over registry facts
-- `contracts/apps`: bounded user and government workflows
+The router and timelock are permanent. Replacing a workflow changes neither the records it used
+nor the assets it held. See [Recovery](Recovery-Plan.md) for supported transitions.
 
-Registries are the source of truth. Policies define rules. Apps coordinate typed workflows. The router and timelock are the non-repointable execution trust root.
+## Identity profiles
 
-Recovery follows the minimal approach: stable ledgers, bounded typed upgrades, existing governed repair and tested
-operational procedures. A separate recovery ballot is deferred. Consolidate identical internal logic while retaining
-independent authorization, queue/execution, snapshot, receipt and custody checks. Avoid general-purpose recovery or
-migration engines. [Complexity Review](Complexity-Review.md) records the measured cleanup and deliberate boundaries.
+In the [Justice profile](phase-a/JUSTICE.md) the designated bodies sign the exact effects of
+private proceedings. The Justice app checks their authority and records each decision once.
+A dedicated writer applies identity changes. The membership registry controls restrictions and
+a separate escrow holds voluntary compensation.
 
 The separate Sepolia foundation script prepares an isolated five-contract test environment for `LiberlandMerit`
 and `MembershipRegistry`. Its explicitly test-only controller can seed three fixed synthetic identities once during
@@ -33,28 +40,11 @@ environment has no router, timelock, elections, staking, USDC or legal decision 
 a production authority. Both the script and controller reject other chain IDs. See
 [Sepolia foundation deployment](Sepolia-Foundation-Deployment.md).
 
-## Implemented systems
+[System scope](System-Scope.md) compares the four deployments, including the test controllers.
 
-- identity, citizenship, one-active-wallet enforcement, delayed wallet migration, and self-renunciation
-- canonical LLM staking custody, stake accounting, discrete unstaking, welfare, voting power, and candidate eligibility
-- checkpointed electorate aggregates for O(1) constitutional snapshots
-- referenda, stake-weighted voting, constitutional double thresholds, adoption delays, and typed enactment
-- Congress elections with deterministic cadence, incumbent auto-candidacy, cycle-scoped signed weighted ballots, finalization, and runner-up succession
-- Senate queued-action cancellation, referendum veto, sub-legal repeal, documented temporary disbursement suspension, and direct occupied-seat majority voting
-- Senate-elected President and succession, plus Congress/Prime-Minister Cabinet workflows
-- treasury vault, referendum-approved budget envelopes, office permissions, and payout routing
-- office-mediated company facts and a versioned land cadastre with stable legal parties, dual-consent transfers,
-  chained record anchors, and atomic parcel operations
-- bounded Congress and ministry decisions for ERC20 transfers, ministry funding, clerk changes, transfer-and-stake, and office creation
-- stake-backed USDC lending and an office-keyed ministry treasury; mock tokens, self-registration, and seeded demo
-  state remain Sepolia-only
+## Legacy civic review authority
 
-The full review scope is defined in `docs/Audit-Scope.md`, including mocks and demo-only trust surfaces that the
-production script does not deploy.
-
-## Civic review authority
-
-`CivicAppealReview` is a purpose-limited 3-of-5 approval contract pinned to one IdentityApp. It can only uphold or
+`CivicAppealReview` represents a committee of five reviewers bound to one IdentityApp. Three must agree. It can only uphold or
 dismiss an exact appealed civic request; it has no arbitrary execution or custody. Each approved notice pins its
 committee. The seven-day notice, single appeal, 30-day dismissal-on-timeout and two-day post-uphold execution delay
 are defined in [Governance](Governance.md). Committee replacement is Authority-class constitutional governance;
@@ -92,8 +82,8 @@ active stake is pulled into `LLMStakingVault` before accounting is credited.
 - every electorate-relevant identity/stake mutation advances both a per-person revision and an aggregate source
   mutation counter
 - identity and stake registries require enough gas to offer the full bounded synchronization budget; caller-induced
-  underfunding reverts the canonical write atomically. A genuinely failing callback after receiving its complete
-  budget remains best-effort, deferring synchronization without bricking the source
+  underfunding reverts the canonical write atomically. If the callback fails with its full allowance,
+  the source write stands and the registry needs a later synchronization
 - unknown person IDs cannot be injected through permissionless synchronization
 - citizen-policy replacement starts a new epoch
 - anyone may rebuild a bounded identity-index range
@@ -107,7 +97,9 @@ active stake is pulled into `LLMStakingVault` before accounting is credited.
   current policy epoch; new process creation must use this API
 - `wasEligibleAt(personId, blockNumber)` and `StakeRegistry.activeStakeAt(...)` provide the matching person-level
   historical inputs
-- temporary post-unstake welfare suspends voting but does not remove a person from the constitutional civic roll
+- both eligibility profiles suspend voting during the waiting period after unstaking. The legacy policy
+  keeps an otherwise qualified person on the constitutional roll. The Justice policy excludes people
+  during this period and while membership is removed. Process due expiries before opening a new vote.
 
 `VotingPowerPolicy` immutably pins its identity, stake, citizen-policy, and electorate registries. Live referendum
 and election creation requires that policy's electorate to equal the current kernel electorate, then calls
@@ -121,23 +113,22 @@ ineligible wallet from voting on old status.
 
 ## Governance and module evolution
 
-Governance uses bounded action types and never unrestricted calldata execution.
+The core accepts only the action types defined in `GovernanceTypes`.
 
 - queued actions use deterministic identifiers, pin the target address, have a minimum delay and expiry, and cannot execute twice
 - referendum, Congress, Senate, and office origins resolve to the current kernel-approved module and are separately authenticated by the router
-- the non-repointable core validates supported typed actions and targets, but does not freeze today's political origin/action matrix
+- the permanent core checks action types and targets. Each approved application limits what its branch can propose
 - current Congress and Senate apps expose no positive or unrestricted execution function; the current Senate remains limited to negative powers
 - treasury assets leave only through the authorized ERC20 path and an exact active budget commitment
 - independently approved actions can execute atomically as a batch; each member remains separately executable,
   so dependency/intermediate-state review remains necessary
-- a typed `ModuleBundleUpdate` instead executes one immutable plan of at most 16 sorted existing non-Core
+- a `ModuleBundleUpdate` executes one immutable plan of at most 16 sorted existing non-Core
   replacements as a single action. A constitutional-threshold referendum commits the complete expected pointers,
   new addresses/runtime hashes and evidence hash. Queue and execution recheck all members; the kernel writes all
   pointers before its one optional citizen-policy rebuild callback. Senate/review controls remain. Senate and
   constitutional-review replacements cannot be bundled, preserving their exact self-replacement exceptions
 
-`ModuleUpgradePlanRegistry` stores permissionlessly published, immutable, content-addressed plans. Publication
-grants no execution authority. Plan IDs bind chain, kernel and registry as well as contents. An action pins its
+Anyone can publish an immutable plan in `ModuleUpgradePlanRegistry`. Executing the plan requires a vote. Plan IDs bind chain, kernel and registry as well as contents. An action pins its
 original registry; repointing the canonical registry cannot reinterpret an existing plan. Future expected pointers
 allow a rollback ballot to open before cutover, but queueing and execution require the named incumbent then to be
 current. These plans do not migrate storage, custody or pending processes. `ReferendumApp` creates an immutable,
@@ -159,7 +150,17 @@ configuration bounds, not recommended political delays; both manifests retain th
   module-governance threshold
 - `Undefined`: new extension IDs require the double threshold both to register and to replace later
 
-State evolution requires a separately reviewed migration/deployment; a pointer vote does not copy storage or move custody. `PAYOUT_QUEUE` is State-class because it stores requests. Same-ledger LLM vault handoff, exact-successor Treasury asset handoff, and retired-loan settlement are dedicated narrow operations, not generic state migration. Brand-new modules use `ModuleRegistration`; individual non-core replacements use `ModulePointerUpdate`. Eligible related existing pointers can instead use one `ModuleBundleUpdate`, always at the constitutional threshold. All pass through an exact-address referendum, the timelock, and bounded Senate cancellation; individual state/policy/authority/extension targets also use the constitutional double threshold. Application replacement deliberately relies on voters approving reviewed bytecode and a compatible state/migration plan. Router-origin apps (`ReferendumApp`, `CongressElectionApp`, `SenateApp`, and `OfficeExecutor`), the constitutional-review hook, and the direct office writers (`DecisionApp` and `CabinetApp`) are classified as authorities, so changing any protocol-wide action source or execution gate cannot use the ordinary app threshold. The router prevents unsupported or malformed action classes, but it does not permanently assign supported types to political branches. Current branch limits live in the application implementations; changing a router origin therefore remains possible, but only through the constitutional threshold. Treasury disbursements remain independently constrained by the active budget commitment even if an approved origin module changes.
+Register a new ID with `ModuleRegistration`. Replace a single non-core module with `ModulePointerUpdate`.
+Use `ModuleBundleUpdate` for eligible changes that must take effect together. Each proposal identifies
+the exact addresses and passes through the timelock and Senate controls.
+
+`PAYOUT_QUEUE` belongs to the State class because it stores pending payment requests. Changing a
+state pointer requires a plan for the ledger, custody and pending actions. The staking vault,
+Treasury vault and retired lending pools each have a specific handoff or settlement method.
+
+The router checks the action format. The active application determines which actions its branch
+may initiate. Replacing an origin therefore requires the constitutional threshold. An approved
+change of origin still leaves each treasury disbursement subject to a matching budget commitment.
 
 Optional negative-power hooks receive a bounded 100,000-gas static call with fixed return buffers and exact canonical
 ABI validation. Absent, reverting, over-budget or malformed hooks are ignored; valid active cancellation,
@@ -193,8 +194,8 @@ Senate processes.
 
 Political authority is person-bound where continuity matters. Congress membership, Senate-seat authority, the
 President, Prime Minister, ministers, and term-bound ministry-office administration follow the identity registry's
-single active wallet after an approved migration. Stored historical records retain their original wallet for audit
-provenance; clients resolve `activeWalletOf(personId)` for the current signer. Generic office appointments remain
+single active wallet after an approved migration. Historical records identify the original wallet.
+Clients use `activeWalletOf(personId)` for the current signer. Generic office appointments remain
 wallet-bound unless the appointing app explicitly supplies a person ID.
 
 The registry permits the same wallet or known person to administer multiple offices. Each office retains its own
@@ -203,19 +204,17 @@ Shared control does not satisfy distinct-officer approval or independent-review 
 separately requires distinct office-admin addresses in its deployment script; ongoing controller separation is an
 operational requirement, not a registry-wide reservation.
 
-Land ownership is similarly identity-stable but policy-extensible. A title stores a namespaced party ID rather than
-a wallet. The live `LandPartyPolicy` resolves current person, company, and office signers; `LandRegistryApp` requires
+A land title identifies the legal party by type and permanent ID. The live `LandPartyPolicy` resolves current person, company, and office signers; `LandRegistryApp` requires
 seller and buyer EIP-712 consent plus registrar finalization. Parcel/title versions chain content and source-document
 hashes, while subdivision, merge, and boundary adjustment update their complete bounded parcel set atomically. The
 stable registry stores no geometry, documents, transaction fees, or insurance funds. Those belong in reviewed
 replaceable workflows or dedicated future registries once their law is defined. See `docs/Land-Cadastre.md`.
 
-Congress candidacy is also person-bound within a cycle. The original application wallet remains the canonical audit
-record and durable ballot target, even if that address is later assigned to another person. A current active wallet
+Each Congress candidacy belongs to a person for one cycle. The application wallet remains the recorded
+ballot target even if a different person later receives that address. A current active wallet
 may also be used as a reference while it still resolves to the candidate's person. A migration does not create a
 second candidacy; withdrawal follows the caller's current active-person link, finalization checks that person's
-current active wallet, and any resulting seat is assigned to it. This separates stable ballot meaning from
-active-person authorization.
+current active wallet, and any resulting seat is assigned to it.
 
 A seated member keeps their mandate through stake loss, unstaking welfare or citizenship suspension. Permissionless
 `recallMember(wallet)` requires loss of citizenship. Election activation and runner-up promotion still require
@@ -236,9 +235,19 @@ confiscate it or leave it without an exit path.
 
 ## Elections and referenda
 
+[Country representatives](Governance.md#country-representatives) use one State module,
+`registry.country-representative-elections`. It stores seats by country and votes by election, round and
+person. Each ballot updates the leader. A runoff uses the previous high score as a shared starting value,
+so finalization never scans candidates or voters. Voting uses the current citizen policy and requires
+its identity and stake ledgers to match the kernel. A separate membership ledger still applies on
+governed Sepolia. The contract checks the executive registry for the serving Foreign Minister before
+allowing a change to the country list. Each change affects future elections only. The election contract
+accepts writes after bootstrap retirement while the kernel points to it and its identity registry.
+Replacing it requires a plan for mandates, open races and receipts.
+
 Congress ballots exist only inside their submitted cycle. Recasting replaces the full cycle ballot; `clearBallot(cycleId)` removes it. No preference or vote total carries into a later cycle. Person-keyed cycle receipts prevent wallet migration from producing a second vote.
 
-Ordinary voting is stake-proportional, without an equal base vote or merit cap. Constitutional amendments and
+Ordinary referendum voting is stake-proportional, without an equal base vote or merit cap. Constitutional amendments and
 sensitive module changes require supporting voters to reach at least 50% of the snapshotted electorate and
 supporting voting power to reach at least 65% of weighted votes actually cast. Constitutional aggregate electorate
 values are snapshotted when the referendum is created. `StakeRegistry` also checkpoints each person's active stake.
@@ -254,8 +263,8 @@ separately documented one-time genesis import, every newly created production pr
 last-completed-block/current-epoch checks as Sepolia live creation.
 
 Public-petition support is person-keyed and bounded to two people. Before submission, reads count current eligibility
-and the next cast prunes stale receipts. Reaching two initiates a typed Law-tier ordinary repeal referendum, not a
-repeal. Voting, passage and delayed timelock execution remain necessary. Submitted signatures are historical; failed
+and the next cast prunes stale receipts. Two supporters start a Law-tier repeal referendum.
+The law stays in force until the vote passes and the timelock executes the repeal. Submitted signatures are historical; failed
 or canceled rounds can reset with a new nonce and fresh signatures. The PublicVetoApp pointer is an Authority.
 
 Congress candidate admission has no policy quota. Its candidate registry creates an immutable `CongressRankingStore`
@@ -273,14 +282,15 @@ Congress decisions are bound to the Congress term that prepared them. ERC20 tran
 
 ## Money, offices, and lending
 
-System money is ERC20. LLM is governance/merit collateral; stablecoins are spending and lending assets. Native ETH is gas-only, and protocol contracts do not accept `msg.value`.
+The protocol uses ERC-20 tokens. LLM backs voting power and serves as collateral. Stablecoins fund
+spending and loans. Native ETH pays for gas. The contracts reject payments in ETH.
 
-LLM has an exact 70,000,000-token hard cap at 18 decimals. The new non-upgradeable `LiberlandMerit` mints the configured
-positive genesis supply once to an explicit recipient; there are no later mint or administrator powers. A supply
-below the cap leaves the remainder permanently unmintable. The token is deployed separately before protocol genesis;
-the production script checks its denomination/cap/supply and pins lending to canonical Ethereum L1 USDC. Exact code
-verification remains necessary: metadata checks alone do not authenticate a token. Treasury custody has no mint or
-arbitrary token-call function; official rewards spend existing reserves. See [Production assets](Production-Assets.md).
+Deploy `LiberlandMerit` before protocol genesis. Its constructor mints the approved supply once to the
+specified recipient. The token uses 18 decimals and caps supply at 70 million LLM. No administrator
+can mint the unused balance. The production script checks decimals, cap and supply and sets the
+lending asset to canonical Ethereum L1 USDC. Verify the deployed code separately. A different token
+can report the same values. The treasury pays rewards from existing reserves and cannot mint tokens or
+make arbitrary token calls. See [production assets](Production-Assets.md).
 
 Treasury spending uses an explicit per-asset policy allowlist. Budget approvals use Law-tier referenda but record
 budget envelopes, not LegislationRegistry entries. Ordinary public repeal therefore does not revoke an envelope
@@ -309,7 +319,8 @@ operational policy represented by the evidence document rather than an on-chain 
 
 Every Senate suspension or renewal of a queued disbursement stores and emits a nonzero hash of its published
 reasoned objection. The transaction sender must hold a seat that currently supports that suspension. The hash and
-sender supply auditable provenance; the contracts do not interpret the document text or prove its availability.
+sender identify the objection and who submitted it. The contract cannot establish what the document says
+or whether it remains available.
 
 `MinistryTreasury` keys balances, clerk limits, and daily spend by office ID, and pool shares by both office ID and
 pool address. `poolSharesOf` and ordinary supply/withdraw calls use the currently governed pool.
@@ -352,20 +363,11 @@ Pending companies cannot accumulate directors, share classes, shares, or filings
 inherit hidden pre-approval state. Director and share mutations require `Active` or `ComplianceWarning` status;
 already-approved `Suspended` and `Dissolving` companies may still file compliance documents. `Dissolved` is terminal.
 
-## Deliberate constraints
+## Operational limits
 
-- no hidden super-admin or emergency backdoor
-- no unrestricted executor
-- no sensitive queued action bypass
-- no repeated queued-action execution
-- no Congress unrestricted technical control
-- no operational registry pointer swap without an externally reviewed migration
-- no population-sized constitutional snapshot transaction
-- no standing Congress ballots across cycles
-- no production dependency on demo minting or onboarding powers
-- no generic land-record override, on-chain GIS engine, or placeholder fee/insurance custody
+The core has no emergency key or general executor. A sensitive action must clear the queue and can
+run only once. Congress ballots expire with their cycle. The production scripts exclude demo minting
+and self-registration. A land record can change only through the defined registry operations.
 
-Role-by-role behavior and current operational gaps are mapped in `docs/User-Journeys.md`.
-
-Known omissions and external-audit focus areas are listed in `docs/Audit-Scope.md`.
-The detailed comparison with the pinned owner-supplied draft constitution is in `docs/Constitution-Alignment.md`.
+See [User journeys](User-Journeys.md) for each role, [System scope](System-Scope.md) for omissions
+and [Constitution alignment](Constitution-Alignment.md) for differences from the pinned draft.

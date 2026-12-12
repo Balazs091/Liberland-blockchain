@@ -1,22 +1,21 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 
 import {KernelModule} from "../base/KernelModule.sol";
 import {IBudgetEnvelopeRegistry} from "../interfaces/IBudgetEnvelopeRegistry.sol";
 import {ITreasuryVault} from "../interfaces/ITreasuryVault.sol";
 import {GovernanceTypes} from "../types/GovernanceTypes.sol";
 import {KernelModuleIds} from "../libraries/KernelModuleIds.sol";
-import {TreasuryTypes} from "../types/TreasuryTypes.sol";
 
 /// @title TreasuryVault
 /// @notice Minimal ERC20 treasury vault executed only through the governance timelock.
 /// @dev System money is ERC20 (LLM and stablecoins); native ETH is gas-only and is deliberately not accepted, so
 ///      the vault has no payable path at all.
-contract TreasuryVault is ITreasuryVault, KernelModule, ReentrancyGuard {
+contract TreasuryVault is ITreasuryVault, KernelModule, ReentrancyGuardTransient {
     using SafeERC20 for IERC20;
 
     mapping(bytes32 requestId => bool executed) private _executedRequests;
@@ -96,10 +95,10 @@ contract TreasuryVault is ITreasuryVault, KernelModule, ReentrancyGuard {
             IBudgetEnvelopeRegistry(_kernel.getModule(KernelModuleIds.BUDGET_ENVELOPE_REGISTRY));
         (bytes32 committedBudgetId, uint256 committedAmount, bool activeCommitment) =
             budgetRegistry.getBudgetCommitment(payload.requestId);
-        TreasuryTypes.BudgetEnvelope memory envelope = budgetRegistry.getBudgetEnvelope(payload.budgetId);
+        (,, address budgetAsset) = budgetRegistry.getBudgetTerms(payload.budgetId);
         if (
             !activeCommitment || committedBudgetId != payload.budgetId || committedAmount != payload.amount
-                || envelope.asset != payload.asset
+                || budgetAsset != payload.asset
         ) {
             revert InvalidDisbursementRequest(payload.requestId);
         }

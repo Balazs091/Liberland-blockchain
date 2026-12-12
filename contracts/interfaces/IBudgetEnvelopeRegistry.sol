@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IKernelModule} from "./IKernelModule.sol";
 import {TreasuryTypes} from "../types/TreasuryTypes.sol";
@@ -68,6 +68,11 @@ interface IBudgetEnvelopeRegistry is IKernelModule {
     );
 
     function getBudgetEnvelope(bytes32 budgetId) external view returns (TreasuryTypes.BudgetEnvelope memory envelope);
+    /// @notice Returns the fixed payout terms of an approved envelope, or zero values for an unknown budget.
+    function getBudgetTerms(bytes32 budgetId)
+        external
+        view
+        returns (bytes32 officeId, TreasuryTypes.DisbursementType disbursementType, address asset);
     function budgetExists(bytes32 budgetId) external view returns (bool exists);
     function totalBudgetCount() external view returns (uint256 count);
     function budgetIdAt(uint256 index) external view returns (bytes32 budgetId);

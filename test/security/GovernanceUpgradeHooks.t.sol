@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 import {ActionTimelock} from "../../contracts/core/ActionTimelock.sol";
@@ -16,7 +16,7 @@ import {GovernanceTypes} from "../../contracts/types/GovernanceTypes.sol";
 import {SenateTypes} from "../../contracts/types/SenateTypes.sol";
 import {ReferendumTypes} from "../../contracts/types/ReferendumTypes.sol";
 
-/// @notice A well-encoded hostile replacement used to expose cross-hook liveness dependencies.
+/// @notice Models two valid hooks that can each block replacement of the other.
 contract UpgradeLivenessBlockingHooks {
     function getActionCancellationRecord(bytes32 actionId)
         external
@@ -43,7 +43,7 @@ contract UpgradeLivenessBlockingHooks {
     }
 }
 
-/// @notice A successful call with an incomplete ABI response is not an external-call revert.
+/// @notice Returns incomplete ABI data without reverting.
 contract UpgradeLivenessMalformedHook {
     fallback() external {
         assembly ("memory-safe") {
@@ -52,7 +52,7 @@ contract UpgradeLivenessMalformedHook {
     }
 }
 
-/// @notice A successful bool response whose word is outside the ABI bool domain.
+/// @notice Returns a word outside the ABI range for a boolean.
 contract UpgradeLivenessInvalidBoolHook {
     fallback() external {
         assembly ("memory-safe") {
@@ -108,7 +108,7 @@ contract UpgradeLivenessHookProbe {
     }
 }
 
-/// @notice Isolates the real ReferendumApp finalization hook from voting/registry behavior tested elsewhere.
+/// @notice Supplies a referendum record for the Senate hook check during finalization.
 contract UpgradeLivenessReferendumFixture {
     bool public finalized;
 
@@ -144,8 +144,8 @@ contract UpgradeLivenessReferendumFixture {
     }
 }
 
-/// @notice Characterization evidence for the exact 8b6798f upgrade-liveness review, not exploit deployment code.
-contract UpgradeLivenessAuditTest is Test {
+/// @notice Checks the Senate and constitutional review hooks during upgrades and referendum finalization.
+contract GovernanceUpgradeHooksTest is Test {
     ConstitutionKernel internal kernel;
     GovernanceRouter internal router;
     ActionTimelock internal timelock;
@@ -190,8 +190,8 @@ contract UpgradeLivenessAuditTest is Test {
         );
     }
 
-    /// @notice Neither self-replacement exemption protects against the other incumbent's negative hook.
-    function test_Audit_CrossVetoLocksBothIndividuallyExemptReplacementActions() public {
+    /// @notice Each incumbent can block replacement of the other even when self-replacement is exempt.
+    function test_CrossVetoLocksBothIndividuallyExemptReplacementActions() public {
         UpgradeLivenessBlockingHooks incumbentSenate = new UpgradeLivenessBlockingHooks();
         UpgradeLivenessBlockingHooks incumbentReview = new UpgradeLivenessBlockingHooks();
         kernel.bootstrapSetModule(KernelModuleIds.SENATE_APP, address(incumbentSenate));
@@ -224,8 +224,8 @@ contract UpgradeLivenessAuditTest is Test {
         assertEq(kernel.getModule(KernelModuleIds.CONSTITUTIONAL_REVIEW), address(incumbentReview));
     }
 
-    /// @notice Empty successful returndata used to revert outside try/catch; it now disables the optional hook.
-    function test_Audit_MalformedSenateResponseDoesNotFreezeUnrelatedQueuedUpgrade() public {
+    /// @notice An empty successful response leaves the optional hook inactive.
+    function test_MalformedSenateResponseDoesNotFreezeUnrelatedQueuedUpgrade() public {
         kernel.bootstrapSetModule(KernelModuleIds.SENATE_APP, address(new UpgradeLivenessMalformedHook()));
         kernel.disableBootstrapAuthority();
         bytes32 actionId = _queue(KernelModuleIds.DECISION_APP);
@@ -236,7 +236,7 @@ contract UpgradeLivenessAuditTest is Test {
     }
 
     /// @notice Invalid ABI bool values are rejected before decoding, without blocking the action.
-    function test_Audit_InvalidReviewBoolDoesNotFreezeUnrelatedQueuedUpgrade() public {
+    function test_InvalidReviewBoolDoesNotFreezeUnrelatedQueuedUpgrade() public {
         kernel.bootstrapSetModule(KernelModuleIds.CONSTITUTIONAL_REVIEW, address(new UpgradeLivenessInvalidBoolHook()));
         kernel.disableBootstrapAuthority();
         bytes32 actionId = _queue(KernelModuleIds.DECISION_APP);
@@ -247,7 +247,7 @@ contract UpgradeLivenessAuditTest is Test {
     }
 
     /// @notice Two gas-burning hooks cannot successively consume the caller's full gas budget.
-    function test_Audit_TwoBrokenHooksCannotExhaustExecutionGas() public {
+    function test_TwoBrokenHooksCannotExhaustExecutionGas() public {
         UpgradeLivenessGasBurningHook incumbent = new UpgradeLivenessGasBurningHook();
         kernel.bootstrapSetModule(KernelModuleIds.SENATE_APP, address(incumbent));
         kernel.bootstrapSetModule(KernelModuleIds.CONSTITUTIONAL_REVIEW, address(incumbent));
@@ -260,7 +260,7 @@ contract UpgradeLivenessAuditTest is Test {
     }
 
     /// @notice A caller cannot deliberately underfund the bounded callback to bypass a valid pause.
-    function test_Audit_UnderfundedOptionalHookRevertsInsteadOfFailingOpen() public {
+    function test_UnderfundedOptionalHookRevertsInsteadOfFailingOpen() public {
         UpgradeLivenessHookProbe probe = new UpgradeLivenessHookProbe();
         UpgradeLivenessBlockingHooks hook = new UpgradeLivenessBlockingHooks();
         assertTrue(probe.review(address(hook)));
@@ -271,7 +271,7 @@ contract UpgradeLivenessAuditTest is Test {
     }
 
     /// @notice Narrow integers and bools must be canonical before the shared helper decodes hook records.
-    function testFuzz_Audit_NoncanonicalRecordWordsNeverReachABIDecoder(uint8 rawIndex) public {
+    function testFuzz_NoncanonicalRecordWordsNeverReachABIDecoder(uint8 rawIndex) public {
         uint256 index = bound(uint256(rawIndex), 1, 9);
         uint256[10] memory words;
         words[7] = 1;
@@ -285,7 +285,7 @@ contract UpgradeLivenessAuditTest is Test {
     }
 
     /// @notice An oversized successful response cannot force the caller to allocate unbounded memory.
-    function test_Audit_OversizedResponseIsIgnored() public {
+    function test_OversizedResponseIsIgnored() public {
         UpgradeLivenessOversizedHook hook = new UpgradeLivenessOversizedHook();
         (bool succeeded, bytes memory response) = address(hook).staticcall{gas: 100_000}(hex"aabbccdd");
         assertTrue(succeeded);
@@ -298,8 +298,8 @@ contract UpgradeLivenessAuditTest is Test {
         assertFalse(suspension);
     }
 
-    /// @notice Canonical active records are preserved instead of accidentally treating every response as empty.
-    function test_Audit_CanonicalResponsesRetainNegativePowers() public {
+    /// @notice A valid active hook can still stop execution.
+    function test_CanonicalResponsesRetainNegativePowers() public {
         UpgradeLivenessHookProbe probe = new UpgradeLivenessHookProbe();
         uint256[10] memory words;
         words[7] = 1;
@@ -314,8 +314,8 @@ contract UpgradeLivenessAuditTest is Test {
     }
 
     /// @notice Measures the production Senate getter bytecode with cold account/storage accesses.
-    /// @dev These getters read their own records only, so constructor immutables are irrelevant to this gas probe.
-    function test_Audit_ProductionSenateColdGettersFitHookBudget() public {
+    /// @dev These getters read only their own records, so constructor immutables do not affect the measurement.
+    function test_ProductionSenateColdGettersFitHookBudget() public {
         address senateRuntime = address(0x5EAA7E);
         vm.etch(senateRuntime, vm.getDeployedCode("SenateApp.sol:SenateApp"));
         bytes4[3] memory selectors = [
@@ -338,15 +338,15 @@ contract UpgradeLivenessAuditTest is Test {
         }
     }
 
-    /// @notice Every non-Core module class supports the approved queued replacement mechanism when dependencies work.
-    /// @dev Referendum threshold checks are exercised in Referenda.t.sol; this fixture models its authorized origin.
-    function test_Audit_HealthyQueuedReplacementsWorkForEveryNonCoreClass() public {
+    /// @notice A queued action can replace a module in each non-Core class.
+    /// @dev This fixture supplies the authorized origin. Referenda.t.sol covers the voting thresholds.
+    function test_HealthyQueuedReplacementsWorkForEveryNonCoreClass() public {
         bytes32[5] memory modules = [
             KernelModuleIds.IDENTITY_REGISTRY,
             KernelModuleIds.VOTING_POWER_POLICY,
             KernelModuleIds.DECISION_APP,
             KernelModuleIds.LAND_REGISTRY_APP,
-            keccak256("audit.extension")
+            keccak256("extra.extension")
         ];
         GovernanceTypes.ModuleClass[5] memory classes = [
             GovernanceTypes.ModuleClass.State,
@@ -372,8 +372,8 @@ contract UpgradeLivenessAuditTest is Test {
         }
     }
 
-    /// @notice The kernel independently rejects queued Core replacements even if an origin attempts to send one.
-    function test_Audit_CoreExecutionModulesRemainDeliberatelyImmutable() public {
+    /// @notice The kernel rejects queued replacements of Core modules.
+    function test_CoreExecutionModulesRemainDeliberatelyImmutable() public {
         kernel.disableBootstrapAuthority();
         bytes32 routerAction = _queue(KernelModuleIds.GOVERNANCE_ROUTER);
         bytes32 timelockAction = _queue(KernelModuleIds.ACTION_TIMELOCK);
@@ -390,8 +390,8 @@ contract UpgradeLivenessAuditTest is Test {
         assertEq(kernel.getModule(KernelModuleIds.ACTION_TIMELOCK), address(timelock));
     }
 
-    /// @notice The real referendum finalization path also survives a successful malformed Senate response.
-    function test_Audit_ReferendumFinalizationIgnoresMalformedSenateResponse() public {
+    /// @notice A malformed Senate response leaves referendum finalization available.
+    function test_ReferendumFinalizationIgnoresMalformedSenateResponse() public {
         kernel.bootstrapSetModule(KernelModuleIds.SENATE_APP, address(new UpgradeLivenessMalformedHook()));
         kernel.disableBootstrapAuthority();
         UpgradeLivenessReferendumFixture fixture = new UpgradeLivenessReferendumFixture();
@@ -400,8 +400,8 @@ contract UpgradeLivenessAuditTest is Test {
         assertTrue(fixture.finalized());
     }
 
-    /// @notice Insufficient caller gas cannot turn a real active referendum veto into a successful finalization.
-    function test_Audit_ReferendumFinalizationCannotUnderfundActiveVeto() public {
+    /// @notice A caller cannot bypass an active referendum veto by supplying too little gas.
+    function test_ReferendumFinalizationCannotUnderfundActiveVeto() public {
         kernel.bootstrapSetModule(KernelModuleIds.SENATE_APP, address(new UpgradeLivenessBlockingHooks()));
         kernel.disableBootstrapAuthority();
         UpgradeLivenessReferendumFixture fixture = new UpgradeLivenessReferendumFixture();

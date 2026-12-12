@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 
@@ -129,7 +129,7 @@ contract LendingInvariantHandler is Test {
         vm.warp(block.timestamp + bound(uint256(rawSeconds), 1, 30 days));
     }
 
-    /// @notice Repoints the live risk policy to one of the reviewed fixture policies.
+    /// @notice Switches between the risk policies in this fixture.
     function replaceRiskPolicy(uint256 seed) external {
         address replacement = seed % 2 == 0 ? riskPolicyOne : riskPolicyTwo;
         try kernel.governanceUpdateModule(KernelModuleIds.LENDING_RISK_PARAMETER_POLICY, replacement) {} catch {}
@@ -251,7 +251,7 @@ contract LendingInvariantTest is Test {
         targetContract(address(handler));
     }
 
-    /// @notice Proves pool cash, borrow assets, reserves, and supplier assets preserve the accounting identity.
+    /// @notice Pool cash plus outstanding loans must equal supplier assets plus reserves.
     function invariant_PoolAccountingIdentityAlwaysHolds() public view {
         uint256 cash = usdc.balanceOf(address(pool));
         uint256 borrows = pool.totalBorrows();
@@ -263,7 +263,7 @@ contract LendingInvariantTest is Test {
         assertLe(reserves, grossAssets);
     }
 
-    /// @notice Proves the live lien and retained floor never exceed canonical active stake.
+    /// @notice The lien and retained floor combined must fit within active stake.
     function invariant_StakeLiensNeverBreachCanonicalActiveStakeFloors() public view {
         _assertStakeFloor(BORROWER_PERSON_ID);
         _assertStakeFloor(LIQUIDATOR_PERSON_ID);
@@ -272,7 +272,7 @@ contract LendingInvariantTest is Test {
         }
     }
 
-    /// @notice Proves USDC conservation across the pool, borrower, supplier, and liquidator.
+    /// @notice The pool, borrower, supplier and liquidator must conserve USDC.
     function invariant_USDCTokensRemainConservedAcrossPoolActors() public view {
         assertEq(
             usdc.balanceOf(address(pool)) + usdc.balanceOf(BORROWER) + usdc.balanceOf(LIQUIDATOR) + usdc.balanceOf(LP),
@@ -280,8 +280,8 @@ contract LendingInvariantTest is Test {
         );
     }
 
-    /// @notice Proves live risk-policy replacement is limited to reviewed fixture addresses.
-    function invariant_RiskPolicyPointerOnlyUsesReviewedFixtures() public view {
+    /// @notice The active risk policy must belong to the fixture set.
+    function invariant_RiskPolicyUsesOnlyConfiguredAddresses() public view {
         address current = kernel.getModule(KernelModuleIds.LENDING_RISK_PARAMETER_POLICY);
         assertTrue(current == address(riskPolicyOne) || current == address(riskPolicyTwo));
     }

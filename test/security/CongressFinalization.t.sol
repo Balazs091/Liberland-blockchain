@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {CongressElectionFixture} from "../apps/CongressElections.t.sol";
 import {ElectionTypes} from "../../contracts/types/ElectionTypes.sol";
@@ -11,9 +11,9 @@ import {MockModule} from "../../contracts/mocks/MockModule.sol";
 import {CongressElectionPolicy} from "../../contracts/policies/CongressElectionPolicy.sol";
 import {IdentityTypes} from "../../contracts/types/IdentityTypes.sol";
 
-/// @notice Revision-specific liveness regressions and cold-storage transaction measurements.
-contract EfficiencyAuditTest is CongressElectionFixture {
-    function test_EfficiencyAudit_FinalizationIsIndependentOfNextElectorate() public {
+/// @notice Checks how batch sizes and policy changes affect Congress election results.
+contract CongressFinalizationTest is CongressElectionFixture {
+    function test_CongressFinalization_FinalizationIsIndependentOfNextElectorate() public {
         (uint256 cycle, ElectionTypes.CongressCycleRecord memory record) = _createCycle();
         vm.warp(record.nominationStart);
         _applyCandidate(cycle, WALLET_ONE, "candidate-one");
@@ -40,7 +40,7 @@ contract EfficiencyAuditTest is CongressElectionFixture {
         assertEq(congressCandidateRegistry.getCycleCandidateCount(cycle + 1), 2);
     }
 
-    function test_EfficiencyAudit_FinalizationDoesNotCallReplacementElectionPolicy() public {
+    function test_CongressFinalization_FinalizationDoesNotCallReplacementElectionPolicy() public {
         (uint256 cycle, ElectionTypes.CongressCycleRecord memory record) = _createCycle();
         vm.warp(record.nominationStart);
         _applyCandidate(cycle, WALLET_ONE, "candidate-one");
@@ -55,7 +55,7 @@ contract EfficiencyAuditTest is CongressElectionFixture {
         congressElectionApp.createNextElectionCycle();
     }
 
-    function test_EfficiencyAudit_InvalidCountBatchRejectedBeforeStateChange() public {
+    function test_CongressFinalization_InvalidCountBatchRejectedBeforeStateChange() public {
         vm.expectRevert(abi.encodeWithSelector(ICongressElectionApp.InvalidFinalizationBatchSize.selector, 0));
         congressElectionApp.finalizeElection(1, 0);
         vm.expectRevert(abi.encodeWithSelector(ICongressElectionApp.InvalidFinalizationBatchSize.selector, 33));
@@ -63,7 +63,7 @@ contract EfficiencyAuditTest is CongressElectionFixture {
         assertEq(congressCandidateRegistry.latestCycleId(), 0);
     }
 
-    function testFuzz_EfficiencyAudit_BatchSizePreservesRankedOutcome(uint8 rawBatch) public {
+    function testFuzz_CongressFinalization_BatchSizePreservesRankedOutcome(uint8 rawBatch) public {
         uint256 batch = bound(uint256(rawBatch), 1, 32);
         uint256 population = 40;
         for (uint256 i; i < population; ++i) {
@@ -99,14 +99,14 @@ contract EfficiencyAuditTest is CongressElectionFixture {
     }
 }
 
-/// @notice Prepares population-sized fixtures in setUp so each measured test starts a fresh EVM transaction.
-/// @dev Unlike same-test count loops, this preserves correct original/current SSTORE pricing for existing heap slots.
+/// @notice Build the election in setUp so that each measured transaction starts with cold storage.
+/// @dev The EVM charges SSTORE against the heap slots persisted by setUp.
 abstract contract CongressGasFixture is CongressElectionFixture {
     uint256 internal gasCycle;
 
     function _prepareGasElection(uint256 population, uint32 seats, uint32 runners) internal {
         super.setUp();
-        // This fixture represents many separate registration/ballot transactions; only the measured test is capped.
+        // Exclude registration and voting from the gas limit for the measured call.
         vm.pauseGasMetering();
         congressElectionPolicy = new CongressElectionPolicy(
             address(candidateEligibilityPolicy),
@@ -127,7 +127,7 @@ abstract contract CongressGasFixture is CongressElectionFixture {
         vm.roll(block.number + 1);
         ElectionTypes.CongressCycleRecord memory record;
         (gasCycle, record) = _createCycle();
-        // Increasing scores and application times force bubble-up inserts with four distinct stored entry fields.
+        // Each successive candidate has a higher score and must rise to the root of the heap.
         string memory metadata = _gasCandidateMetadata();
         for (uint256 i; i < population; ++i) {
             vm.warp(record.nominationStart + i);
@@ -161,8 +161,8 @@ abstract contract CongressGasFixture is CongressElectionFixture {
     }
 }
 
-/// @notice Cold, fresh-transaction costs for insertion into a heap with 960 already persisted candidates.
-contract CongressInsertionGasAuditTest is CongressGasFixture {
+/// @notice Measures insertion into a cold heap with 960 candidates.
+contract CongressInsertionGasTest is CongressGasFixture {
     function setUp() public override {
         _prepareGasElection(1000, 2, 2);
         for (uint256 i; i < 30; ++i) {
@@ -171,7 +171,7 @@ contract CongressInsertionGasAuditTest is CongressGasFixture {
         assertEq(_rankingProgress(gasCycle).processedCount, 960);
     }
 
-    function test_EfficiencyAudit_ColdPersistedHeapDefaultBatchGas() public {
+    function test_CongressFinalization_ColdPersistedHeapDefaultBatchGas() public {
         _coolCongressDependencies();
         uint256 gasBefore = gasleft();
         (bool success,) = address(congressElectionApp).call{gas: 16_000_000}(
@@ -183,7 +183,7 @@ contract CongressInsertionGasAuditTest is CongressGasFixture {
         emit log_named_uint("cold persisted 960-entry heap, 32 inserts execution gas", used);
     }
 
-    function test_EfficiencyAudit_ColdPersistedHeapSingleCandidateGas() public {
+    function test_CongressFinalization_ColdPersistedHeapSingleCandidateGas() public {
         _coolCongressDependencies();
         uint256 gasBefore = gasleft();
         (bool success,) = address(congressElectionApp).call{gas: 1_000_000}(
@@ -196,8 +196,8 @@ contract CongressInsertionGasAuditTest is CongressGasFixture {
     }
 }
 
-/// @notice Cold, fresh-transaction revalidation when all 31 provisional outcomes lose eligibility.
-contract CongressRevalidationGasAuditTest is CongressGasFixture {
+/// @notice Measures revalidation when all 31 provisional candidates lose eligibility.
+contract CongressRevalidationGasTest is CongressGasFixture {
     function setUp() public override {
         _prepareGasElection(64, 31, 1);
         while (_rankingProgress(gasCycle).selectedCount < 31) {
@@ -210,7 +210,7 @@ contract CongressRevalidationGasAuditTest is CongressGasFixture {
         }
     }
 
-    function test_EfficiencyAudit_ColdPersistedProvisionalDisqualificationsGas() public {
+    function test_CongressFinalization_ColdPersistedProvisionalDisqualificationsGas() public {
         _coolCongressDependencies();
         uint256 gasBefore = gasleft();
         (bool success,) = address(congressElectionApp).call{gas: 16_000_000}(
@@ -222,12 +222,12 @@ contract CongressRevalidationGasAuditTest is CongressGasFixture {
         emit log_named_uint("31 cold persisted provisional disqualifications execution gas", used);
     }
 
-    function testFuzz_EfficiencyAudit_ReverseRemovalPreservesEveryRetainedRank(uint32 excludedMask) public {
+    function testFuzz_CongressFinalization_ReverseRemovalPreservesEveryRetainedRank(uint32 excludedMask) public {
         uint256 retained;
         address[] memory expected = new address[](32);
         for (uint256 rank; rank < 31; ++rank) {
             uint256 personIndex = 63 - rank;
-            if (excludedMask & (uint32(1) << rank) == 0) {
+            if (uint256(excludedMask) & (uint256(1) << rank) == 0) {
                 _setIdentityRecord(bytes32(10_000 + personIndex), _defaultIdentityInput());
                 expected[retained++] = address(uint160(10_000 + personIndex));
             }
@@ -243,13 +243,13 @@ contract CongressRevalidationGasAuditTest is CongressGasFixture {
     }
 }
 
-/// @notice Cold activation cost at the registry's maximum 32 elected-plus-runner-up outcomes.
-contract CongressActivationGasAuditTest is CongressGasFixture {
+/// @notice Measures activation at the limit of 32 elected candidates and runners-up.
+contract CongressActivationGasTest is CongressGasFixture {
     function setUp() public override {
         _prepareGasElection(32, 31, 1);
     }
 
-    function test_EfficiencyAudit_ColdMaximumOutcomeActivationGas() public {
+    function test_CongressFinalization_ColdMaximumOutcomeActivationGas() public {
         _coolCongressDependencies();
         uint256 gasBefore = gasleft();
         (bool success,) = address(congressElectionApp).call{gas: 16_000_000}(
@@ -267,7 +267,7 @@ contract CongressActivationGasAuditTest is CongressGasFixture {
 }
 
 /// @notice Succession over every retained runner-up must not load their maximum-sized metadata records.
-contract CongressSuccessionGasAuditTest is CongressGasFixture {
+contract CongressSuccessionGasTest is CongressGasFixture {
     function setUp() public override {
         _prepareGasElection(32, 1, 31);
         congressElectionApp.finalizeElection(gasCycle);
@@ -286,7 +286,7 @@ contract CongressSuccessionGasAuditTest is CongressGasFixture {
         return string(metadata);
     }
 
-    function test_EfficiencyAudit_ColdSuccessionSkipsThirtyMaximumMetadataCandidatesGas() public {
+    function test_CongressFinalization_ColdSuccessionSkipsThirtyMaximumMetadataCandidatesGas() public {
         _coolCongressDependencies();
         vm.prank(address(10_031));
         uint256 gasBefore = gasleft();

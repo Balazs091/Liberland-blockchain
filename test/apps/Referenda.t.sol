@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 
@@ -255,8 +255,7 @@ contract ReferendaTest is Test {
         llmToken = new LLMToken();
         budgetEnvelopeRegistry = new BudgetEnvelopeRegistry(address(kernel));
         congressElectionPolicy = _deployCongressElectionPolicy(ELECTION_CYCLE_DURATION);
-        // Budget-approval referenda fail-fast if the asset is outside the spending-policy allowlist, so register a
-        // policy that allows the budget asset (LLM) used by the budget test.
+        // Budget proposals require an allowed asset. Register a spending policy that accepts LLM.
         ITreasurySpendingPolicy.AssetSpendingLimit[] memory spendingLimits =
             new ITreasurySpendingPolicy.AssetSpendingLimit[](1);
         spendingLimits[0] = ITreasurySpendingPolicy.AssetSpendingLimit({
@@ -320,13 +319,16 @@ contract ReferendaTest is Test {
         );
     }
 
-    function test_Governance_PublicPetitionRequiresVotingAndDelayedTypedExecution() public {
-        bytes32 measure = _enactPublicPetitionLaw();
+    function _queueSuccessfulPublicPetition()
+        private
+        returns (bytes32 measure, bytes32 referendumId, GovernanceTypes.ActionRecord memory action)
+    {
+        measure = _enactPublicPetitionLaw();
         vm.prank(WALLET_ONE);
         publicVetoApp.castPublicVeto(measure);
         vm.prank(WALLET_TWO);
         publicVetoApp.castPublicVeto(measure);
-        bytes32 referendumId = publicVetoApp.getPublicVetoRecord(measure).referendumId;
+        referendumId = publicVetoApp.getPublicVetoRecord(measure).referendumId;
         assertNotEq(referendumId, bytes32(0));
         assertFalse(legislationRegistry.getLegislationRecord(measure).repealed);
         ReferendumTypes.ReferendumRecord memory record = referendumRegistry.getReferendum(referendumId);
@@ -345,23 +347,50 @@ contract ReferendaTest is Test {
         referendumApp.finalizeReferendum(referendumId);
         vm.warp(record.endTime);
         referendumApp.finalizeReferendum(referendumId);
-        // This is intentionally an ordinary weighted referendum, not an electorate-headcount majority. With
-        // everyone else abstaining, these two citizens meet the current absolute stake quorum and pass it.
+        // These two voters meet the ordinary stake quorum even if everyone else abstains.
         ReferendumTypes.ReferendumRecord memory finalized = referendumRegistry.getReferendum(referendumId);
         assertEq(finalized.forVoterCount, 2);
         assertEq(finalized.againstVoterCount, 0);
         assertEq(referendumRegistry.getReferendumResult(referendumId).headcountQuorumRequired, 0);
-        bytes32 actionId = referendumRegistry.getReferendum(referendumId).enactmentActionId;
-        GovernanceTypes.ActionRecord memory action = timelock.getAction(actionId);
+        action = timelock.getAction(finalized.enactmentActionId);
         assertEq(uint8(action.actionType), uint8(GovernanceTypes.ActionType.LegislationRepeal));
         assertGe(action.earliestExecutionTime, record.endTime + STANDARD_ADOPTION_DELAY);
         assertTrue(legislationRegistry.getLegislationRecord(measure).active);
+    }
+
+    function test_Governance_PublicPetitionRequiresVotingAndDelayedTypedExecution() public {
+        (bytes32 measure, bytes32 referendumId, GovernanceTypes.ActionRecord memory action) =
+            _queueSuccessfulPublicPetition();
         vm.warp(action.earliestExecutionTime);
-        timelock.executeAction(actionId);
+        timelock.executeAction(action.actionId);
         assertTrue(publicVetoApp.getPublicVetoRecord(measure).repealed);
         assertEq(legislationRegistry.getLegislationRecord(measure).repealReference, referendumId);
         vm.expectRevert();
-        timelock.executeAction(actionId);
+        timelock.executeAction(action.actionId);
+    }
+
+    function test_PetitionResetRequiresKnownActionPastExactExpiry() public {
+        (bytes32 measure, bytes32 referendumId, GovernanceTypes.ActionRecord memory action) =
+            _queueSuccessfulPublicPetition();
+        assertGt(action.expiresAt, 0);
+        vm.warp(action.expiresAt);
+        vm.expectRevert(abi.encodeWithSelector(IPublicVetoApp.PetitionStillLive.selector, referendumId));
+        publicVetoApp.resetPublicPetition(measure);
+
+        vm.warp(uint256(action.expiresAt) + 1);
+        vm.mockCall(
+            address(timelock),
+            abi.encodeCall(IActionTimelock.getActionState, (action.actionId)),
+            abi.encode(GovernanceTypes.ActionState.Undefined)
+        );
+        vm.expectRevert(abi.encodeWithSelector(IActionTimelock.ActionNotFound.selector, action.actionId));
+        publicVetoApp.resetPublicPetition(measure);
+        vm.clearMockedCalls();
+
+        publicVetoApp.resetPublicPetition(measure);
+        assertEq(publicVetoApp.currentPublicVetoSupportCount(measure), 0);
+        assertEq(publicVetoApp.getPublicVetoRecord(measure).referendumId, bytes32(0));
+        assertTrue(legislationRegistry.getLegislationRecord(measure).active);
     }
 
     function test_Governance_UnvotedPublicPetitionCannotRepealOrSubmitTwice() public {
@@ -690,6 +719,17 @@ contract ReferendaTest is Test {
         assertEq(referendumRecord.votingPowerSnapshotBlock, block.number - 1);
         assertEq(referendumRecord.referendumPolicy, address(referendumPolicy));
         assertEq(referendumRecord.votingPowerPolicy, address(votingPowerPolicy));
+
+        (address policy, uint48 snapshotBlock) = referendumRegistry.getVotingContext(referendumId);
+        assertEq(policy, referendumRecord.votingPowerPolicy);
+        assertEq(snapshotBlock, referendumRecord.votingPowerSnapshotBlock);
+    }
+
+    function test_CastVote_RejectsUnknownReferendum() public {
+        bytes32 unknownId = keccak256("unknown-referendum");
+        vm.expectRevert(abi.encodeWithSelector(IReferendumRegistry.ReferendumNotFound.selector, unknownId));
+        vm.prank(WALLET_ONE);
+        referendumApp.castVote(unknownId, ReferendumTypes.VoteOption.For);
     }
 
     function test_CreateReferendum_RejectsOverflowingAdoptionScheduleBeforeRecordingVotes() public {
@@ -704,7 +744,7 @@ contract ReferendaTest is Test {
         );
         referendumApp.createCitizenLegislationReferendum(proposal);
 
-        // The exact representable boundary remains valid: no arbitrary reduction of allowed voting duration.
+        // The longest duration that fits still passes.
         proposal.endTime = type(uint64).max - proposal.adoptionDelay;
         vm.prank(WALLET_ONE);
         bytes32 referendumId = referendumApp.createCitizenLegislationReferendum(proposal);
@@ -1159,7 +1199,7 @@ contract ReferendaTest is Test {
         assertEq(referendumRecord.electorateVotingPowerSnapshot, 19_000);
 
         // 11_000 For / 8_000 Against of 19_000 cast clears the ordinary absolute quorum (For > Against and
-        // turnout >= CITIZEN_QUORUM) but is only ~58% of cast, below the 65% supermajority prong.
+        // turnout >= CITIZEN_QUORUM) but is only ~58% of cast, below the 65% supermajority threshold.
         vm.prank(WALLET_ONE);
         referendumApp.castVote(referendumId, ReferendumTypes.VoteOption.For);
         vm.prank(WALLET_TWO);
@@ -1205,7 +1245,7 @@ contract ReferendaTest is Test {
         assertEq(referendumRecord.electorateHeadcountSnapshot, 3);
         assertEq(referendumRecord.electorateVotingPowerSnapshot, 19_000);
 
-        // Genuine supermajority: all three citizens (19_000 = 100% of cast, 3 of 3 by headcount) vote For.
+        // All three citizens vote For with a combined weight of 19,000.
         vm.prank(WALLET_ONE);
         referendumApp.castVote(referendumId, ReferendumTypes.VoteOption.For);
         vm.prank(WALLET_TWO);
@@ -1259,7 +1299,7 @@ contract ReferendaTest is Test {
         referendumApp.cancelReferendumBySenate(referendumId);
         mockSenateApp.openReferendumVeto(referendumId, proposal.endTime);
 
-        // The 11_000-of-19_000 (~58%) supporting tally clears ordinary quorum but not the 65% constitutional prong.
+        // The 11_000-of-19_000 (~58%) supporting tally clears ordinary quorum but not the 65% constitutional threshold.
         vm.prank(WALLET_ONE);
         referendumApp.castVote(referendumId, ReferendumTypes.VoteOption.For);
         vm.prank(WALLET_TWO);
@@ -1280,7 +1320,7 @@ contract ReferendaTest is Test {
         assertEq(kernel.getModule(KernelModuleIds.SENATE_APP), address(mockSenateApp));
     }
 
-    function test_Audit_ImplicitOfficeAuthoritiesRequireConstitutionalThreshold() public {
+    function test_ImplicitOfficeAuthoritiesRequireConstitutionalThreshold() public {
         bytes32[2] memory moduleIds = [KernelModuleIds.DECISION_APP, KernelModuleIds.CABINET_APP];
         congressAuthority.setMember(WALLET_TWO, true);
         for (uint256 index = 0; index < moduleIds.length; ++index) {
@@ -1289,7 +1329,7 @@ contract ReferendaTest is Test {
             vm.prank(address(timelock));
             kernel.governanceRegisterModule(moduleIds[index], address(currentApp));
             ReferendumTypes.ModuleGovernanceProposal memory proposal = _defaultModuleGovernanceProposal(
-                "audit-authority", "audit-authority", moduleIds[index], address(replacementApp), false
+                "roles-authority", "roles-authority", moduleIds[index], address(replacementApp), false
             );
             vm.prank(WALLET_TWO);
             bytes32 referendumId = referendumApp.createCongressModuleGovernanceReferendum(proposal);
@@ -1581,6 +1621,7 @@ contract ReferendaTest is Test {
         referendumApp.castVote(referendumId, ReferendumTypes.VoteOption.For);
 
         _increaseStake(PERSON_ONE_ID, 2_000);
+        vm.warp(proposal.startTime + 1);
 
         vm.prank(WALLET_ONE);
         referendumApp.castVote(referendumId, ReferendumTypes.VoteOption.Against);
@@ -1589,6 +1630,7 @@ contract ReferendaTest is Test {
         ReferendumTypes.VoteReceipt memory receipt = referendumRegistry.getVoteReceipt(referendumId, PERSON_ONE_ID);
         assertEq(uint256(receipt.option), uint256(ReferendumTypes.VoteOption.Against));
         assertEq(receipt.weight, 6_000);
+        assertEq(receipt.votedAt, proposal.startTime + 1);
         assertEq(referendumRecord.forVotes, 0);
         assertEq(referendumRecord.againstVotes, 6_000);
         assertEq(referendumRecord.forVoterCount, 0);

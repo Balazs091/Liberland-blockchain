@@ -1,5 +1,8 @@
 # Governed Sepolia staging
 
+Follow the [build instructions](Build.md) to prepare the dependencies for Solidity 0.9.0.
+Use a fresh deployment because the [storage layouts](Gas-and-Storage.md) differ from older builds.
+
 This profile installs the demo protocol, fixed-supply `LiberlandMerit`, `MembershipRegistry` and a replaceable
 synthetic membership controller on Sepolia, chain ID `11155111`.
 
@@ -8,7 +11,7 @@ deployment for governed staging.
 
 ## What this profile contains
 
-The shared deployment builds the kernel, router, timelock, identity and stake ledgers, electorate checkpoints, referenda, Congress elections, offices, treasury, and the other demo applications. New extensions are installed before sealing bootstrap:
+The shared deployment builds the kernel, router, timelock, identity and stake ledgers, electorate checkpoints, referenda, Congress elections, [country elections](Governance.md#country-representatives), offices, treasury, and the other demo applications. New extensions are installed before sealing bootstrap:
 
 | Canonical pointer | Initial contract | Purpose |
 | --- | --- | --- |
@@ -73,8 +76,14 @@ Restoring an earlier controller requires another constitutional vote and delay. 
 
 For mutually dependent application and authority pointers, publish and vote on one exact atomic module plan. The bundle mechanism validates the expected old pointers and replacement runtime hashes and executes all approved pointer writes together. A pointer bundle does not migrate storage. Stateful replacement requires a separate reviewed data migration and verification plan; fixed-supply LLM is not a module and cannot be upgraded this way. See [Recovery-Plan.md](Recovery-Plan.md) for queued, expired, canceled, stale, governance and immutable-dependency failure cases.
 
-## Scope and remaining production work
+## Limits of this profile
 
-The test controller permits current Congress members to submit typed effects **only for the four fixed synthetic person IDs**. It is a staging fixture, not the proposed Commission, panel, court, or identity-verifier workflow. Membership restrictions are stored and evaluated by the membership ledger; they are not yet wired into every existing voting, candidacy, company, land or office policy. Existing demo self-registration, identity, wallet migration and authority assumptions remain test fixtures and must not be read as the new legally approved process.
+The controller accepts actions from current Congress members for four fixed synthetic person IDs.
+The staging membership ledger records restrictions. Do not rely on every demo application to enforce
+them. The demo keeps its own rules for registration, identity and wallet changes. It cannot demonstrate
+the [Justice decision process](phase-a/JUSTICE.md).
 
-Do not use this profile as a mainnet blueprint. Production still needs the legally approved workflow implementation and rights integration, production genesis, canonical mainnet USDC, production token allocation, an independent audit, and the release checks in [Release-Readiness.md](Release-Readiness.md). If governance participation becomes unavailable, this deployment offers no hidden administrator bypass; the recovery boundaries and any proposed new emergency authority must be decided explicitly.
+If governance loses the ability to vote, an administrator cannot replace the controller. Check the
+[recovery limits](Recovery-Plan.md) before changing any dependencies. A mainnet launch needs approved
+procedures, production genesis records, the final token allocation, canonical Ethereum USDC and the
+[release checks](Release-Readiness.md).

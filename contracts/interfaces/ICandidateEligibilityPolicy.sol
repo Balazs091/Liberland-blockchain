@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 /// @title ICandidateEligibilityPolicy
 /// @notice Policy interface for determining whether a wallet may stand for Congress.

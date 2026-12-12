@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IConstitutionKernel} from "../interfaces/IConstitutionKernel.sol";
 import {IIdentityRegistry} from "../interfaces/IIdentityRegistry.sol";
@@ -11,9 +11,9 @@ import {MembershipTypes} from "../types/MembershipTypes.sol";
 import {SepoliaFoundationFixtures} from "./SepoliaFoundationFixtures.sol";
 
 /// @title SepoliaMembershipController
-/// @notice Visible test-only authority for the three synthetic Sepolia fixture people.
-/// @dev Not a legal workflow or production IdentityWriter. No arbitrary identity edits, execution or custody.
-///      Fixture seeding becomes unavailable after kernel bootstrap retirement; restriction testing remains.
+/// @notice Exercises membership restrictions for three synthetic identities on Sepolia.
+/// @dev Retiring bootstrap ends seeding. The operator can still issue synthetic restrictions.
+///      This controller has no production approval or custody powers.
 contract SepoliaMembershipController is ISepoliaMembershipController {
     bytes32 private constant _RECEIPT_DOMAIN = keccak256("SEPOLIA_SYNTHETIC_RESTRICTION_REFERENCE_V1");
     bytes32 private constant _RECORD = keccak256("recordRestriction");

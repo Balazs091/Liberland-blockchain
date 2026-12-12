@@ -44,3 +44,6 @@ id_ed25519
 /*.lcov
 /coverage*.json
 /slither*.json
+
+# Reproducible pragma-only OpenZeppelin sources for Solidity 0.9.0
+/lib/oz-solc-090/

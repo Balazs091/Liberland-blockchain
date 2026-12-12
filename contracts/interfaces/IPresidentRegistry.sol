@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IKernelModule} from "./IKernelModule.sol";
 
 /// @title IPresidentRegistry
-/// @notice Stable fact interface for the Senate-elected Head of State: the wallet currently holding President
-///         status, its fixed-length term, and the two Vice President slots the President appoints from the Senate.
+/// @notice Stores the President's appointment and term, plus two Vice President appointments.
 interface IPresidentRegistry is IKernelModule {
     error InvalidPresident(address president);
     error InvalidPresidentPersonId(bytes32 personId);
@@ -67,11 +66,11 @@ interface IPresidentRegistry is IKernelModule {
     /// @return startTime The current term start timestamp.
     function termStart() external view returns (uint64 startTime);
 
-    /// @notice Returns the timestamp at which the current President term ends by passage of time.
+    /// @notice Returns the expiry time of the recorded presidential term.
     /// @return endTime The current term end timestamp.
     function termEnd() external view returns (uint64 endTime);
 
-    /// @notice Returns true when a President is set and the current term has not yet ended by passage of time.
+    /// @notice Returns true while the President has an unexpired term.
     /// @return inTerm Whether an in-term President currently holds office.
     function isPresidentInTerm() external view returns (bool inTerm);
 

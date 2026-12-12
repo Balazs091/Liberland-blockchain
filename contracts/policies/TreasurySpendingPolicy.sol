@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {ITreasurySpendingPolicy} from "../interfaces/ITreasurySpendingPolicy.sol";
 import {OfficeTypes} from "../types/OfficeTypes.sol";
@@ -137,7 +137,7 @@ contract TreasurySpendingPolicy is ITreasurySpendingPolicy {
         address asset,
         uint256 amount
     ) external view returns (uint64 delaySeconds) {
-        return _minimumQueueDelay(officeId, officeRole, disbursementType, asset, amount);
+        return isPayoutAllowed(officeId, officeRole, disbursementType, asset, amount) ? _delayFor(disbursementType) : 0;
     }
 
     /// @inheritdoc ITreasurySpendingPolicy
@@ -148,31 +148,24 @@ contract TreasurySpendingPolicy is ITreasurySpendingPolicy {
         address asset,
         uint256 amount
     ) external view returns (bytes32 policyReference) {
-        return keccak256(
-            abi.encode(
-                address(this),
-                officeId,
-                officeRole,
-                disbursementType,
-                asset,
-                amount,
-                // Internal call (JUMP, not an external self-CALL) so the branch logic runs once.
-                _minimumQueueDelay(officeId, officeRole, disbursementType, asset, amount)
-            )
-        );
+        (,, policyReference) = quotePayout(officeId, officeRole, disbursementType, asset, amount);
     }
 
-    function _minimumQueueDelay(
+    /// @inheritdoc ITreasurySpendingPolicy
+    function quotePayout(
         bytes32 officeId,
         OfficeTypes.OfficeRole officeRole,
         TreasuryTypes.DisbursementType disbursementType,
         address asset,
         uint256 amount
-    ) private view returns (uint64 delaySeconds) {
-        if (!isPayoutAllowed(officeId, officeRole, disbursementType, asset, amount)) {
-            return 0;
-        }
+    ) public view returns (bool allowed, uint64 delaySeconds, bytes32 policyReference) {
+        allowed = isPayoutAllowed(officeId, officeRole, disbursementType, asset, amount);
+        if (allowed) delaySeconds = _delayFor(disbursementType);
+        policyReference =
+            keccak256(abi.encode(address(this), officeId, officeRole, disbursementType, asset, amount, delaySeconds));
+    }
 
+    function _delayFor(TreasuryTypes.DisbursementType disbursementType) private pure returns (uint64) {
         if (
             disbursementType == TreasuryTypes.DisbursementType.Grant
                 || disbursementType == TreasuryTypes.DisbursementType.ContributionReward

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IKernelModule} from "./IKernelModule.sol";
 import {IdentityTypes} from "../types/IdentityTypes.sol";
@@ -55,8 +55,8 @@ interface IIdentityRegistry is IKernelModule {
     /// @return record The stored identity record, or an empty record if unset.
     function getIdentityRecord(bytes32 personId) external view returns (IdentityTypes.IdentityRecord memory record);
 
-    /// @notice Returns only the citizenship-relevant status fields for a person, avoiding the metadata string copy.
-    /// @dev Intended for O(n) electorate scans where copying `metadataURI` per identity is wasteful.
+    /// @notice Returns only the citizenship fields used for eligibility checks.
+    /// @dev Avoids copying each person's metadataURI when rebuilding the electorate.
     /// @param personId The canonical person identifier.
     /// @return verificationStatus The person's verification status.
     /// @return citizenshipStatus The person's citizenship status.

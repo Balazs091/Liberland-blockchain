@@ -1,22 +1,28 @@
-# Phase A implemented interfaces and workflow proposals
+# Phase A interfaces and workflow proposals
 
-These 3 November 2026 interfaces use baseline `dd0005c15d20754c50a0495cf6d48298b795e1a4`. The token and
-restriction registry sections describe foundation source. The workflow sketches record proposals from that stage.
-[Justice procedures](JUSTICE.md) describe the later signed-decision interface.
+Use the [frontend ABIs](../../frontend-export/README.md) and [Justice procedures](JUSTICE.md)
+for integration. This document records the 3 November 2026 design at
+`dd0005c15d20754c50a0495cf6d48298b795e1a4`. Its first section covers the original token and
+restriction interfaces. The remaining sections show design alternatives in Solidity-like notation.
 
-Review the consumers together before changing a shared policy. `L01`–`L14` identify the rules and evidence each
-proposal needs. [Rights-consumer inventory](RIGHTS-CONSUMERS.csv), [legal register](LEGAL-DECISIONS.md),
-[design provenance](PROVENANCE.json)
+Before changing a shared policy, check its [consumers](RIGHTS-CONSUMERS.csv), the
+[legal register](LEGAL-DECISIONS.md) and the [source revision](PROVENANCE.json).
 
-## Implemented external foundation interfaces
+## Foundation interfaces
 
 ### Liberland Merit
 
-[Source](../../contracts/tokens/LiberlandMerit.sol) implements [ILLMToken](../../contracts/interfaces/ILLMToken.sol) using the pinned OpenZeppelin ERC20Capped implementation. Its constructor is `constructor(address genesisRecipient, uint256 genesisSupply)`. Supply is positive, in 18-decimal units and no greater than `70_000_000e18`; the nonzero recipient receives it once. The public token ABI is standard ERC20 metadata/transfers/allowances plus `cap()`. It has no post-construction mint/burn control, owner, proxy, blacklist or pause path. The user supplies actual genesis supply and allocation; remaining cap is permanently unmintable. Canonical stake accounting, not a token voting extension, determines protocol voting weight.
+[LiberlandMerit](../../contracts/tokens/LiberlandMerit.sol) implements
+[ILLMToken](../../contracts/interfaces/ILLMToken.sol) with OpenZeppelin ERC20Capped. Its constructor,
+`constructor(address genesisRecipient, uint256 genesisSupply)`, mints the approved amount once to a
+nonzero recipient. Supply must be positive and at most `70_000_000e18`. Unused cap is permanently
+unavailable. The token exposes ERC20 metadata, transfers, allowances and `cap()`. There is no mint,
+burn, owner, proxy, blacklist or pause function. The stake registry determines political weight.
 
 ### Independent restriction facts
 
-The exact implemented types and ABI are [MembershipTypes](../../contracts/types/MembershipTypes.sol) and [IMembershipRegistry](../../contracts/interfaces/IMembershipRegistry.sol). These are not the future lifecycle sketches below.
+See [MembershipTypes](../../contracts/types/MembershipTypes.sol) and
+[IMembershipRegistry](../../contracts/interfaces/IMembershipRegistry.sol) for the full current interface.
 
 ```solidity
 // MembershipTypes fixed engineering storage labels, not legal consumer mappings:
@@ -53,29 +59,39 @@ function membershipRevisionOf(bytes32 personId) external view returns (uint256);
 function electorateMutationCount() external view returns (uint256);
 ```
 
-Order identity is scoped by `(personId, orderId)` and cannot be reused after revocation. Stored orders retain the original source receipt, scope/interval and their own revision. Relief checks the expected order revision, so unrelated person activity does not invalidate it. Current reads combine independent unstayed/unrevoked orders and observe exclusive finite expiry without cleanup. An indefinite order is represented explicitly. Unknown people have no restriction facts, which is never proof of eligibility.
+An order keeps its `(personId, orderId)`, source receipt, scope, interval and revision. Relief checks
+that order's revision. Other activity by the same person cannot invalidate it. Current reads combine
+all orders still in force. A finite order stops applying at its end time, even without cleanup.
+Indefinite orders carry an explicit flag.
 
-Insertion accepts only already-effective, unexpired intervals and nonzero supported masks/receipt IDs. Future-start effects are rejected. Stays and resumptions preserve scope and original end; resumption cannot restart an expired order. Revocation is permanent and does not erase other orders. Registry events publicly link the subject and order, so L11's actual disclosure rule remains a prerequisite for workflow integration.
+An order must be in force at insertion, with a supported nonzero mask and receipt. Staying or resuming
+it preserves its scope and original end. Expired orders cannot resume. Revocation is permanent. It
+leaves unrelated orders intact. A zero mask alone cannot establish citizenship, membership, credit
+eligibility or snapshot readiness.
 
-The registry does not authenticate the truth/legality of a receipt ID or implement its one-shot consumption: its sole future writer must authenticate the issuing workflow and consume the exact typed receipt atomically with the write. No official IdentityWriter or case app is installed by this slice. There is no citizenship/lifecycle setter, custody effect, electorate callback, future scheduler or historical rights certificate. `membershipRevisionOf` and `electorateMutationCount` advance on writes only; time expiry is invisible to those counters. Consumers must not treat a current zero restriction mask as membership, citizenship, credit permission or snapshot readiness.
+The registry stores the receipt reference. The issuing workflow must authenticate and consume it in
+the same transaction as the write. In Justice, the decision ledger records consumption and
+`JusticeApp` submits the order. The registry emits the subject and order publicly. Check disclosure
+permission before submission. Clock expiry alone does not advance mutation counters.
 
-## Future workflow sketches
+## Original workflow proposals
 
-Everything after this heading is proposed legal-workflow notation unless explicitly linked to implemented source. These sketches define boundaries while exact rule tables, disclosure choices and authority inputs are completed.
+These sketches predate the final approval, notice and privacy choices. For release work, use the
+[implemented effects](JUSTICE.md#who-may-decide).
 
 ## Design constraints
 
 - Stable facts remain in registries. Named apps own legal procedure and its finality. A narrow writer performs exact approved effects.
-- No proposed API accepts an arbitrary target, selector, call value, executable calldata, or unrestricted civic record. An effect hash is a commitment checked against a closed typed payload, not permission to execute opaque bytes.
-- Names below are exact responsibility boundaries, not a requirement to deploy every interface as another contract. Internal libraries share identical arithmetic/signature/stage predicates. No contract per person, case, order, or stage.
-- `personId` is the stable subject and vote identity. Current active wallets authenticate people; appointment nonces and mandates authenticate offices. Several keys do not create several people. Key consent cannot establish independent human control.
-- Finality is effect-specific. Provisional restrictions may become effective before final judgment where authorised; membership removal and financial settlement have their own finality gates. `effectiveAt`, `finalAt`, and `stayed` are distinct facts.
+- No proposed API accepts an arbitrary target, selector, call value, executable calldata, or unrestricted civic record. Check each effect hash against its expected typed payload.
+- The names describe responsibilities. Several interfaces can share one contract. Internal libraries share identical arithmetic/signature/stage predicates. No contract per person, case, order, or stage.
+- `personId` is the stable subject and vote identity. Current active wallets authenticate people. Appointment nonces and mandates authenticate offices. Several keys do not create several people. Key consent cannot establish independent human control.
+- Finality is effect-specific. Provisional restrictions may become effective before final judgment where authorised. Membership removal and financial settlement have their own finality gates. `effectiveAt`, `finalAt`, and `stayed` are distinct facts.
 - Deadlines and maximum durations remain **L01/L05 pending**. No sketch creates a default 21-day, 30-day, or universal maximum rule. Approved calendar periods may require calendar arithmetic rather than a fixed seconds multiplier.
-- Public `personId`/case links in these sketches assume public subject disclosure is permitted. **L11 is a storage-design gate.** Private documents, commitments, and matter-only events do not make calldata/storage confidential.
+- Public `personId`/case links in these sketches assume public subject disclosure is permitted. Check L11 before choosing the storage layout. Private documents, commitments, and matter-only events do not make calldata/storage confidential.
 
 ## Common fixed data and consumption protocol
 
-The following is Solidity-like notation, not a drop-in source file. Financial values use `uint256`; narrow fields are candidates for packing after the actual write pattern and overflow bounds are measured.
+Financial values use `uint256`. Measure access patterns and overflow bounds before packing smaller fields.
 
 ```solidity
 struct DecisionContext {
@@ -106,19 +122,24 @@ enum VoteChoice { Abstain, For, Against }
 
 Each typed hash includes its fixed type/domain tag, `block.chainid`, exact issuer/verifying contract, writer domain, `rulesVersion`, context and every material effect field. Use `abi.encode` for unambiguous structured hashing. The legal-rules version is immutable within a case revision unless an expressly approved transition reopens it. A receipt identifier alone is not authorisation.
 
-**Execution sequence:**
+### Executing a proposed receipt
 
-1. Anyone calls the issuing workflow's named `execute...` method. That method loads the approved effect from its own state; the transaction submitter does not choose a replacement payload.
+1. Anyone calls the issuing workflow's named `execute...` method. That method loads the approved effect from its own state. The transaction submitter does not choose a replacement payload.
 2. The workflow calls the registered domain writer's named method with `receiptId` and that typed effect. The writer authenticates the expected current workflow module, or an explicitly approved migration route. There is no operator-managed perpetual issuer allowlist.
 3. The writer computes the expected typed hash and calls the issuer's matching `consume...` method. Only the registered writer for that effect can consume it. The issuer checks kind, context, effective/final conditions, stays and non-consumption, then marks consumption before returning the canonical header/effect.
 4. The writer validates the exact transition and expected old relevant state/version, then writes. No incompatible fields can be changed by another effect type.
 5. Any failure reverts the whole transaction, including consumption. Reentrancy protection and checks-effects-interactions are required on paths with external calls. Authentication failures fail closed.
 
-Only the issuing workflow stores the authoritative consumed marker. Registry audit references are provenance, not a second independently mutable `executed` flag. A membership order may generate separate later stay/revocation receipts; its original application receipt remains consumed.
+The issuer keeps the consumption marker. The registry stores a reference to it. Later stays and
+revocations have their own receipts and cannot reopen the original one.
 
-Intermediate Commission recommendations, Council proposals and body votes are **typed certificates**, not identity execution receipts. Their owner workflow verifies the exact certificate/context and records acceptance of that stage once. The legal effect receipt is issued by the case workflow only after its own route gates are satisfied. An intermediate certificate grants no direct registry write authority.
+The case workflow verifies each Commission recommendation, Council proposal and vote once. These
+intermediate certificates grant no registry access. Issue an execution receipt only after the
+procedure's conditions are satisfied.
 
-Replacement is a migration decision: retained current-pointer checks can strand old receipts, while recognising all old issuers forever would create hidden authority. Complete old cases first or use a constrained approved import with replay continuity; flag open cases under **L10**.
+Before replacing the issuer, finish old cases or use an approved import that preserves replay checks.
+A pointer change can strand outstanding receipts. Record each exception under L10 and limit which
+old issuers may act.
 
 ## Bodies and appointments
 
@@ -164,14 +185,12 @@ function consumeRemoval(bytes32 receiptId, bytes32 expectedEffectHash)
     external returns (ReceiptHeader memory, bytes32 personId, uint64 appointmentNonce);
 ```
 
-Authority:
-
 - Nomination authenticates the legally specified current Interior Minister, person and mandate; Congress appointment/removal votes authenticate current occupied person seats; Senate veto authenticates the authorised seat holders under its separate threshold. Exact appointment/removal rules remain **L03/L04**.
 - `activateCommissioner` and removal execution are permissionless after their gates. `BodyMembershipRegistry` is the registered writer that alone may call the appointment app's consumption methods; the app cannot pass arbitrary membership facts to the registry.
-- Council and Panel appointment entrypoints must be separately named once their legal appointing bodies, veto rules and terms are approved. The sketch deliberately does not fill this gap with `appoint(BodyKind, address admin)`.
+- Council and Panel appointment entrypoints must be separately named once their legal appointing bodies, veto rules and terms are approved. Avoid a generic `appoint(BodyKind, address admin)`.
 - `mode`/epoch does not substitute for real-time mandate checks. Term expiry can occur without a transaction; ballot execution rechecks the approved current facts. Fallback changes and roster revisions are different events.
-- Public name sorting requires **L11** approval and a canonical normalisation/collation rule. A sort-key hash is only an evidence commitment; it does not prove alphabetical order. Roster ordering/changes need their own authoritative validation design.
-- Existing [DecisionTypes](../../contracts/types/DecisionTypes.sol) cannot issue a commissioner appointment merely by supplying a `congressDecisionId`. This app must contain a real typed vote and decision path.
+- Public name sorting requires **L11** approval and a canonical normalisation/collation rule. A sort-key hash does not prove alphabetical order. Roster ordering/changes need their own authoritative validation design.
+- Existing [DecisionTypes](../../contracts/types/DecisionTypes.sol) cannot issue a commissioner appointment merely by supplying a `congressDecisionId`. This app needs a separate typed ballot and decision.
 
 ## Commission decisions
 
@@ -461,9 +480,10 @@ function certifiedCompletedSnapshot(uint48 blockNumber)
     external view returns (SnapshotCertificate memory);
 ```
 
-**This is a Phase A executable-specification gate, not a solved algorithm.** Pick this design only if membership/time effects change the legal denominators. A simpler lawful model may leave civic-roll aggregates unchanged and check rights at the consumer.
+This proposal considered rules where changes in membership or time affect voter totals.
+For the current deadline and synchronization rules, see [voting and custody](JUSTICE.md#voting-stake-and-custody).
 
-Requirements for a viable implementation:
+### Proposed checks
 
 - Three source mutation counters/per-person revisions, deferred callbacks, bounded catch-up and explicit policy epochs. Existing identity/stake sources offer a maximum 500,000-gas callback; rights reads must fit without scanning history.
 - The indexed due queue tracks actual relevant aggregate transitions, not every historical document. Process at most caller-bounded work; stale entries cannot require an unbounded cleanup before a view/vote.
@@ -505,13 +525,18 @@ function migrateVoluntarily(address expectedOldWallet, address newWallet,
 
 `RecoveryApp` owns notice, re-verification, collective determinations, objections, hearing and finality. Only `IdentityWriter` consumes its receipt. Execution rechecks old active link, nonce, free destination and required consent; any stale condition reverts atomically. Signatures bind person and expected links, chain/domain, nonce and deadline, with ERC-1271 validity semantics explicitly defined.
 
-The current [IdentityApp](../../contracts/apps/IdentityApp.sol) allows the old wallet to cancel. Changing that into a hearing is a substantive legal/security decision under **L06**, not just an implementation refactor. Neither permanent veto nor automatic override is presumed. Interim protection against a stolen active key is unresolved; do not add a blanket property freeze.
+The legacy [IdentityApp](../../contracts/apps/IdentityApp.sol) allows the old wallet to cancel.
+Justice records objections in the private case and requires the Council and Panel to resolve them
+before signing. Recovery changes the wallet link for the same person.
 
-Senate second approval is **L06 pending**. If authorised, a separate narrow recovery determination workflow may read Senate seat facts. Do not extend SenateApp's negative-control hooks into a generic positive executor. Recovery never transfers external wallet balances or private keys; generic wallet-bound roles need separate treatment. Permissionless execution still needs an available fee payer.
+The original L06 question about Senate approval was resolved in favor of the Council and Panel.
+The Senate has no recovery vote. Recovery leaves private keys and external balances untouched.
+Wallet-bound appointments need separate handling. A submitter still has to pay transaction fees.
 
 ## Financial and land boundary sketches
 
-These reserve typed boundaries only. Complete cohort, priority, liquidity and remedy algorithms are not approved interfaces yet; see [financial and land design](FINANCIAL-AND-LAND-DESIGN.md). Names here must be reconciled before ABI approval.
+The original [financial and land design](FINANCIAL-AND-LAND-DESIGN.md) proposed the following
+interfaces. Justice uses only voluntary compensation deposits. Land adjudication remains deferred.
 
 ```solidity
 struct ReservationEffect {
@@ -566,7 +591,7 @@ The registered financial settlement component alone consumes a financial receipt
 
 Execution checks finality/stays, current versions, all affected parties, remedy-specific authority and remaining dispute locks. Resolving one dispute cannot release another. If the stable registry cannot express a lawful remedy without bypassing another lock or inventing an owner signature, flag registry evolution rather than adding an unchecked override. Automatic complaint locks and substantive title remedies remain **L12** pending.
 
-## Decisions required before interface freeze
+## Decisions behind the original proposals
 
 | Decision | Interface consequence |
 | --- | --- |
@@ -585,4 +610,4 @@ Execution checks finality/stays, current versions, all affected parties, remedy-
 | L13 special appointments, honorary Cabinet decisions and courts | Separate typed approval sources; no invented PM/court powers |
 | L14 constitutional office protection | Precondition and referral rules; no direct office-removal shortcut |
 
-Interface acceptance also requires adversarial vectors for wrong issuer/kind/context/effect, replay, stays after approval, old-state races, mandate expiry, duplicate person keys, overlapping order cancellation, missed time transitions, mixed policy bundles, migration interruption, and financial/land stale version conflicts. Gas/bytecode claims require measurements in the pinned compiler/EVM profile; these sketches promise bounded work, not numerical savings.
+Interface acceptance also requires adversarial vectors for wrong issuer/kind/context/effect, replay, stays after approval, old-state races, mandate expiry, duplicate person keys, overlapping order cancellation, missed time transitions, mixed policy bundles, migration interruption, and financial/land stale version conflicts. Measure gas and bytecode with the selected compiler and EVM target before claiming savings.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
@@ -9,7 +9,7 @@ import {DecisionThresholds} from "../../contracts/libraries/DecisionThresholds.s
 import {DeterminationHash} from "../../contracts/libraries/DeterminationHash.sol";
 import {ReceiptConsumption} from "../../contracts/libraries/ReceiptConsumption.sol";
 
-/// @dev Test-only wrapper: arithmetic supplies no political authority or denominator choice.
+/// @dev Tests threshold arithmetic with a caller-supplied denominator.
 contract DecisionMathHarness {
     /// @notice Exposes strict-majority arithmetic for boundary tests.
     function majority(uint256 support, uint256 total) external pure returns (bool) {
@@ -22,24 +22,24 @@ contract DecisionMathHarness {
     }
 }
 
-/// @dev Test-only storage wrapper, deliberately without approval logic to demonstrate the library's limited scope.
+/// @dev Tests receipt storage in isolation. The issuer fixture below checks approval.
 contract ConsumptionStorageHarness {
     using ReceiptConsumption for ReceiptConsumption.State;
 
     ReceiptConsumption.State private _receipts;
 
-    /// @notice Exposes mechanical consumption; this harness has no legal effects or deployed authority.
+    /// @notice Marks a digest as consumed without checking approval.
     function consume(bytes32 digest) external {
         _receipts.consume(digest);
     }
 
-    /// @notice Reads test consumption storage.
+    /// @notice Returns whether the digest has been consumed.
     function consumed(bytes32 digest) external view returns (bool) {
         return _receipts.isConsumed(digest);
     }
 }
 
-/// @dev Synthetic issuer for testing composition, not a proposed legal body or production approval contract.
+/// @dev Test issuer that keeps approvals and receipt consumption in separate records.
 contract DeterminationIssuerHarness is EIP712 {
     using ReceiptConsumption for ReceiptConsumption.State;
 
@@ -68,12 +68,12 @@ contract DeterminationIssuerHarness is EIP712 {
         _testAuthority = testAuthority;
     }
 
-    /// @notice Composes the struct commitment with OpenZeppelin's chain- and issuer-bound EIP-712 domain.
+    /// @notice Binds the commitment to the chain and issuer through the OpenZeppelin EIP-712 domain.
     function digest(DeterminationHash.Context memory context) public view returns (bytes32) {
         return _hashTypedDataV4(DeterminationHash.hashStruct(context));
     }
 
-    /// @notice Records synthetic approval from the test authority; hashing a context alone never calls this method.
+    /// @notice Records explicit approval from the test authority.
     function recordApproval(
         DeterminationHash.Context calldata context,
         uint64 effectiveAt,
@@ -88,14 +88,14 @@ contract DeterminationIssuerHarness is EIP712 {
         _approvals[receipt] = Approval(true, requiresFinal, false, effectiveAt, finalAt);
     }
 
-    /// @notice Applies a synthetic stay to an existing test approval.
+    /// @notice Stays a previously approved effect.
     function setStay(bytes32 receipt, bool stayed) external {
         if (msg.sender != _testAuthority) revert UnauthorizedApproval();
         if (!_approvals[receipt].exists) revert UnknownApproval(receipt);
         _approvals[receipt].stayed = stayed;
     }
 
-    /// @notice Consumes only an approved, executable test effect requested by its committed writer.
+    /// @notice Allows only the designated writer to consume an approved, executable effect.
     function consume(DeterminationHash.Context calldata context) external returns (bytes32 receipt) {
         if (context.issuer != address(this)) revert InvalidIssuer();
         if (msg.sender != context.writer) revert UnauthorizedWriter();
@@ -110,13 +110,13 @@ contract DeterminationIssuerHarness is EIP712 {
         _receipts.consume(receipt);
     }
 
-    /// @notice Reads canonical synthetic issuer consumption state.
+    /// @notice Checks whether the issuer has consumed this digest.
     function consumed(bytes32 receipt) external view returns (bool) {
         return _receipts.isConsumed(receipt);
     }
 }
 
-/// @dev Synthetic exact-effect writer: it can update one bytes32 test value, never arbitrary targets or calldata.
+/// @dev The writer can change only one bytes32 value.
 contract DeterminationWriterHarness {
     error WrongWriter();
     error StaleRelevantState();
@@ -131,7 +131,7 @@ contract DeterminationWriterHarness {
         _scopedState = initialScopedState;
     }
 
-    /// @notice Executes a synthetic approved effect; any downstream failure reverts issuer consumption too.
+    /// @notice Applies the approved effect. A failed write rolls back receipt consumption.
     function applyEffect(DeterminationHash.Context calldata context, bool downstreamFailure) external {
         if (context.writer != address(this)) revert WrongWriter();
         _issuer.consume(context);
@@ -140,23 +140,23 @@ contract DeterminationWriterHarness {
         _scopedState = context.effectHash;
     }
 
-    /// @notice Changes unrelated synthetic metadata, which is deliberately outside the effect's relevant scope.
+    /// @notice Changes metadata outside the state covered by the commitment.
     function setUnrelatedMetadata(bytes32 metadata) external {
         _unrelatedMetadata = metadata;
     }
 
-    /// @notice Reads the synthetic relevant state.
+    /// @notice Returns the state covered by the commitment.
     function scopedState() external view returns (bytes32) {
         return _scopedState;
     }
 
-    /// @notice Reads unrelated synthetic metadata.
+    /// @notice Returns the metadata outside the commitment.
     function unrelatedMetadata() external view returns (bytes32) {
         return _unrelatedMetadata;
     }
 }
 
-/// @notice Verifies unwired arithmetic, context commitments and mechanical receipt-consumption composition.
+/// @notice Checks voting thresholds, EIP-712 commitments and one-time receipt use.
 contract DecisionPrimitivesTest is Test {
     DecisionMathHarness private _math;
     DeterminationIssuerHarness private _issuer;
@@ -165,7 +165,7 @@ contract DecisionPrimitivesTest is Test {
     bytes32 private constant INITIAL_STATE = keccak256("test scoped state");
     bytes32 private constant NEXT_STATE = keccak256("test next scoped state");
 
-    /// @notice Creates test-only components with no kernel registration or production write permissions.
+    /// @notice Creates the test issuer and writer without registering them in the kernel.
     function setUp() public {
         vm.warp(100);
         _math = new DecisionMathHarness();
@@ -179,7 +179,7 @@ contract DecisionPrimitivesTest is Test {
         assertFalse(_math.twoThirds(0, 0));
     }
 
-    /// @notice Impossible support counts revert rather than being interpreted as approval.
+    /// @notice Support above the denominator must revert.
     function testInvalidTalliesRevert() public {
         vm.expectRevert(abi.encodeWithSelector(DecisionThresholds.InvalidTally.selector, 1, 0));
         _math.majority(1, 0);
@@ -227,7 +227,7 @@ contract DecisionPrimitivesTest is Test {
         _math.twoThirds(support, total);
     }
 
-    /// @notice The static struct encoding agrees with independently assembled EIP-712 primitive field words.
+    /// @notice Compare the struct encoding with the EIP-712 fields assembled one word at a time.
     function testHashMatchesCanonicalStaticFieldEncoding() public view {
         DeterminationHash.Context memory context = _context();
         bytes32[14] memory words;
@@ -250,7 +250,7 @@ contract DecisionPrimitivesTest is Test {
         assertEq(DeterminationHash.hashStruct(context), keccak256(abi.encode(words)));
     }
 
-    /// @notice Mutating any independently bound field changes the commitment.
+    /// @notice Changing any bound field must change the commitment.
     function testEveryContextFieldIsBound() public view {
         bytes32 original = DeterminationHash.hashStruct(_context());
         for (uint256 field; field < 13; ++field) {
@@ -272,7 +272,7 @@ contract DecisionPrimitivesTest is Test {
         }
     }
 
-    /// @notice Domain composition matches the existing OpenZeppelin EIP-712 convention.
+    /// @notice Checks the EIP-712 domain against the OpenZeppelin implementation.
     function testDigestUsesChainAndVerifyingContractDomain() public view {
         bytes32 separator = keccak256(
             abi.encode(
@@ -302,7 +302,7 @@ contract DecisionPrimitivesTest is Test {
         assertEq(_issuer.digest(context), original);
     }
 
-    /// @notice A digest alone supplies no approval, signature or legal authority.
+    /// @notice A digest alone cannot authorize an effect.
     function testUnsignedUnapprovedDigestCannotExecute() public {
         DeterminationHash.Context memory context = _context();
         bytes32 receipt = _issuer.digest(context);
@@ -312,7 +312,7 @@ contract DecisionPrimitivesTest is Test {
         assertEq(_writer.scopedState(), INITIAL_STATE);
     }
 
-    /// @notice The harness separately authenticates approval and consumption callers before using storage helpers.
+    /// @notice Approval and receipt consumption each require the correct caller.
     function testUnauthorizedApprovalAndWriterFail() public {
         DeterminationHash.Context memory context = _context();
         vm.prank(address(0xBAD));
@@ -324,7 +324,7 @@ contract DecisionPrimitivesTest is Test {
         assertFalse(_issuer.consumed(_issuer.digest(context)));
     }
 
-    /// @notice A successfully applied receipt cannot be consumed again, even if its original state is now stale.
+    /// @notice A consumed receipt cannot be reused, even after the underlying state changes.
     function testApprovedReceiptExecutesOnce() public {
         DeterminationHash.Context memory context = _context();
         _approve(context, true, 100, 100);
@@ -336,7 +336,7 @@ contract DecisionPrimitivesTest is Test {
         _writer.applyEffect(context, false);
     }
 
-    /// @notice A downstream write failure atomically restores the issuer's unconsumed state for a safe retry.
+    /// @notice After a failed write, the issuer must still allow a retry.
     function testDownstreamFailureRollsBackConsumption() public {
         DeterminationHash.Context memory context = _context();
         _approve(context, true, 100, 100);
@@ -349,7 +349,7 @@ contract DecisionPrimitivesTest is Test {
         assertTrue(_issuer.consumed(receipt));
     }
 
-    /// @notice A stale relevant-state commitment cannot consume a receipt or change the writer's state.
+    /// @notice An outdated state hash prevents both consumption and the write.
     function testStaleRelevantStateRollsBackConsumption() public {
         DeterminationHash.Context memory context = _context();
         context.expectedStateHash = keccak256("stale relevant state");
@@ -361,7 +361,7 @@ contract DecisionPrimitivesTest is Test {
         assertEq(_writer.scopedState(), INITIAL_STATE);
     }
 
-    /// @notice Unrelated metadata neither changes a narrowly scoped receipt nor prevents its approved effect.
+    /// @notice Changes to unrelated metadata leave the receipt valid.
     function testUnrelatedScopedStateDoesNotInvalidateReceipt() public {
         DeterminationHash.Context memory context = _context();
         _approve(context, true, 100, 100);
@@ -374,7 +374,7 @@ contract DecisionPrimitivesTest is Test {
         assertEq(_writer.unrelatedMetadata(), metadata);
     }
 
-    /// @notice Altered effects and case revisions cannot borrow an existing approval.
+    /// @notice Approval covers only the specified effect and case revision.
     function testEffectAndRevisionSubstitutionCannotUseApproval() public {
         DeterminationHash.Context memory context = _context();
         _approve(context, true, 100, 100);
@@ -407,7 +407,7 @@ contract DecisionPrimitivesTest is Test {
         assertTrue(_issuer.consumed(receipt));
     }
 
-    /// @notice App replacement inherits neither approval nor consumption storage; continuity requires migration.
+    /// @notice A replacement issuer starts with empty approval and consumption records.
     function testNewIssuerDoesNotInheritApprovalsOrConsumedMarkers() public {
         DeterminationHash.Context memory original = _context();
         _approve(original, true, 100, 100);
@@ -426,7 +426,7 @@ contract DecisionPrimitivesTest is Test {
         assertTrue(_issuer.consumed(originalReceipt));
     }
 
-    /// @notice Effectiveness and finality are distinct; provisional effects need not wait for finality.
+    /// @notice A provisional effect may take effect before the decision becomes final.
     function testInterimAndFinalEffectsHaveDistinctConditions() public {
         DeterminationHash.Context memory interim = _context();
         _approve(interim, false, 100, 200);
@@ -445,7 +445,7 @@ contract DecisionPrimitivesTest is Test {
         assertTrue(_issuer.consumed(receipt));
     }
 
-    /// @notice A missing finality timestamp cannot accidentally make a final-only effect executable.
+    /// @notice Final-only effects require a finality timestamp.
     function testMissingFinalityDoesNotPassFinalGate() public {
         DeterminationHash.Context memory context = _context();
         _approve(context, true, 100, 0);
@@ -454,7 +454,7 @@ contract DecisionPrimitivesTest is Test {
         assertFalse(_issuer.consumed(_issuer.digest(context)));
     }
 
-    /// @notice Not-yet-effective and stayed receipts remain unconsumed until their permitted conditions hold.
+    /// @notice A stay or future effective date blocks execution without consuming the receipt.
     function testEffectiveTimeAndStayGateConsumption() public {
         DeterminationHash.Context memory context = _context();
         _approve(context, false, 200, 300);
@@ -471,7 +471,7 @@ contract DecisionPrimitivesTest is Test {
         assertTrue(_issuer.consumed(receipt));
     }
 
-    /// @notice Mechanical consumption rejects zero and replay, without claiming authorisation on its own.
+    /// @notice The storage helper rejects an empty digest and repeat consumption.
     function testStoragePrimitiveRejectsZeroAndDuplicateDigest() public {
         ConsumptionStorageHarness storageHarness = new ConsumptionStorageHarness();
         vm.expectRevert(ReceiptConsumption.InvalidReceiptDigest.selector);
@@ -482,7 +482,7 @@ contract DecisionPrimitivesTest is Test {
         assertTrue(storageHarness.consumed(receipt));
         vm.expectRevert(abi.encodeWithSelector(ReceiptConsumption.ReceiptAlreadyConsumed.selector, receipt));
         storageHarness.consume(receipt);
-        // The same unapproved digest is still unapproved in the distinct authenticated issuer workflow.
+        // The issuer still requires approval for that digest.
         vm.expectRevert(abi.encodeWithSelector(DeterminationIssuerHarness.UnknownApproval.selector, receipt));
         _writer.applyEffect(_context(), false);
     }

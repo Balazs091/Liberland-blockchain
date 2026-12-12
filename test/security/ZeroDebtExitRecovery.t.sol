@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LlmBackedUSDCFixture} from "../apps/LlmBackedUSDC.t.sol";
@@ -54,7 +54,7 @@ contract UnusableExitRiskPolicy is ILendingRiskParameterPolicy {
     }
 }
 
-/// @notice Empty-book settlement is independent of unusable future terms; ongoing debt remains fail-closed.
+/// @notice Unavailable future rates block ongoing debt. An empty pool can still settle.
 contract ZeroDebtExitRecoveryTest is LlmBackedUSDCFixture {
     struct SettlementState {
         uint256 borrowerDebt;

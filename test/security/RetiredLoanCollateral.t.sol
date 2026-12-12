@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {LlmBackedUSDCFixture} from "../apps/LlmBackedUSDC.t.sol";
 import {USDCLendingPoolApp} from "../../contracts/apps/USDCLendingPoolApp.sol";
@@ -11,9 +11,9 @@ import {IUSDCLendingPoolApp} from "../../contracts/interfaces/IUSDCLendingPoolAp
 import {FixedLlmUsdcPriceOraclePolicy} from "../../contracts/policies/FixedLlmUsdcPriceOraclePolicy.sol";
 import {KernelModuleIds} from "../../contracts/libraries/KernelModuleIds.sol";
 
-/// @notice Independent characterization of collateral and canonical-pointer boundaries during pool retirement.
-contract LoanRetirementIndependentAuditTest is LlmBackedUSDCFixture {
-    function test_IndependentAudit_RetiredPoolCannotSeizeLaterUnpledgedStake() public {
+/// @notice Checks which collateral a retired pool can claim and when a replacement can lend.
+contract RetiredLoanCollateralTest is LlmBackedUSDCFixture {
+    function test_Collateral_RetiredPoolCannotSeizeLaterUnpledgedStake() public {
         vm.prank(BORROWER);
         lendingPool.borrow(1_250 * USDC_UNIT);
         uint256 recordedLien = stakeLienRegistry.lienedStakeOf(BORROWER_PERSON_ID);
@@ -30,7 +30,7 @@ contract LoanRetirementIndependentAuditTest is LlmBackedUSDCFixture {
         kernel.bootstrapSetModule(KernelModuleIds.STAKE_LIEN_REGISTRY_AUTHORITY, address(successor));
         kernel.bootstrapSetModule(KernelModuleIds.STAKE_LIQUIDATION_AUTHORITY, address(successor));
 
-        // Legitimate additional political stake after retirement does not increase the retired pool's recorded lien.
+        // Stake added after retirement does not increase the recorded lien.
         vm.prank(address(stakeAuthority));
         stakeRegistry.increaseStake(BORROWER_PERSON_ID, 10_000 * ONE_LLM);
         assertEq(stakeLienRegistry.lienedStakeOf(BORROWER_PERSON_ID), recordedLien);
@@ -51,7 +51,7 @@ contract LoanRetirementIndependentAuditTest is LlmBackedUSDCFixture {
         assertEq(stakeLienRegistry.loanBookOf(BORROWER_PERSON_ID), address(lendingPool));
         assertEq(stakeLienRegistry.lienedStakeOf(BORROWER_PERSON_ID), 0);
         assertEq(lendingPool.healthFactorOf(BORROWER_PERSON_ID), 0);
-        // Newly added unpledged stake must not freeze bad-debt closure after the retired numerical lien is exhausted.
+        // After the retired pool exhausts its lien, new unpledged stake cannot prevent bad-debt closure.
         (uint256 writtenOff,,) = lendingPool.absorbBadDebt(BORROWER_PERSON_ID);
         assertEq(writtenOff, 815_217_392);
         assertEq(lendingPool.currentDebtOf(BORROWER_PERSON_ID), 0);
@@ -59,7 +59,7 @@ contract LoanRetirementIndependentAuditTest is LlmBackedUSDCFixture {
         assertEq(stakeRegistry.activeStakeOf(BORROWER_PERSON_ID), 15_000 * ONE_LLM);
     }
 
-    function test_IndependentAudit_CurrentPoolKeepsAllActiveSurplusCollateralModel() public {
+    function test_Collateral_CurrentPoolKeepsAllActiveSurplusCollateralModel() public {
         vm.prank(BORROWER);
         lendingPool.borrow(1_250 * USDC_UNIT);
         vm.prank(address(stakeAuthority));
@@ -76,7 +76,7 @@ contract LoanRetirementIndependentAuditTest is LlmBackedUSDCFixture {
         assertEq(lendingPool.currentDebtOf(BORROWER_PERSON_ID), 0);
     }
 
-    function test_IndependentAudit_RetiredRegistryCannotReuseSeizureBudget() public {
+    function test_Collateral_RetiredRegistryCannotReuseSeizureBudget() public {
         vm.prank(BORROWER);
         lendingPool.borrow(1_250 * USDC_UNIT);
         USDCLendingPoolApp successor = new USDCLendingPoolApp(
@@ -100,7 +100,7 @@ contract LoanRetirementIndependentAuditTest is LlmBackedUSDCFixture {
         assertEq(stakeRegistry.activeStakeOf(BORROWER_PERSON_ID), 20_000 * ONE_LLM);
     }
 
-    function testFuzz_IndependentAudit_PartialCanonicalRegistryRotationsBlockNewBorrow(uint8 rawMask) public {
+    function testFuzz_Collateral_PartialCanonicalRegistryRotationsBlockNewBorrow(uint8 rawMask) public {
         uint256 mask = bound(uint256(rawMask), 1, 7);
         if (mask & 1 != 0) {
             kernel.bootstrapSetModule(KernelModuleIds.IDENTITY_REGISTRY, address(new IdentityRegistry(address(kernel))));

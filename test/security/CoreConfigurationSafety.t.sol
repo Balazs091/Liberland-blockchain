@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {ActionLifecycleTest} from "../core/ActionLifecycle.t.sol";
 import {ActionTimelock} from "../../contracts/core/ActionTimelock.sol";
@@ -7,7 +7,7 @@ import {ConstitutionKernel} from "../../contracts/core/ConstitutionKernel.sol";
 import {IActionTimelock} from "../../contracts/interfaces/IActionTimelock.sol";
 import {GovernanceTypes} from "../../contracts/types/GovernanceTypes.sol";
 
-/// @notice Constructor bounds must protect every immutable delay, not only the execution window.
+/// @notice Checks the constructor bounds for each immutable delay and the execution window.
 contract CoreConfigurationSafetyTest is ActionLifecycleTest {
     function test_CoreRejectsZeroOrUnrepresentableConfiguredDurations() public {
         ConstitutionKernel freshKernel = new ConstitutionKernel(address(this));

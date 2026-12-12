@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 /// @title DecisionThresholds
 /// @notice Overflow-safe arithmetic for specified vote denominators, without choosing legal quorum rules.

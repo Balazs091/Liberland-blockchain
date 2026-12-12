@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 /// @title ILendingRiskParameterPolicy
-/// @notice Replaceable risk-parameter source for the stake-backed lending pool. Splitting these out of the pool lets
-///         governance retune them on a live pool by repointing the policy module, without redeploying the pool and
-///         losing its deposits, debt, and interest state.
+/// @notice Governance may replace the pool's risk policy while keeping deposits, loans and interest history.
 interface ILendingRiskParameterPolicy {
     /// @param maxLtvBps Maximum loan-to-value at borrow time, in basis points.
     /// @param liquidationThresholdBps Collateral value fraction that must cover debt before liquidation, in bps.

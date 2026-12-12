@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {KernelModule} from "../base/KernelModule.sol";
 import {IExecutiveRegistry} from "../interfaces/IExecutiveRegistry.sol";
@@ -7,12 +7,10 @@ import {KernelModuleIds} from "../libraries/KernelModuleIds.sol";
 import {ExecutiveTypes} from "../types/ExecutiveTypes.sol";
 
 /// @title ExecutiveRegistry
-/// @notice Stable fact registry for the Congress-appointed Prime Minister and the four Cabinet ministries
-///         (Constitution Art V §1-2): the Prime Minister wallet, its fixed-length term and appointing vote
-///         tally, and one minister record per ministry. All writes are gated to the kernel
-///         EXECUTIVE_REGISTRY_AUTHORITY module pointer (the standing CabinetApp) or the temporary bootstrap
-///         authority used only at genesis. It is a political record layer, decoupled from the operational
-///         OfficeRegistry: recording a minister here does not grant any operational office admin rights.
+/// @notice Records the Prime Minister's term and winning vote count, and a term for each of the four
+///         ministers (Constitution Art V §1-2).
+/// @dev The bootstrap authority can write during genesis. Afterward only EXECUTIVE_REGISTRY_AUTHORITY
+///      can write. Appointments here grant no rights in OfficeRegistry.
 contract ExecutiveRegistry is IExecutiveRegistry, KernelModule {
     ExecutiveTypes.PrimeMinisterRecord private _primeMinister;
     mapping(ExecutiveTypes.MinistryKind ministry => ExecutiveTypes.MinisterRecord record) private _ministers;

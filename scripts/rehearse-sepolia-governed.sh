@@ -3,6 +3,7 @@ set -euo pipefail
 
 # Localhost only: no checkout .env, public RPC, or real operator key is loaded.
 governed_source_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+python3 "$governed_source_root/scripts/prepare-solidity-deps.py"
 governed_work="$(mktemp -d -t liberland-sepolia-governed.XXXXXX)"
 mkdir -p "$governed_work/source/deployments" "$governed_work/evidence"
 tar -C "$governed_source_root" -cf - contracts scripts foundry.toml remappings.txt | tar -C "$governed_work/source" -xf -

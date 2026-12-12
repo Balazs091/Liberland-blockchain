@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 
@@ -10,11 +10,7 @@ import {SenatePowersPolicy} from "../../contracts/policies/SenatePowersPolicy.so
 import {GovernanceTypes} from "../../contracts/types/GovernanceTypes.sol";
 
 /// @title ActionTypeSupportDriftGuardTest
-/// @notice Single source-of-truth guard: the set of governance action types that the router routes, the timelock
-///         executes, and the Senate may cancel must stay identical. Each contract hard-codes its own disjunction of
-///         `ActionType` members; this test pins all three to one canonical set across every enum value, so adding a
-///         new action type (or wiring it into only some of the three sites) fails CI until every site — and this
-///         canonical list — is updated in lockstep.
+/// @notice Checks that the router, timelock and Senate cancellation policy support the same action types.
 contract ActionTypeSupportDriftGuardTest is Test {
     ActionTimelock internal timelock;
     ConstitutionKernel internal kernel;
@@ -28,8 +24,7 @@ contract ActionTypeSupportDriftGuardTest is Test {
         senatePowersPolicy = new SenatePowersPolicy(2, 3 days);
     }
 
-    /// @notice Every `ActionType` must be classified identically by all three timelock-flow gates, and that shared
-    ///         classification must equal the canonical supported set enumerated below.
+    /// @notice Compare every enum value with the expected list, including unsupported actions.
     function test_ActionTypeSupportSets_StayIdenticalAcrossRouterTimelockAndSenate() public view {
         uint256 highestActionType = uint256(type(GovernanceTypes.ActionType).max);
 
@@ -52,7 +47,7 @@ contract ActionTypeSupportDriftGuardTest is Test {
         assertFalse(_isCanonicallySupported(GovernanceTypes.ActionType.Undefined), "Undefined must never be supported");
     }
 
-    /// @dev The one intended list of timelock-flow action types. Update this — and all three contracts — together.
+    /// @dev Keep this list independent of the shared router and timelock allowlist.
     function _isCanonicallySupported(GovernanceTypes.ActionType actionType) private pure returns (bool supported) {
         return actionType == GovernanceTypes.ActionType.ModulePointerUpdate
             || actionType == GovernanceTypes.ActionType.ModuleBundleUpdate
@@ -63,8 +58,7 @@ contract ActionTypeSupportDriftGuardTest is Test {
             || actionType == GovernanceTypes.ActionType.TreasuryDisbursement;
     }
 
-    /// @dev Isolates the action-type clause of Senate cancellation eligibility by supplying the minimal record that
-    ///      already satisfies the `actionId != 0` and `state == Queued` preconditions.
+    /// @dev A queued action with a nonzero ID isolates the Senate action-type check.
     function _senateCancelAllowed(GovernanceTypes.ActionType actionType) private view returns (bool allowed) {
         GovernanceTypes.ActionRecord memory actionRecord;
         actionRecord.actionId = bytes32(uint256(1));

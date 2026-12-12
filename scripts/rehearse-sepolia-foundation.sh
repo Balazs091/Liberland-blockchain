@@ -3,6 +3,7 @@ set -euo pipefail
 
 # Disposable localhost chain ONLY. Never load the checkout's .env or use its public RPC/operator settings.
 foundation_source_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+python3 "$foundation_source_root/scripts/prepare-solidity-deps.py"
 foundation_work="$(mktemp -d -t liberland-sepolia-foundation.XXXXXX)"
 mkdir -p "$foundation_work/source" "$foundation_work/evidence"
 tar -C "$foundation_source_root" -cf - contracts scripts foundry.toml remappings.txt | tar -C "$foundation_work/source" -xf -

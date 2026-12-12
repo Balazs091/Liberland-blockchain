@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IActionTimelock} from "../interfaces/IActionTimelock.sol";
 import {IConstitutionKernel} from "../interfaces/IConstitutionKernel.sol";
@@ -72,8 +72,7 @@ contract GovernanceRouter is IGovernanceRouter {
             revert InvalidTargetModule(request.targetModule);
         }
 
-        // Queue directly and use the returned id: the timelock derives the same deterministic id internally, so a
-        // separate computeActionId staticcall + assert would only re-derive and re-check the same value.
+        // Use the deterministic ID the timelock computes when it queues this action.
         actionId = IActionTimelock(timelock()).queueAction(request);
         emit GovernanceActionRouted(actionId, request.actionType, request.origin, request.targetModule);
     }
@@ -102,13 +101,7 @@ contract GovernanceRouter is IGovernanceRouter {
 
     /// @inheritdoc IGovernanceRouter
     function isActionTypeSupported(GovernanceTypes.ActionType actionType) public pure returns (bool supported) {
-        return actionType == GovernanceTypes.ActionType.ModulePointerUpdate
-            || actionType == GovernanceTypes.ActionType.ModuleBundleUpdate
-            || actionType == GovernanceTypes.ActionType.ModuleRegistration
-            || actionType == GovernanceTypes.ActionType.TreasuryBudgetApproval
-            || actionType == GovernanceTypes.ActionType.LegislationEnactment
-            || actionType == GovernanceTypes.ActionType.LegislationRepeal
-            || actionType == GovernanceTypes.ActionType.TreasuryDisbursement;
+        return GovernanceTypes.isActionTypeSupported(actionType);
     }
 
     /// @notice Configures the authority address for a supported governance origin.

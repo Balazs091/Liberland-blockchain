@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IStakeRegistry} from "../interfaces/IStakeRegistry.sol";
 import {IUnstakingPolicy} from "../interfaces/IUnstakingPolicy.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 
 /// @title UnstakingPolicy
-/// @notice Parameterizes the discrete 30-day unstake portion and welfare period.
+/// @notice Computes the withdrawal amount and waiting period between withdrawals.
 contract UnstakingPolicy is IUnstakingPolicy {
     error InvalidRegistry(address registryAddress);
     error InvalidUnstakeRate(uint16 annualUnstakeRateBps);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 /// @title KernelModuleIds
 /// @notice Canonical module identifiers used by the protocol contracts.
@@ -20,6 +20,7 @@ library KernelModuleIds {
     bytes32 internal constant LLM_STAKING_VAULT = keccak256("registry.llm-staking-vault");
     bytes32 internal constant STAKE_LIEN_REGISTRY = keccak256("registry.stake-lien");
     bytes32 internal constant LAND_REGISTRY = keccak256("registry.land");
+    bytes32 internal constant COUNTRY_REPRESENTATIVE_ELECTIONS = keccak256("registry.country-representative-elections");
     bytes32 internal constant COMPANY_REGISTRY = keccak256("registry.company");
     bytes32 internal constant TREASURY_VAULT = keccak256("registry.treasury-vault");
     bytes32 internal constant BUDGET_ENVELOPE_REGISTRY = keccak256("registry.budget-envelope");

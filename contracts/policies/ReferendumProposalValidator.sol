@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IReferendumProposalValidator} from "../interfaces/IReferendumProposalValidator.sol";
 import {IReferendumApp} from "../interfaces/IReferendumApp.sol";
@@ -106,13 +106,10 @@ contract ReferendumProposalValidator is IReferendumProposalValidator {
 
     /// @inheritdoc IReferendumProposalValidator
     function validateModule(ReferendumTypes.ModuleGovernanceProposal calldata proposal) external view {
-        // Core execution modules (governance-router, action-timelock) are intentionally NOT repointable through a
-        // referendum at any threshold: they are the trust root that enforces the timelock and origin routing, so
-        // live-swapping either one would let a single passing proposal bypass every downstream safeguard it is meant
-        // to gate. Authorities (including router-origin and constitutional-review modules), policies, state-bearing
-        // modules, and unclassified extension IDs require the constitutional supermajority; bounded application
-        // pointers without protocol-wide routing or review powers use the ordinary threshold. The kernel cannot verify
-        // state continuity, so state-bearing replacements additionally require an audited migration plan.
+        // The router and timelock enforce origin and delay checks. Neither can be replaced by referendum.
+        // Only an existing application can qualify for an ordinary vote. All other updates require both
+        // constitutional thresholds. For stateful replacements, governance must also verify the migration
+        // plan because the kernel cannot check state continuity.
         if (
             proposal.targetModule == bytes32(0) || proposal.newModuleAddress == address(0)
                 || proposal.newModuleAddress.code.length == 0 || _isCoreModule(proposal.targetModule)
@@ -136,8 +133,7 @@ contract ReferendumProposalValidator is IReferendumProposalValidator {
         uint256 approvalDelay = IActionTimelock(_governanceRouter.timelock())
             .minimumDelay(GovernanceTypes.ActionType.TreasuryBudgetApproval);
         if (proposal.adoptionDelay > approvalDelay) approvalDelay = proposal.adoptionDelay;
-        // Finalization cannot happen before voting ends, and the immutable queue/adoption delay still follows.
-        // Reject a budget that would already be expired at its earliest possible approval. Use widened arithmetic.
+        // Compute the earliest approval in uint256 so the voting deadline plus delay cannot overflow.
         uint256 earliestApproval = uint256(proposal.endTime) + approvalDelay;
         if (
             proposal.budgetId == bytes32(0) || proposal.budgetLawTextHash == bytes32(0)
@@ -148,8 +144,7 @@ contract ReferendumProposalValidator is IReferendumProposalValidator {
                 || uint256(proposal.budget.endsAt) < earliestApproval
                 || IBudgetEnvelopeRegistry(kernel.getModule(KernelModuleIds.BUDGET_ENVELOPE_REGISTRY))
                     .budgetExists(proposal.budgetId)
-                // Fail fast: an asset the spending policy does not allow would produce an approved-but-unspendable
-                // budget (payouts require ITreasurySpendingPolicy.isAssetAllowed). Best-effort at creation time.
+                // Check the current allowlist here. Payouts still depend on the policy in force at execution.
                 || !ITreasurySpendingPolicy(kernel.getModule(KernelModuleIds.TREASURY_SPENDING_POLICY))
                     .isAssetAllowed(proposal.budget.asset)
         ) {

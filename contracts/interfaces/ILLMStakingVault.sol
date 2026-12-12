@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IKernelModule} from "./IKernelModule.sol";
 
@@ -44,10 +44,9 @@ interface ILLMStakingVault is IKernelModule {
     function identityRegistry() external view returns (address registryAddress);
 
     /// @notice Transfers this retired vault's complete LLM balance to the current governed vault.
-    /// @dev Permissionless completion of an already-approved same-ledger custody replacement. The recipient is
-    ///      never caller-selected and must report the identical kernel, token, identity and stake registries.
-    ///      It does not migrate facts, reassign balances or permit a different ledger/token. Reviewed successor
-    ///      bytecode is still a governance trust requirement; interface getters cannot certify its behavior.
+    /// @dev Anyone can complete a transfer to the governed successor. The recipient must report the same
+    ///      kernel, token, identity and stake registries. The transfer leaves all stake records in place.
+    ///      Governance must verify the successor's code independently of these getters.
     function handoffBacking() external returns (uint256 amount);
 
     /// @notice Returns token backing in excess of aggregate active stake.

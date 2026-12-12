@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IHeadOfStateApp} from "../interfaces/IHeadOfStateApp.sol";
 import {IConstitutionKernel} from "../interfaces/IConstitutionKernel.sol";
@@ -10,20 +10,12 @@ import {KernelModuleIds} from "../libraries/KernelModuleIds.sol";
 import {SenateTypes} from "../types/SenateTypes.sol";
 
 /// @title HeadOfStateApp
-/// @notice Standing authority for the Senate-elected Head of State (Constitution Art VI §2). Registered as the
-///         kernel PRESIDENT_REGISTRY_AUTHORITY, it is the sole live writer of the President registry after genesis.
-///
-///         Election model (seat-based majority, mirroring the Senate's occupied-seat counting): each occupied seat
-///         casts one ballot for a sitting Senator; a ballot is bound to the seat's occupancy nonce so a
-///         transferred or vacated seat's stale ballot no longer counts, and to an election cycle nonce so ballots
-///         from a prior election never carry into the next. A permissionless finalizer installs a candidate whose
-///         valid ballots are a strict majority of the occupied seats (`votes * 2 > occupiedSeatCount`).
-///
-///         The President's only power here is appointing two Vice Presidents from among the Senators; there is no
-///         residual appointment power. On resignation the first-sworn Vice President assumes the presidency for the
-///         remainder of the term, otherwise the office is left vacant for a fresh election.
+/// @notice The Senate elects one of its members as President by a strict majority of occupied seats
+///         under Constitution Art VI §2. The President may appoint two Vice Presidents from the Senate.
+/// @dev Each ballot binds the seat's occupancy nonce and the election cycle. A change of occupant
+///      or a new election invalidates the ballot. Anyone can finalize a winning vote.
 contract HeadOfStateApp is IHeadOfStateApp {
-    /// @dev Fixed five-year term (5 * 365 days) that ends by passage of time.
+    /// @dev Five 365-day years, independent of leap days.
     uint64 internal constant PRESIDENT_TERM = 1825 days;
 
     IPresidentRegistry private immutable _presidentRegistry;
@@ -216,12 +208,9 @@ contract HeadOfStateApp is IHeadOfStateApp {
 
         bytes32 successorPersonId = _presidentRegistry.vicePresidentPersonId(0);
         address firstVicePresident = _identityRegistry().activeWalletOf(successorPersonId);
-        // The successor must still hold a Senate seat (L): a Vice President who has lost their seat since appointment
-        // cannot inherit the presidency; the office is vacated for a fresh election instead.
+        // Only the Vice President in slot zero can succeed, and only with an active wallet and a Senate seat.
         if (firstVicePresident != address(0) && _senateSeatRegistry.isActiveSeatHolderPerson(successorPersonId)) {
-            // Succession (Art VI §2.5): the first-sworn Vice President assumes the presidency for the remainder of
-            // the current term (same termEnd). setPresident clears both Vice President slots, so the successor may
-            // re-appoint fresh Vice Presidents.
+            // Succession preserves the original term dates (Art VI §2.5). setPresident clears both deputy slots.
             uint64 remainingTermStart = _presidentRegistry.termStart();
             uint64 remainingTermEnd = _presidentRegistry.termEnd();
             bytes32 mandateHash = _successionMandateHash(firstVicePresident, remainingTermEnd);
@@ -236,7 +225,7 @@ contract HeadOfStateApp is IHeadOfStateApp {
             return;
         }
 
-        // No first-sworn Vice President: leave the office vacant so a fresh election can run.
+        // Without an eligible successor the Senate elects a new President.
         _presidentRegistry.vacatePresident();
 
         emit PresidencyVacated(msg.sender, currentTimestamp);

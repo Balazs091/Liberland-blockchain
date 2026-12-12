@@ -1,30 +1,40 @@
 # Phase A authority map
 
-The 3 November 2026 map uses source `dd0005c15d20754c50a0495cf6d48298b795e1a4`. The F rows identify
-foundation code added at that stage. The later Justice profile has its own authority and activation rules.
-[Justice procedures](JUSTICE.md)
+This map records source `dd0005c15d20754c50a0495cf6d48298b795e1a4` and the foundation work of
+3 November 2026. Line numbers and references to current or future work refer to that period.
+The [CSV](AUTHORITY-MAP.csv) preserves the same IDs and source references.
 
-The map describes source permissions and script wiring. Confirm deployed addresses, role holders, sealed state and
-runtime hashes against the deployment inventory. Confirm legal authority against the controlling texts.
-[Deployment inventory](DEPLOYMENT-INVENTORY.csv), [legal register](LEGAL-DECISIONS.md)
+For a new deployment, use the [current architecture](../Architecture.md) and
+[Justice procedures](JUSTICE.md). Justice assigns the identity registry to `JusticeIdentityWriter`
+at genesis completion. `JusticeApp` authorizes cases and writes membership orders. The Council and
+Panel decide exceptional recovery. Land disputes require both a clerk and a registrar.
 
-The [CSV](AUTHORITY-MAP.csv) contains the same row IDs with separate method, caller, setup/retained-authority, proposed-change, blocker and source fields. `EXISTING_SOURCE` is an original checked code path; `EXISTING_DEPENDENCY` is a read/policy edge; `PROPOSED_NOT_IMPLEMENTED` is a future workflow design; `IMPLEMENTED_FOUNDATION` identifies new local code and its actual gate. Defined IDs are distinguished from installed modules. An identifier or source method does not establish a deployment.
+Check live addresses, role holders, sealed state and runtime hashes against the
+[deployment inventory](DEPLOYMENT-INVENTORY.csv). Confirm legal authority against the controlling
+texts in the [legal register](LEGAL-DECISIONS.md).
+
+| CSV label | Meaning at the design revision |
+| --- | --- |
+| `EXISTING_SOURCE` | Code path |
+| `EXISTING_DEPENDENCY` | Registry or policy read |
+| `PROPOSED_NOT_IMPLEMENTED` | Proposed workflow |
+| `IMPLEMENTED_FOUNDATION` | Foundation contract and caller checks |
 
 ## Rules for reading the map
 
-- A module registered in the kernel is **not** automatically allowed to write a registry. Check that registry's exact caller gate. In particular, `isAuthorizedModule` is not a universal write permission.
+- Check the registry's caller rules. Kernel registration and `isAuthorizedModule` alone grant no write permission.
 - A registry gate and an application's political/role checks are different layers. A broad registry writer must be reachable only through narrowly approved application methods.
 - Production script addresses below describe [Deploy.s.sol](../../scripts/Deploy.s.sol#L580). Preparation parks Congress and referendum authority on setup; `completeGenesis` activates the apps in a later confirmed-block stage. It does not establish an actual deployment.
-- [KernelModule._isActiveSetupAuthority](../../contracts/base/KernelModule.sol#L48) requires nonzero **kernel bootstrap authority** and the matching `INITIAL_SETUP_AUTHORITY` caller. It does not itself check `isSealed`; [InitialSetupAuthority](../../contracts/apps/InitialSetupAuthority.sol#L384) separately rejects owner calls after sealing. The primary `STAKE_REGISTRY_AUTHORITY` slot can still point to that now-inert setup contract after bootstrap. Check both conditions in inventory.
-- President and executive registries additionally accept the kernel bootstrap caller directly. OfficeRegistry has **four** allowed routes: ordinary authority, DecisionApp, CabinetApp and active setup fallback. Do not infer a sole writer from the ordinary slot alone.
+- [KernelModule._isActiveSetupAuthority](../../contracts/base/KernelModule.sol#L48) requires nonzero **kernel bootstrap authority** and the matching `INITIAL_SETUP_AUTHORITY` caller. It does not itself check `isSealed`; [InitialSetupAuthority](../../contracts/apps/InitialSetupAuthority.sol#L384) separately rejects owner calls after sealing. The `STAKE_REGISTRY_AUTHORITY` slot can still point to the sealed contract. Verify both conditions.
+- President and executive registries additionally accept the kernel bootstrap caller directly. OfficeRegistry accepts the ordinary authority, DecisionApp, CabinetApp and the active setup fallback. Do not infer a sole writer from the ordinary slot alone.
 - Retired loan-book owners and original budget commitment authorities retain narrow settlement rights. Repointing today's slot does not revoke these captured permissions.
-- Existing SenateApp supplies bounded negative controls. Existing Senate presidential election is a separate HeadOfStateApp workflow. New Senate adjudication/recovery powers still need the precise body/authority/threshold inputs under L01/L03/L04/L06. Acceptance of independent review did not select an unstated second body.
+- SenateApp handles negative powers. HeadOfStateApp handles the Senate's presidential ballot. The Senate has no Justice recovery vote.
 
-## Existing write and execution paths
+## Write and execution paths at the design revision
 
-Each source link is a review anchor, not a claim that its line alone proves the complete workflow. Current script wiring, gate and caller checks must be considered together.
+Read script configuration, registry gates and application caller checks together.
 
-| ID | State or operation | Current slot/binding and writer | Important limit / retained authority | Evidence |
+| ID | State or operation | Slot, binding and writer | Limits and retained authority | Evidence |
 |---|---|---|---|---|
 | C01 | ConstitutionKernel: governanceRegisterModule; governanceUpdateModule | `ACTION_TIMELOCK` → ActionTimelock after bootstrap | Exact timelock caller; core IDs cannot be repointed; typed referendum/queue path. bootstrapSetModule(s) by temporary kernel bootstrap authority before permanent disable. | [ConstitutionKernel:101](../../contracts/core/ConstitutionKernel.sol#L101), [ConstitutionKernel:190](../../contracts/core/ConstitutionKernel.sol#L190), [ConstitutionKernel:204](../../contracts/core/ConstitutionKernel.sol#L204) |
 | C02 | GovernanceRouter: route typed actions; cancelAction | `REFERENDUM_APP;CONGRESS_ELECTION_APP;SENATE_APP;OFFICE_EXECUTOR` → Current corresponding origin app | Six supported action types; authenticated current origin; no arbitrary calldata. Stored origin-authority fallback exists if kernel origin lookup fails; separate router bootstrap disabled by script. | [GovernanceRouter:104](../../contracts/core/GovernanceRouter.sol#L104), [GovernanceRouter:140](../../contracts/core/GovernanceRouter.sol#L140), [GovernanceRouter:162](../../contracts/core/GovernanceRouter.sol#L162) |
@@ -66,14 +76,14 @@ the standing writer at genesis completion. [Justice procedures](JUSTICE.md#fresh
 
 | ID | Implemented resource | Exact caller/binding | Limits and remaining integration | Evidence |
 |---|---|---|---|---|
-| F01 | MembershipRegistry: recordOrder; stayOrder; resumeOrder; revokeOrder | Current kernel `IDENTITY_WRITER` only; immutable same-kernel IdentityRegistry establishes known person IDs | No owner, clerk, setup or bootstrap fallback. Per-order revision and immutable scope/provenance; current time-aware five-right summaries. No lifecycle/citizenship/custody changes, legal receipt authentication, electorate hook or historical certification. Future writer authenticates and atomically consumes receipts. Not installed by the production script. | [MembershipRegistry:27](../../contracts/registries/MembershipRegistry.sol#L27), [MembershipRegistry:81](../../contracts/registries/MembershipRegistry.sol#L81), [MembershipRegistry:150](../../contracts/registries/MembershipRegistry.sol#L150), [IMembershipRegistry](../../contracts/interfaces/IMembershipRegistry.sol) |
-| F02 | LiberlandMerit fixed supply and ERC20 transfers | Constructor mints once to explicit nonzero genesis recipient; ordinary token holders/allowances govern transfers | Positive genesis supply <=70 million LLM; 18 decimals. No owner, minter, proxy, pause, blacklist or post-deployment issuance; unused cap is unmintable. No token voting delegation or protocol-wide asset recovery. Actual genesis amount/distribution is pending from the user. | [LiberlandMerit:16](../../contracts/tokens/LiberlandMerit.sol#L16), [LiberlandMerit:21](../../contracts/tokens/LiberlandMerit.sol#L21) |
-| F03 | Foundation module IDs and governance classes | `MEMBERSHIP_REGISTRY` is State; `IDENTITY_WRITER` is Authority | Defined classes preserve the constitutional replacement threshold. Classification/registration alone grants no IdentityRegistry writer authority, and neither module is installed by the current production script. Current identity authority remains C04. | [KernelModuleIds](../../contracts/libraries/KernelModuleIds.sol), [ConstitutionKernel:212](../../contracts/core/ConstitutionKernel.sol#L212), [ConstitutionKernel:246](../../contracts/core/ConstitutionKernel.sol#L246) |
+| F01 | MembershipRegistry: recordOrder; stayOrder; resumeOrder; revokeOrder | Current kernel `IDENTITY_WRITER` only; immutable same-kernel IdentityRegistry establishes known person IDs | No owner, clerk, setup or bootstrap fallback. Per-order revision and immutable scope/provenance; current time-aware five-right summaries. No lifecycle/citizenship/custody changes, legal receipt authentication, electorate hook or historical certification. This version predates the Justice writer and production integration. | [MembershipRegistry:27](../../contracts/registries/MembershipRegistry.sol#L27), [MembershipRegistry:81](../../contracts/registries/MembershipRegistry.sol#L81), [MembershipRegistry:150](../../contracts/registries/MembershipRegistry.sol#L150), [IMembershipRegistry](../../contracts/interfaces/IMembershipRegistry.sol) |
+| F02 | LiberlandMerit fixed supply and ERC20 transfers | Constructor mints once to explicit nonzero genesis recipient; ordinary token holders/allowances govern transfers | Positive genesis supply <=70 million LLM; 18 decimals. No owner, minter, proxy, pause, blacklist or post-deployment issuance; unused cap is unmintable. No token voting delegation or protocol-wide asset recovery. Genesis amount and distribution come from the project owner. | [LiberlandMerit:16](../../contracts/tokens/LiberlandMerit.sol#L16), [LiberlandMerit:21](../../contracts/tokens/LiberlandMerit.sol#L21) |
+| F03 | Foundation module IDs and governance classes | `MEMBERSHIP_REGISTRY` is State; `IDENTITY_WRITER` is Authority | Defined classes preserve the constitutional replacement threshold. At this revision neither module was installed by the production script. C04 identifies the legacy writer. | [KernelModuleIds](../../contracts/libraries/KernelModuleIds.sol), [ConstitutionKernel:212](../../contracts/core/ConstitutionKernel.sol#L212), [ConstitutionKernel:246](../../contracts/core/ConstitutionKernel.sol#L246) |
 | F04 | Isolated Sepolia synthetic controller | Immutable test operator; exact three fixture people; hard chain gate; kernel IDENTITY_WRITER selects the controller | One-time fixed identity seed while bootstrap is active; setup retired afterward. Named record/stay/resume/revoke operations generate synthetic references. No arbitrary identity edits, custody, minting or legal approval. Separate kernel has no governance path; this does not install a production writer. | [Controller](../../contracts/mocks/SepoliaMembershipController.sol), [deployment](../../scripts/DeploySepoliaFoundation.s.sol), [runbook](../Sepolia-Foundation-Deployment.md) |
 
 The five restriction bit names are an engineering storage catalog, not a completed legal consumer mapping. Expiry affects current reads without a transaction but does **not** increment person/global mutation counters. A counter-only electorate integration would miss time transitions. Unknown people returning no restriction facts never proves eligibility. Public subject/order events remain subject to the actual L11 disclosure rules before legal workflow activation.
 
-## Full current eligibility and snapshot dependency closure
+## Eligibility and snapshot dependencies at the design revision
 
 A pointer-only `CITIZEN_ELIGIBILITY_POLICY` replacement does not update immutable references below. Every intended new bundle must be constructed and checked as one consistent dependency graph; old live processes keep their original policy references until the L10 transition says otherwise.
 
@@ -90,7 +100,8 @@ identity/stake source callback -> kernel-current ElectorateRegistry
 active referendum/cycle -> stored policy bundle + snapshot block
 ```
 
-The diagram names shared references, not one mutable global object. Both voting and candidate policies independently pin their citizenship-policy address. The implemented membership restriction source is not connected to this graph yet. A time-aware `ElectorateRegistryV2` remains an unproved design candidate: do not certify expired aggregates or claim a no-op identity write solves clock expiry.
+The candidate and voting policies each store a citizenship-policy address. This diagram predates
+membership integration. Justice tracks timed welfare expiry and supports `syncExpired`.
 
 | ID | Consumer / module | Binding and reads | Cutover consequence | Evidence |
 |---|---|---|---|---|
@@ -102,9 +113,10 @@ The diagram names shared references, not one mutable global object. Both voting 
 | D06 | Active referenda / elections | `Stored policy bundle + snapshot block per process`: ReferendumRecord votingPowerPolicy and cycle election policy; cast/finalise using pinned rules plus intended current eligibility | Old electorate callbacks may stop when current pointer changes; continuity needs explicit testing. Finish/restart/import/adapter only under L10; no silent old-case rule change. Blockers L02;L04;L10. | [ReferendumApp:278](../../contracts/apps/ReferendumApp.sol#L278), [ReferendumApp:299](../../contracts/apps/ReferendumApp.sol#L299), [CongressElectionApp:345](../../contracts/apps/CongressElectionApp.sol#L345) |
 | D07 | Other current policy consumers | `CITIZEN_ELIGIBILITY_POLICY; OFFICE_PERMISSION_POLICY; LAND_PARTY_POLICY; UNSTAKING_POLICY; lending policies`: Apps resolve live pointers; dependency-specific immutable facts still apply; Cabinet eligibility; proposal/credit eligibility; office permissions; land signers; withdrawal; oracle/rate/risk | Loan books and historical voting bundles retain their own rules/state. Enumerate each rights consumer and replacement compatibility before activation. Blockers L02;L07;L08;L10;L12;L14. | [CabinetApp:302](../../contracts/apps/CabinetApp.sol#L302), [USDCLendingPoolApp:337](../../contracts/apps/USDCLendingPoolApp.sol#L337), [LandRegistryApp:374](../../contracts/apps/LandRegistryApp.sol#L374), [StakeRegistry:131](../../contracts/registries/StakeRegistry.sol#L131) |
 
-## Proposed write-authority design not implemented
+## Proposed writer permissions
 
-Names and method lists below are interface drafts, not deployed capabilities or final ABI commitments. New IDs need a separately reviewed manifest and constitutional registration path. Fixed-purpose applications own case state; pure/internal libraries may share arithmetic, signature, deadline and ballot mechanics. There is no generic judicial executor or configurable outcome-to-calldata dispatcher.
+These names describe proposed responsibilities. Use the [current ABI package](../../frontend-export/README.md)
+for integrations. New IDs still require a manifest and constitutional approval.
 
 | ID | Proposed path | Permitted purpose and enforcement boundary | Blockers |
 |---|---|---|---|
@@ -135,14 +147,14 @@ Names and method lists below are interface drafts, not deployed capabilities or 
 | LandDisputeCaseApp | Exact lawful version-bound remedy submitted to the single land writer | Registrar powers, arbitrary calls or unlimited owner/geometry rewriting |
 | Permissionless operator | Submit eligible execution, sync, expiry or manifest proof transaction | Select decision content, alter subject/effect, invent service or substitute a migration leaf |
 
-A proposed receipt binds issuer/domain, subject/matter, stage/revision, legal version/body context, exact effect and expected old state/version. The recognised issuer must atomically consume it for its permitted writer after **effect-specific effective/final/stay conditions** hold. Interim measures must not accidentally wait for final removal conditions. A failed registry write rolls receipt consumption back; no raw arbitrary callbacks. Old issuer continuity is an L10 decision, not an unlimited historical-issuer allowlist.
+A proposed receipt binds issuer/domain, subject/matter, stage/revision, legal version/body context, exact effect and expected old state/version. The recognised issuer must atomically consume it for its permitted writer after the required timing, finality and stay checks hold. Interim measures must not accidentally wait for final removal conditions. A failed registry write also reverses receipt consumption. L10 covers old issuers and their outstanding decisions.
 
 ### Acceptance evidence still required
 
 1. Confirm each live deployment's exact runtime/constructor, primary and additional writers, setup/seal/bootstrap status, stored old loan/commitment/appeal authorisers and active policy bundles.
 2. Supply exact rules/evidence relevant to each effect and complete the capability-consumer matrix under the accepted L01–L14 recommendations. A political restriction cannot silently become a financial/property restriction.
-3. Specify and review the remaining workflow interfaces, receipt consumers and activation/migration readiness conditions as each slice is implemented. Registration alone never changes a stable registry's caller gate.
+3. Specify and review the remaining workflow interfaces, receipt consumers and activation/migration readiness conditions for each procedure. Registration alone never changes a stable registry's caller gate.
 4. Demonstrate negative cases for office admin + own clerk, unassigned bodies, unknown identities, mandate expiry, substituted effects, replay, stays, old issuers and every separately executable cutover step.
 5. Verify bounded gas and storage for integrated workflows and prove completed-block snapshot consistency. [Foundation tests and measurements](ENGINEERING-PROGRESS.md)
 
-Related baseline: [Architecture](../Architecture.md), [Audit scope](../Audit-Scope.md), [Upgrade and liveness](../Upgrade-And-Liveness.md), [Constitution alignment](../Constitution-Alignment.md).
+See [Architecture](../Architecture.md), [System scope](../System-Scope.md), [Upgrade and liveness](../Upgrade-And-Liveness.md), [Constitution alignment](../Constitution-Alignment.md).

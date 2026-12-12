@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {console2} from "forge-std/console2.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -7,6 +7,7 @@ import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IER
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 
 import {CabinetApp} from "../contracts/apps/CabinetApp.sol";
+import {CountryRepresentativeElections} from "../contracts/registries/CountryRepresentativeElections.sol";
 import {CompanyRegistryApp} from "../contracts/apps/CompanyRegistryApp.sol";
 import {CongressElectionApp} from "../contracts/apps/CongressElectionApp.sol";
 import {DecisionApp} from "../contracts/apps/DecisionApp.sol";
@@ -74,15 +75,14 @@ import {DeploymentScriptBase} from "./DeploymentScriptBase.sol";
 
 contract Deploy is DeploymentScriptBase {
     using SafeERC20 for IERC20;
-    // Production constants are sourced only from the Ethereum-mainnet manifest. DeployDemo uses a separate
-    // Sepolia manifest, so shortened demo cadence and production governance parameters cannot drift together.
+    // Production and demo schedules use separate manifests so faster demo cycles cannot change production.
     uint256 internal constant ONE_LLM = EthereumMainnetParameters.ONE_LLM;
     uint256 internal constant MINIMUM_CITIZEN_STAKE = EthereumMainnetParameters.MINIMUM_CITIZEN_STAKE;
     uint256 internal constant MINIMUM_CANDIDATE_STAKE = EthereumMainnetParameters.MINIMUM_CANDIDATE_STAKE;
     uint256 internal constant CANDIDATE_BOND_REQUIREMENT = EthereumMainnetParameters.CANDIDATE_BOND_REQUIREMENT;
     uint64 internal constant WELFARE_PERIOD = EthereumMainnetParameters.WELFARE_PERIOD;
-    // 1064 bps (10.64%/yr): with the 30-day compounding unstake portion, twelve 30-day unstakes release ~10.00% of
-    // the original stake over 360 days (each release is annualRate * 30/365 of the current, shrinking balance).
+    // At 1,064 bps per year, each 30-day withdrawal releases about 0.875% of the remaining stake.
+    // Twelve withdrawals release about 10% of the original stake before floors and rounding.
     uint16 internal constant ANNUAL_UNSTAKE_RATE_BPS = EthereumMainnetParameters.ANNUAL_UNSTAKE_RATE_BPS;
     uint256 internal constant CITIZEN_QUORUM = EthereumMainnetParameters.CITIZEN_QUORUM;
     uint256 internal constant CONGRESS_QUORUM = EthereumMainnetParameters.CONGRESS_QUORUM;
@@ -160,6 +160,7 @@ contract Deploy is DeploymentScriptBase {
     JusticeDecisions internal _justiceDecisions;
     JusticeCompensation internal _justiceCompensation;
     LandRegistryApp internal _landRegistryApp;
+    CountryRepresentativeElections internal _countryRepresentativeElections;
     CompanyRegistryApp internal _companyRegistryApp;
     PayoutQueue internal _payoutQueue;
     OfficeExecutor internal _officeExecutor;
@@ -248,6 +249,7 @@ contract Deploy is DeploymentScriptBase {
         address identityApp;
         address civicAppealReview;
         address landRegistryApp;
+        address countryRepresentativeElections;
         address companyRegistryApp;
         address payoutQueue;
         address officeExecutor;
@@ -276,8 +278,7 @@ contract Deploy is DeploymentScriptBase {
         uint256 deployerPrivateKey = vm.envUint("PRIVATE_KEY");
         address deployer = vm.addr(deployerPrivateKey);
 
-        // Production office admins must be explicitly configured and distinct from the deployer key, so a
-        // run can never silently centralize office control on the deployer by defaulting an unset env var.
+        // Require separate admin addresses for all four offices and exclude the deployer.
         _financeOfficeAdmin = vm.envAddress("FINANCE_ADMIN");
         _identityOfficeAdmin = vm.envAddress("IDENTITY_ADMIN");
         _landOfficeAdmin = vm.envAddress("LAND_ADMIN");
@@ -291,8 +292,7 @@ contract Deploy is DeploymentScriptBase {
         );
         _requireSeparateOfficeAdmins();
 
-        // System money is ERC20: LLM (governance/merit) plus the configured treasury spending assets (stablecoins
-        // such as USDC/USDS). Native ETH is gas-only and has no treasury role, so both inputs are mandatory.
+        // Treasury spending uses ERC20 assets. ETH pays for gas.
         _loadProductionTokens();
         _loadTreasuryAssetLimits();
 
@@ -314,7 +314,7 @@ contract Deploy is DeploymentScriptBase {
     }
 
     /// @notice Completes a prepared production genesis in a separate invocation after citizen checkpoints mature.
-    /// @param kernelAddress Exact kernel from the reviewed preparation manifest.
+    /// @param kernelAddress Kernel address from the preparation manifest. Verify it before activation.
     function completeGenesis(address kernelAddress) external {
         require(block.chainid == EthereumMainnetParameters.CHAIN_ID, "production deployment requires Ethereum mainnet");
         uint256 deployerPrivateKey = vm.envUint("PRIVATE_KEY");
@@ -336,7 +336,7 @@ contract Deploy is DeploymentScriptBase {
         _assertReadyForBootstrapDisable();
         _sealAndDisableBootstrap();
         vm.stopBroadcast();
-        // Keep activation evidence separate: preparation is not a completed-deployment certificate.
+        // Record activation separately so a preparation manifest cannot be mistaken for a completed deployment.
         string memory key = "production-genesis-activation";
         vm.serializeAddress(key, "kernel", kernelAddress);
         vm.serializeUint(key, "genesisCongressSeatCount", _genesisCongressSeatCount);
@@ -365,6 +365,8 @@ contract Deploy is DeploymentScriptBase {
         _kernel = ConstitutionKernel(kernelAddress);
         _router = GovernanceRouter(_kernel.getModule(KernelModuleIds.GOVERNANCE_ROUTER));
         _initialSetupAuthority = InitialSetupAuthority(_kernel.getModule(KernelModuleIds.INITIAL_SETUP_AUTHORITY));
+        _countryRepresentativeElections =
+            CountryRepresentativeElections(_kernel.getModule(KernelModuleIds.COUNTRY_REPRESENTATIVE_ELECTIONS));
         _identityRegistry = IdentityRegistry(_kernel.getModule(KernelModuleIds.IDENTITY_REGISTRY));
         _stakeRegistry = StakeRegistry(_kernel.getModule(KernelModuleIds.STAKE_REGISTRY));
         _senateSeatRegistry = SenateSeatRegistry(_kernel.getModule(KernelModuleIds.SENATE_SEAT_REGISTRY));
@@ -514,7 +516,7 @@ contract Deploy is DeploymentScriptBase {
             vm.envOr("USDC_TOKEN", _usdcTokenAddress) == _usdcTokenAddress, "USDC_TOKEN must be canonical Ethereum USDC"
         );
         require(_usdcTokenAddress != _llmTokenAddress, "USDC_TOKEN must differ from LLM_TOKEN");
-        // Fail before the first broadcast transaction, rather than leaving a partly prepared deployment.
+        // Validate inputs before broadcasting any deployment transactions.
         _validateLlmToken();
         _validateUsdcToken();
     }
@@ -641,6 +643,8 @@ contract Deploy is DeploymentScriptBase {
             address(_landPartyPolicy),
             LAND_OFFICE_ID
         );
+        _countryRepresentativeElections =
+            new CountryRepresentativeElections(address(_kernel), address(_identityRegistry));
         _companyRegistryApp = new CompanyRegistryApp(
             address(_companyRegistry),
             address(_officeRegistry),
@@ -710,7 +714,7 @@ contract Deploy is DeploymentScriptBase {
     }
 
     function _registerModules() internal {
-        (bytes32[] memory moduleIds, address[] memory moduleAddresses) = _allocateModuleBatch(_justiceEnabled ? 66 : 62);
+        (bytes32[] memory moduleIds, address[] memory moduleAddresses) = _allocateModuleBatch(_justiceEnabled ? 67 : 63);
         uint256 index;
 
         // Justice genesis parks the writer during preparation, then installs the exact writer pinned by the app.
@@ -865,6 +869,13 @@ contract Deploy is DeploymentScriptBase {
             moduleIds, moduleAddresses, index++, KernelModuleIds.LAND_REGISTRY_APP, address(_landRegistryApp)
         );
         _setModuleBatchEntry(
+            moduleIds,
+            moduleAddresses,
+            index++,
+            KernelModuleIds.COUNTRY_REPRESENTATIVE_ELECTIONS,
+            address(_countryRepresentativeElections)
+        );
+        _setModuleBatchEntry(
             moduleIds, moduleAddresses, index++, KernelModuleIds.COMPANY_REGISTRY_APP, address(_companyRegistryApp)
         );
         _setModuleBatchEntry(moduleIds, moduleAddresses, index++, KernelModuleIds.PAYOUT_QUEUE, address(_payoutQueue));
@@ -918,19 +929,17 @@ contract Deploy is DeploymentScriptBase {
             KernelModuleIds.COMPANY_REGISTRY_AUTHORITY,
             address(_companyRegistryApp)
         );
-        // Standing President-registry authority (fixes the post-genesis freeze that left this pointer unregistered):
-        // the HeadOfStateApp becomes the sole live writer of the President registry after genesis.
+        // After bootstrap, only HeadOfStateApp can update the President registry.
         _setModuleBatchEntry(
             moduleIds, moduleAddresses, index++, KernelModuleIds.PRESIDENT_REGISTRY_AUTHORITY, address(_headOfStateApp)
         );
-        // Standing Executive-registry authority: the CabinetApp is the sole live writer of the Executive registry
-        // (Prime Minister + Cabinet) after genesis. The cabinet is left empty at genesis.
+        // The Cabinet starts empty. CabinetApp records appointments after genesis.
         _setModuleBatchEntry(
             moduleIds, moduleAddresses, index++, KernelModuleIds.EXECUTIVE_REGISTRY_AUTHORITY, address(_cabinetApp)
         );
 
-        // The launch pool intentionally starts with the fixed-price policy from the production manifest. The
-        // oracle, interest, and risk modules remain independently replaceable through ordinary module governance.
+        // The pool starts with a fixed price. Replacing the oracle, interest rate or risk policy requires
+        // constitutional approval.
         _setModuleBatchEntry(
             moduleIds, moduleAddresses, index++, KernelModuleIds.STAKE_LIEN_REGISTRY, address(_stakeLienRegistry)
         );
@@ -1001,9 +1010,7 @@ contract Deploy is DeploymentScriptBase {
         _router.configureOriginAuthority(GovernanceTypes.ActionOrigin.Office, address(_officeExecutor));
     }
 
-    /// @dev Keeps permissionless election-cycle creation out of the multi-transaction genesis window. The setup
-    ///      authority is the sole Congress-registry writer until the imported continuity term exists; only then does
-    ///      the standing app become authoritative.
+    /// Keep election creation closed until the setup authority imports the continuing Congress term.
     function _activateStandingCongressAuthority() internal {
         require(
             _kernel.getModule(KernelModuleIds.CONGRESS_CANDIDATE_REGISTRY_AUTHORITY) == address(_initialSetupAuthority),
@@ -1237,9 +1244,7 @@ contract Deploy is DeploymentScriptBase {
     /// @dev Seals the one-time setup authority and only then disables the bootstrap authorities.
     function _sealAndDisableBootstrap() internal {
         _initialSetupAuthority.seal();
-        // Never disable the bootstrap authorities while the one-time setup authority is still live. A
-        // modified run that skipped or silently failed sealing would otherwise leave a standing privileged
-        // backdoor into the genesis registries.
+        // Confirm the seal while bootstrap is still available. No setup writes should survive activation.
         require(_initialSetupAuthority.isSealed(), "setup authority not sealed");
         _officeExecutor.disableBootstrapAuthority();
         _router.disableBootstrapAuthority();
@@ -1247,6 +1252,13 @@ contract Deploy is DeploymentScriptBase {
     }
 
     function _assertReadyForBootstrapDisable() internal view {
+        require(
+            _kernel.getModule(KernelModuleIds.COUNTRY_REPRESENTATIVE_ELECTIONS)
+                    == address(_countryRepresentativeElections)
+                && _countryRepresentativeElections.kernel() == address(_kernel)
+                && _countryRepresentativeElections.identityRegistry() == address(_identityRegistry),
+            "country election registry mismatch"
+        );
         require(
             _kernel.getModule(KernelModuleIds.MODULE_UPGRADE_PLAN_REGISTRY) == address(_moduleUpgradePlanRegistry)
                 && _moduleUpgradePlanRegistry.kernel() == address(_kernel),
@@ -1414,6 +1426,7 @@ contract Deploy is DeploymentScriptBase {
         deployment.identityApp = address(_identityApp);
         deployment.civicAppealReview = address(_civicAppealReview);
         deployment.landRegistryApp = address(_landRegistryApp);
+        deployment.countryRepresentativeElections = address(_countryRepresentativeElections);
         deployment.companyRegistryApp = address(_companyRegistryApp);
         deployment.payoutQueue = address(_payoutQueue);
         deployment.officeExecutor = address(_officeExecutor);
@@ -1530,6 +1543,7 @@ contract Deploy is DeploymentScriptBase {
             }
         }
         vm.serializeAddress(deploymentKey, "landRegistryApp", deployment.landRegistryApp);
+        vm.serializeAddress(deploymentKey, "countryRepresentativeElections", deployment.countryRepresentativeElections);
         vm.serializeAddress(deploymentKey, "companyRegistryApp", deployment.companyRegistryApp);
         vm.serializeAddress(deploymentKey, "payoutQueue", deployment.payoutQueue);
         vm.serializeAddress(deploymentKey, "officeExecutor", deployment.officeExecutor);
@@ -1607,6 +1621,7 @@ contract Deploy is DeploymentScriptBase {
             console2.log("JusticeCompensation:", deployment.justice.compensation);
         }
         console2.log("LandRegistryApp:", deployment.landRegistryApp);
+        console2.log("CountryRepresentativeElections:", deployment.countryRepresentativeElections);
         console2.log("CompanyRegistryApp:", deployment.companyRegistryApp);
         console2.log("OfficeExecutor:", deployment.officeExecutor);
         console2.logBytes32(deployment.financeOfficeId);

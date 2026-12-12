@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 /// @title SenateTypes
 /// @notice Shared structs for bounded Senate seat state and negative-control support tracking.

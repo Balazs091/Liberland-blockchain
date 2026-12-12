@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IKernelModule} from "./IKernelModule.sol";
 import {GovernanceTypes} from "../types/GovernanceTypes.sol";
 import {TreasuryTypes} from "../types/TreasuryTypes.sol";
 
 /// @title IPayoutQueue
-/// @notice Audited queue for office-authorized treasury payout requests.
+/// @notice Queue for office-authorized treasury payouts.
 interface IPayoutQueue is IKernelModule {
     error InvalidPayoutRequest(bytes32 requestId);
     error PayoutRequestAlreadyExists(bytes32 requestId);

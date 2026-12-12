@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IKernelModule} from "./IKernelModule.sol";
 import {LandTypes} from "../types/LandTypes.sol";
@@ -126,6 +126,12 @@ interface ILandRegistry is IKernelModule {
 
     /// @notice Returns the canonical title record, or an empty record when absent.
     function getTitle(bytes32 titleId) external view returns (LandTypes.TitleRecord memory record);
+
+    /// @notice Returns the title's parcel, holder and current parcel version, or zero values for an unknown title.
+    function getTransferContext(bytes32 titleId)
+        external
+        view
+        returns (bytes32 parcelId, LandTypes.PartyRef memory holder, bytes32 parcelVersionHash);
 
     /// @notice Returns the canonical dispute record, or an empty record when absent.
     function getDispute(bytes32 disputeId) external view returns (LandTypes.DisputeRecord memory record);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {LlmBackedUSDCFixture} from "../apps/LlmBackedUSDC.t.sol";
 import {USDCLendingPoolApp} from "../../contracts/apps/USDCLendingPoolApp.sol";
@@ -11,9 +11,9 @@ import {CitizenEligibilityPolicy} from "../../contracts/policies/CitizenEligibil
 import {FixedLlmUsdcPriceOraclePolicy} from "../../contracts/policies/FixedLlmUsdcPriceOraclePolicy.sol";
 import {MockModule} from "../../contracts/mocks/MockModule.sol";
 
-/// @notice Regression tests for safe retirement of an outstanding lending book, using the standard lending fixture.
-contract WorkflowLivenessAuditTest is LlmBackedUSDCFixture {
-    function test_WorkflowAudit_UnrelatedCitizenPolicyFailureDoesNotFreezeUnencumberedStake() public {
+/// @notice Checks repayment, liquidation and loan ownership when a pool retires with debt outstanding.
+contract LendingPoolRetirementTest is LlmBackedUSDCFixture {
+    function test_PoolRetirement_UnrelatedCitizenPolicyFailureDoesNotFreezeUnencumberedStake() public {
         MockModule incompatible = new MockModule(keccak256("incompatible-citizen-policy"));
         kernel.bootstrapSetModule(KernelModuleIds.CITIZEN_ELIGIBILITY_POLICY, address(incompatible));
         uint256 expected = unstakingPolicy.unstakePortion(10_000 * ONE_LLM);
@@ -22,7 +22,7 @@ contract WorkflowLivenessAuditTest is LlmBackedUSDCFixture {
         assertEq(released, expected);
     }
 
-    function test_WorkflowAudit_FinalLiquidationUsesCapturedFloorWithIncompatibleCitizenPolicy() public {
+    function test_PoolRetirement_FinalLiquidationUsesCapturedFloorWithIncompatibleCitizenPolicy() public {
         _borrow(1_250 * USDC_UNIT);
         _replacePool();
         _setPrice(USDC_UNIT / 2);
@@ -38,7 +38,7 @@ contract WorkflowLivenessAuditTest is LlmBackedUSDCFixture {
         assertEq(stakeRegistry.activeStakeOf(BORROWER_PERSON_ID), 7_125 * ONE_LLM);
     }
 
-    function testFuzz_WorkflowAudit_RetiredRepaymentWithAccrual(uint32 borrowed, uint32 elapsed) public {
+    function testFuzz_PoolRetirement_RetiredRepaymentWithAccrual(uint32 borrowed, uint32 elapsed) public {
         _borrow(bound(uint256(borrowed), USDC_UNIT, 1_500 * USDC_UNIT));
         skip(bound(uint256(elapsed), 1, 60 days));
         _replacePool();
@@ -59,7 +59,7 @@ contract WorkflowLivenessAuditTest is LlmBackedUSDCFixture {
         assertEq(stakeLienRegistry.loanBookOf(BORROWER_PERSON_ID), address(0));
     }
 
-    function test_WorkflowAudit_RetiredPoolCannotBorrowOrTopUp() public {
+    function test_PoolRetirement_RetiredPoolCannotBorrowOrTopUp() public {
         _borrow(1_000 * USDC_UNIT);
         _replacePool();
 
@@ -73,7 +73,7 @@ contract WorkflowLivenessAuditTest is LlmBackedUSDCFixture {
         assertEq(lendingPool.currentDebtOf(BORROWER_PERSON_ID), 1_000 * USDC_UNIT);
     }
 
-    function test_WorkflowAudit_ReplacementCannotReuseOutstandingCollateral() public {
+    function test_PoolRetirement_ReplacementCannotReuseOutstandingCollateral() public {
         _borrow(1_500 * USDC_UNIT);
         USDCLendingPoolApp successor = _replacePool();
         _fundSuccessor(successor);
@@ -91,7 +91,7 @@ contract WorkflowLivenessAuditTest is LlmBackedUSDCFixture {
         assertEq(usdc.balanceOf(BORROWER), 1_500 * USDC_UNIT);
     }
 
-    function test_WorkflowAudit_RetiredPartialAndFullRepaymentThenSuccessorBorrow() public {
+    function test_PoolRetirement_RetiredPartialAndFullRepaymentThenSuccessorBorrow() public {
         _borrow(1_000 * USDC_UNIT);
         USDCLendingPoolApp successor = _replacePool();
         _fundSuccessor(successor);
@@ -121,7 +121,7 @@ contract WorkflowLivenessAuditTest is LlmBackedUSDCFixture {
         assertEq(successor.currentDebtOf(BORROWER_PERSON_ID), 1_500 * USDC_UNIT);
     }
 
-    function test_WorkflowAudit_RetiredRepayForRemainsPermissionless() public {
+    function test_PoolRetirement_RetiredRepayForRemainsPermissionless() public {
         _borrow(1_000 * USDC_UNIT);
         _replacePool();
         usdc.mint(LIQUIDATOR, 1_000 * USDC_UNIT);
@@ -132,7 +132,7 @@ contract WorkflowLivenessAuditTest is LlmBackedUSDCFixture {
         assertEq(stakeLienRegistry.loanBookOf(BORROWER_PERSON_ID), address(0));
     }
 
-    function test_WorkflowAudit_RetiredPartialAndFinalLiquidationConserveCollateral() public {
+    function test_PoolRetirement_RetiredPartialAndFinalLiquidationConserveCollateral() public {
         _borrow(1_250 * USDC_UNIT);
         _replacePool();
         _setPrice(USDC_UNIT / 2);
@@ -161,7 +161,7 @@ contract WorkflowLivenessAuditTest is LlmBackedUSDCFixture {
         assertEq(usdc.balanceOf(address(lendingPool)), cashBefore + paidFirst + paidFinal);
     }
 
-    function test_WorkflowAudit_ZeroLienDebtRetainsOwnershipAndFloorUntilAbsorption() public {
+    function test_PoolRetirement_ZeroLienDebtRetainsOwnershipAndFloorUntilAbsorption() public {
         _borrow(1_250 * USDC_UNIT);
         USDCLendingPoolApp successor = _replacePool();
         _setPrice(250_000);
@@ -184,7 +184,7 @@ contract WorkflowLivenessAuditTest is LlmBackedUSDCFixture {
         assertEq(stakeLienRegistry.retainedStakeFloorOf(BORROWER_PERSON_ID), 9_000 * ONE_LLM);
     }
 
-    function test_WorkflowAudit_ZeroLienDebtCanBeFullyRepaidAfterRetirement() public {
+    function test_PoolRetirement_ZeroLienDebtCanBeFullyRepaidAfterRetirement() public {
         _borrow(1_250 * USDC_UNIT);
         _replacePool();
         _setPrice(250_000);
@@ -202,7 +202,7 @@ contract WorkflowLivenessAuditTest is LlmBackedUSDCFixture {
         assertEq(lendingPool.currentDebtOf(BORROWER_PERSON_ID), 0);
     }
 
-    function test_WorkflowAudit_OnlyRecordedOwnerCanSettleAndOwnerCannotTakeOtherPositions() public {
+    function test_PoolRetirement_OnlyRecordedOwnerCanSettleAndOwnerCannotTakeOtherPositions() public {
         _borrow(1_000 * USDC_UNIT);
         USDCLendingPoolApp successor = _replacePool();
 
@@ -233,7 +233,7 @@ contract WorkflowLivenessAuditTest is LlmBackedUSDCFixture {
         stakeLienRegistry.closeLoan(BORROWER_PERSON_ID);
     }
 
-    function test_WorkflowAudit_TypedSettlementRejectsLienIncreaseAndFloorBreach() public {
+    function test_PoolRetirement_TypedSettlementRejectsLienIncreaseAndFloorBreach() public {
         _borrow(1_000 * USDC_UNIT);
         _replacePool();
         vm.startPrank(address(lendingPool));
@@ -248,7 +248,7 @@ contract WorkflowLivenessAuditTest is LlmBackedUSDCFixture {
         assertEq(stakeLienRegistry.lienedStakeOf(BORROWER_PERSON_ID), 5_000 * ONE_LLM);
     }
 
-    function test_WorkflowAudit_DownstreamFailureRollsBackDebtTokensLienAndOwnership() public {
+    function test_PoolRetirement_DownstreamFailureRollsBackDebtTokensLienAndOwnership() public {
         _borrow(1_250 * USDC_UNIT);
         _replacePool();
         _setPrice(USDC_UNIT / 2);
@@ -270,7 +270,7 @@ contract WorkflowLivenessAuditTest is LlmBackedUSDCFixture {
         assertEq(stakeLienRegistry.lienedStakeOf(BORROWER_PERSON_ID), 5_000 * ONE_LLM);
     }
 
-    function test_WorkflowAudit_UnpairedAuthorityBlocksQuoteAndBorrow() public {
+    function test_PoolRetirement_UnpairedAuthorityBlocksQuoteAndBorrow() public {
         USDCLendingPoolApp successor = _newPool();
         kernel.bootstrapSetModule(KernelModuleIds.STAKE_LIQUIDATION_AUTHORITY, address(successor));
         assertEq(lendingPool.maxBorrowable(BORROWER_PERSON_ID), 0);

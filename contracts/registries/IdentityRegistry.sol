@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {KernelModule} from "../base/KernelModule.sol";
 import {IIdentityRegistry} from "../interfaces/IIdentityRegistry.sol";
@@ -21,7 +21,6 @@ contract IdentityRegistry is IIdentityRegistry, KernelModule {
 
     mapping(bytes32 personId => IdentityTypes.IdentityRecord identityRecord) private _identityRecords;
     mapping(address wallet => IdentityTypes.WalletLink walletLink) private _walletLinks;
-    mapping(bytes32 personId => uint256 count) private _activeWalletCounts;
     mapping(bytes32 personId => address wallet) private _activeWallets;
     mapping(bytes32 personId => PersonRevisions) private _revisions;
     bytes32[] private _identityIds;
@@ -102,7 +101,7 @@ contract IdentityRegistry is IIdentityRegistry, KernelModule {
 
     /// @inheritdoc IIdentityRegistry
     function activeWalletCountOf(bytes32 personId) external view returns (uint256 count) {
-        return _activeWalletCounts[personId];
+        return _activeWallets[personId] == address(0) ? 0 : 1;
     }
 
     /// @inheritdoc IIdentityRegistry
@@ -194,7 +193,6 @@ contract IdentityRegistry is IIdentityRegistry, KernelModule {
             }
 
             if (previousStatus == IdentityTypes.WalletLinkStatus.Active) {
-                _activeWalletCounts[currentPersonId] -= 1;
                 delete _activeWallets[currentPersonId];
             }
 
@@ -226,23 +224,11 @@ contract IdentityRegistry is IIdentityRegistry, KernelModule {
             : walletLink.linkedAt;
         walletLink.unlinkedAt = 0;
 
-        if (
-            previousStatus == IdentityTypes.WalletLinkStatus.Active
-                && (status != IdentityTypes.WalletLinkStatus.Active || currentPersonId != personId)
-        ) {
-            _activeWalletCounts[currentPersonId] -= 1;
-            delete _activeWallets[currentPersonId];
-        }
-        if (
-            status == IdentityTypes.WalletLinkStatus.Active
-                && (previousStatus != IdentityTypes.WalletLinkStatus.Active || currentPersonId != personId)
-        ) {
-            // One active wallet per person (H2): a person may only hold a single active wallet at a
-            // time. Migration stays possible by revoking the prior wallet first (count returns to 0).
-            if (_activeWalletCounts[personId] != 0) {
-                revert PersonAlreadyHasActiveWallet(personId);
-            }
-            _activeWalletCounts[personId] += 1;
+        // An active link cannot change person without first being revoked.
+        if (previousStatus == IdentityTypes.WalletLinkStatus.Active && status != previousStatus) {
+            delete _activeWallets[personId];
+        } else if (status == IdentityTypes.WalletLinkStatus.Active && previousStatus != status) {
+            if (_activeWallets[personId] != address(0)) revert PersonAlreadyHasActiveWallet(personId);
             _activeWallets[personId] = wallet;
         }
 
@@ -270,9 +256,8 @@ contract IdentityRegistry is IIdentityRegistry, KernelModule {
         }
 
         uint256 availableGas = gasleft();
-        // Reserve enough for the full callback plus CALL/EIP-150 overhead and the return path. A caller
-        // cannot commit a canonical mutation by intentionally underfunding synchronization. A genuinely
-        // faulty replacement callback still remains best-effort after receiving the complete budget.
+        // Reserve the callback budget plus EIP-150 overhead and return gas. Insufficient gas reverts the write.
+        // If a fully funded callback fails, the registry keeps the write and the roll must catch up.
         if (availableGas < requiredGas) {
             revert InsufficientElectorateSyncGas(availableGas, requiredGas);
         }
@@ -286,8 +271,7 @@ contract IdentityRegistry is IIdentityRegistry, KernelModule {
     }
 
     function _requireRegistryAuthority(address caller) private view {
-        // Resolve the primary authority through the same try/catch used for the setup-authority fallback so
-        // that an unregistered IDENTITY_REGISTRY_AUTHORITY does not brick every write (including the fallback).
+        // The setup authority can seed identities before the primary writer is registered.
         if (_isModuleCaller(KernelModuleIds.IDENTITY_REGISTRY_AUTHORITY, caller)) {
             return;
         }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 import {ConstitutionKernel} from "../../contracts/core/ConstitutionKernel.sol";
@@ -23,7 +23,7 @@ contract TreasuryHandoffFeeToken is MockUSDC {
     }
 }
 
-/// @notice Tests the custody/accounting layer; real queued replacement is covered in TreasuryAndOfficesTest.
+/// @notice Checks custody and accounting. TreasuryAndOfficesTest covers replacement through the queue.
 contract TreasuryUpgradeTest is Test {
     ConstitutionKernel private kernel;
     TreasuryVault private original;

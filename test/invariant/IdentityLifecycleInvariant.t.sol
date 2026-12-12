@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 import {IdentityApp} from "../../contracts/apps/IdentityApp.sol";
@@ -12,7 +12,7 @@ import {KernelModuleIds} from "../../contracts/libraries/KernelModuleIds.sol";
 import {IdentityTypes} from "../../contracts/types/IdentityTypes.sol";
 import {OfficeTypes} from "../../contracts/types/OfficeTypes.sol";
 
-/// @notice Multi-person state-machine driver. Ghost consent and ruling records are independent of app storage.
+/// @notice Tracks consent and rulings for several people separately from application storage.
 contract IdentityLifecycleHandler is Test {
     IdentityApp public immutable app;
     CivicAppealReview public immutable review;
@@ -60,7 +60,7 @@ contract IdentityLifecycleHandler is Test {
         seenRequests[id] = true;
     }
 
-    /// @notice Destination consent is exact-request-bound; sometimes attempts a canceled request's stale ID.
+    /// @notice Tries the current request ID or a canceled one when recording the destination's consent.
     function acceptMigration(uint8 personSeed, bool stale) external {
         bytes32 person = _person(personSeed);
         IdentityTypes.MigrationRequest memory m = app.getWalletMigration(person);
@@ -76,7 +76,7 @@ contract IdentityLifecycleHandler is Test {
         }
     }
 
-    /// @notice Exercises approval before/after consent, revoked appointments and recovery separation of duties.
+    /// @notice Tries approvals before and after consent, after revocation and with conflicting recovery roles.
     function approveMigration(uint8 personSeed, bool useAdmin, bool stale) external {
         bytes32 person = _person(personSeed);
         IdentityTypes.MigrationRequest memory m = app.getWalletMigration(person);
@@ -95,7 +95,7 @@ contract IdentityLifecycleHandler is Test {
         }
     }
 
-    /// @notice Tries finalization on either side of the notice boundary and after appointment churn.
+    /// @notice Tries finalization before and after the notice deadline and after officer changes.
     function finalizeMigration(uint8 personSeed) external {
         bytes32 person = _person(personSeed);
         IdentityTypes.MigrationRequest memory m = app.getWalletMigration(person);
@@ -115,7 +115,7 @@ contract IdentityLifecycleHandler is Test {
         }
     }
 
-    /// @notice Cancels a request from its old wallet, retaining the stale ID for replay probes.
+    /// @notice Cancels from the old wallet and saves the stale ID for another attempt.
     function cancelMigration(uint8 personSeed) external {
         bytes32 person = _person(personSeed);
         IdentityTypes.MigrationRequest memory m = app.getWalletMigration(person);
@@ -176,7 +176,7 @@ contract IdentityLifecycleHandler is Test {
         }
     }
 
-    /// @notice Drives distinct review accounts with either insufficient support or a complete exact-case quorum.
+    /// @notice Collects votes from distinct reviewers, with and without a quorum for this case.
     function rule(uint8 personSeed, bool uphold, bool quorum) external {
         bytes32 person = _person(personSeed);
         IdentityTypes.CivicChangeRequest memory r = app.getCivicChange(person);
@@ -199,7 +199,7 @@ contract IdentityLifecycleHandler is Test {
         }
     }
 
-    /// @notice Civic execution must have fresh officers, elapsed delay and a binding ruling if appealed.
+    /// @notice Execution requires current officer approvals, an elapsed delay and a ruling on any appeal.
     function finalizeCivic(uint8 personSeed) external {
         bytes32 person = _person(personSeed);
         IdentityTypes.CivicChangeRequest memory r = app.getCivicChange(person);
@@ -233,7 +233,7 @@ contract IdentityLifecycleHandler is Test {
         }
     }
 
-    /// @notice Permits independent officer withdrawal so fresh requests can follow revoked approvals.
+    /// @notice An officer can withdraw approval so a fresh request can proceed.
     function withdrawCivic(uint8 personSeed) external {
         bytes32 person = _person(personSeed);
         bytes32 id = app.getCivicChange(person).requestId;
@@ -242,7 +242,7 @@ contract IdentityLifecycleHandler is Test {
         app.cancelCivicChange(person, id);
     }
 
-    /// @notice Repeated same-block reappointments must not revive prior consent-to-appointment bindings.
+    /// @notice Reappointing the same officer in the same block cannot restore an earlier approval.
     function changeOfficer(bool active) external {
         vm.prank(fixtureAuthority);
         offices.setClerkStatus(OFFICE, CLERK, active);

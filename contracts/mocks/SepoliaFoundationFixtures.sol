@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 /// @title SepoliaFoundationFixtures
 /// @notice Fixed public test records and balances, with no real identities or supplied private keys.
@@ -18,8 +18,8 @@ library SepoliaFoundationFixtures {
         return keccak256(abi.encode(FIXTURE_VERSION, "synthetic-person", index));
     }
 
-    /// @notice Returns a deterministic dummy wallet, not a provided or known signing key.
-    /// @dev Dummy balances are for storage/display checks. The operator reserve can fund actual testers.
+    /// @notice Returns a deterministic address with no known signing key.
+    /// @dev The fixture balances are for display. Fund signing wallets from the operator reserve.
     function walletAt(uint256 index) internal pure returns (address) {
         _checkIndex(index);
         return address(uint160(uint256(keccak256(abi.encode(FIXTURE_VERSION, "synthetic-wallet", index)))));

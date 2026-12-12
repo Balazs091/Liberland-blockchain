@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 
@@ -63,7 +63,7 @@ contract MockReferendumAppForSenate {
         IReferendumRegistry(referendumRegistry).cancelReferendum(referendumId);
     }
 
-    // Isolates petition accounting here; real voting, queue and execution are covered in Referenda.t.sol.
+    // Referenda.t.sol covers the vote, queue and execution after the petition.
     function createPublicRepealReferendum(bytes32 measureId, bytes32 petitionId) external pure returns (bytes32) {
         return keccak256(abi.encode(measureId, petitionId));
     }
@@ -73,7 +73,7 @@ contract MockReferendumAppForSenate {
     }
 }
 
-/// @notice Preserves the current Senate rules while deliberately misreporting its redundant seat-count getter.
+/// @notice Returns an incorrect seat count while preserving the other Senate rules.
 contract MiscountedSenatePolicyForEfficiency {
     ISenatePowersPolicy private immutable _rules;
     uint32 public immutable seatCount;
@@ -103,7 +103,7 @@ contract SenateAndPublicVetoTest is Test {
     bytes32 internal constant DISBURSEMENT_RENEWAL_REASON = keccak256("documented-risk-still-active");
     uint256 internal constant MINIMUM_CITIZEN_STAKE = 5_000;
     uint32 internal constant SENATE_CANCELLATION_THRESHOLD = 2;
-    // Short window (well inside the queued disbursement's 7-day execution window) so the auto-lapse path is testable.
+    // The suspension expires inside the seven-day execution window.
     uint64 internal constant DISBURSEMENT_SUSPENSION_PERIOD = 3 days;
     uint256 internal constant PUBLIC_VETO_THRESHOLD = 2;
 
@@ -198,7 +198,7 @@ contract SenateAndPublicVetoTest is Test {
         assertEq(result.canceled, supporters >= required);
     }
 
-    function test_PredeploymentApi_CurrentSeatHolderCanClearAndReplaceSuccessor() public {
+    function test_CurrentSeatHolderCanClearAndReplaceSuccessor() public {
         assertEq(senateApp.identityRegistry(), address(identityRegistry));
         assertEq(senateApp.senateSeatRegistry(), address(senateSeatRegistry));
         vm.prank(WALLET_ONE);
@@ -228,7 +228,7 @@ contract SenateAndPublicVetoTest is Test {
         assertEq(senateSeatRegistry.occupiedSeatCount(), 2);
     }
 
-    function test_PredeploymentApi_CancellationWithdrawalReaddAndFailedMajorityPermitExecution() public {
+    function test_CancellationWithdrawalReaddAndFailedMajorityPermitExecution() public {
         assertEq(senateApp.governanceRouter(), address(router));
         assertEq(senateApp.actionTimelock(), address(timelock));
         bytes32 action = _queueModuleUpdate();
@@ -271,7 +271,7 @@ contract SenateAndPublicVetoTest is Test {
         senateApp.removeActionCancellationSupport(action, 1);
     }
 
-    function test_PredeploymentApi_ReferendumVetoWithdrawalRemainsVisibleAndCannotCancel() public {
+    function test_ReferendumVetoWithdrawalRemainsVisibleAndCannotCancel() public {
         assertEq(senateApp.referendumApp(), address(mockReferendumApp));
         vm.prank(WALLET_ONE);
         senateApp.supportReferendumVeto(ACTIVE_REFERENDUM_ID, 0);
@@ -305,7 +305,7 @@ contract SenateAndPublicVetoTest is Test {
         senateApp.removeReferendumVetoSupport(ACTIVE_REFERENDUM_ID, 1);
     }
 
-    function test_PredeploymentApi_SubLegalWithdrawalCanFailThenFreshAttemptCanSucceed() public {
+    function test_SubLegalWithdrawalCanFailThenFreshAttemptCanSucceed() public {
         assertEq(senateApp.legislationRegistry(), address(legislationRegistry));
         assertEq(senateApp.senatePowersPolicy(), address(senatePowersPolicy));
         vm.prank(WALLET_ONE);
@@ -343,7 +343,7 @@ contract SenateAndPublicVetoTest is Test {
         assertTrue(legislationRegistry.getLegislationRecord(SUB_LEGAL_MEASURE_ID).repealed);
     }
 
-    function test_PredeploymentApi_SuspensionWithdrawalBlocksApprovalAndRenewalButLapses() public {
+    function test_SuspensionWithdrawalBlocksApprovalAndRenewalButLapses() public {
         bytes32 action = _queueTreasuryDisbursement();
         _supportDisbursementSuspension(action);
         vm.expectRevert(abi.encodeWithSelector(ISenateApp.NotSeatHolder.selector, uint32(0), outsider));
@@ -390,8 +390,7 @@ contract SenateAndPublicVetoTest is Test {
     }
 
     function test_SenateRegistryCannotSpoofReferendumOriginToEscapeTierBounds() public {
-        // Isolate the registry boundary a governed replacement Senate would encounter. The current app has no
-        // spoofing entrypoint; metadata must not grant a future implementation a broader repeal capability.
+        // A replacement Senate app must obey the same repeal limits regardless of its metadata.
         bytes32[2] memory measureIds = [ORDINARY_MEASURE_ID, CONSTITUTIONAL_MEASURE_ID];
         LegislationTypes.RepealOrigin[2] memory claimedOrigins =
             [LegislationTypes.RepealOrigin.Referendum, LegislationTypes.RepealOrigin.PublicVeto];
@@ -409,7 +408,7 @@ contract SenateAndPublicVetoTest is Test {
         }
     }
 
-    function test_EfficiencyAudit_SuccessorPolicyCannotHideSeatsOrExpandTallyLoop() public {
+    function test_CongressFinalization_SuccessorPolicyCannotHideSeatsOrExpandTallyLoop() public {
         bytes32 actionId = _queueModuleUpdate();
         vm.prank(WALLET_ONE);
         senateApp.supportActionCancellation(actionId, 0);
@@ -419,7 +418,7 @@ contract SenateAndPublicVetoTest is Test {
         for (uint256 i; i < misreportedCounts.length; ++i) {
             MiscountedSenatePolicyForEfficiency successor =
                 new MiscountedSenatePolicyForEfficiency(senatePowersPolicy, misreportedCounts[i]);
-            // Isolate post-governance behavior; the exact-address queue route is independently covered elsewhere.
+            // Check the new policy after the module change.
             vm.prank(address(timelock));
             kernel.governanceUpdateModule(KernelModuleIds.SENATE_POWERS_POLICY, address(successor));
             assertEq(senateApp.actionCancellationSupportCount(actionId), 2);
@@ -601,7 +600,7 @@ contract SenateAndPublicVetoTest is Test {
         assertEq(usdc.balanceOf(address(treasuryVault)), 1_000 * 1e6);
     }
 
-    function test_CurrentAuditedOriginCanRouteTypedTreasuryDisbursement() public {
+    function test_CurrentOriginCanRouteTypedTreasuryDisbursement() public {
         GovernanceTypes.TreasuryDisbursementPayload memory payload = GovernanceTypes.TreasuryDisbursementPayload({
             requestId: TREASURY_REQUEST_ID,
             budgetId: TREASURY_BUDGET_ID,
@@ -611,8 +610,8 @@ contract SenateAndPublicVetoTest is Test {
             noteHash: keccak256("treasury-note")
         });
 
-        // The core authenticates the current audited origin module and the typed target/payload. Branch policy
-        // stays in replaceable apps; the stable TreasuryVault still requires the exact budget commitment.
+        // The core checks the current origin, target and typed payload. The app applies policy,
+        // and TreasuryVault requires the exact budget commitment.
         GovernanceTypes.ActionRequest memory request = GovernanceTypes.ActionRequest({
             actionType: GovernanceTypes.ActionType.TreasuryDisbursement,
             origin: GovernanceTypes.ActionOrigin.Referendum,
@@ -693,12 +692,12 @@ contract SenateAndPublicVetoTest is Test {
         senateApp.supportActionCancellation(actionId, 1);
         assertEq(senateApp.actionCancellationSupportCount(actionId), 2);
 
-        // Let the queued action expire before the (met) cancellation vote is finalized.
+        // Let the action expire after the vote reaches the cancellation threshold.
         GovernanceTypes.ActionRecord memory actionRecord = timelock.getAction(actionId);
         vm.warp(actionRecord.expiresAt + 1);
         assertEq(uint256(timelock.getActionState(actionId)), uint256(GovernanceTypes.ActionState.Expired));
 
-        // Finalize must not revert; it closes the record without canceling and without the external sink.
+        // Finalization closes the record without calling the cancellation target.
         senateApp.finalizeActionCancellation(actionId);
 
         SenateTypes.ActionCancellationRecord memory cancellationRecord = senateApp.getActionCancellationRecord(actionId);
@@ -733,7 +732,7 @@ contract SenateAndPublicVetoTest is Test {
         );
         timelock.executeAction(actionId);
 
-        // After the window lapses (no renewal) execution resumes with no explicit un-suspend call.
+        // Execution resumes automatically when the suspension expires.
         vm.warp(suspension.suspendedUntil);
         assertTrue(timelock.isActionExecutable(actionId));
         timelock.executeAction(actionId);
@@ -751,7 +750,7 @@ contract SenateAndPublicVetoTest is Test {
 
         uint64 originalSuspendedUntil = senateApp.getDisbursementSuspension(actionId).suspendedUntil;
 
-        // Renew before the original window lapses; the window extends and the renewal count increments.
+        // Renewal extends the current window and increments the count.
         vm.warp(originalSuspendedUntil - 1 days);
         vm.expectRevert(abi.encodeWithSelector(ISenateApp.InvalidDisbursementSuspensionReason.selector, bytes32(0)));
         senateApp.renewDisbursementSuspension(actionId, 0, bytes32(0));
@@ -988,7 +987,7 @@ contract SenateAndPublicVetoTest is Test {
         assertEq(firstRecord.supportCount, 1);
         assertFalse(firstRecord.repealed);
 
-        // The same person cannot double-cast; a second attempt reverts as already cast.
+        // The same person cannot sign the petition twice.
         vm.prank(WALLET_ONE);
         vm.expectRevert(
             abi.encodeWithSelector(IPublicVetoApp.PublicVetoAlreadyCast.selector, ORDINARY_MEASURE_ID, PERSON_ONE_ID)
@@ -1175,8 +1174,7 @@ contract SenateAndPublicVetoTest is Test {
 
         router.configureOriginAuthority(GovernanceTypes.ActionOrigin.Referendum, referendumAuthority);
         router.configureOriginAuthority(GovernanceTypes.ActionOrigin.Senate, address(senateApp));
-        // Treasury disbursements may only be routed by the Office origin, so the mock stands in for the
-        // OfficeExecutor as the configured Office authority to keep queued-disbursement flows testable.
+        // Use the mock as the configured Office authority for queued treasury disbursements.
         router.configureOriginAuthority(GovernanceTypes.ActionOrigin.Office, address(mockReferendumApp));
 
         usdc = new MockUSDC();

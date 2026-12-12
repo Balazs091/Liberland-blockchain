@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {ElectionTypes} from "../types/ElectionTypes.sol";
 
-/// @notice Immutable storage for a derived Congress ranking; only its registry's governed writer can mutate it.
+/// @notice Tracks Congress rankings for one registry. Only that registry's authorized writer may update them.
 interface ICongressRankingStore {
     /// @notice Builds the bounded final outcome from a complete ranking; canonical registry revalidates every score.
     function finalizationInput(uint256 cycleId)

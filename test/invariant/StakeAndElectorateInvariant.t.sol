@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 
@@ -67,7 +67,7 @@ contract StakeAndElectorateHandler is Test {
         vm.roll(block.number + 1);
     }
 
-    /// @notice Permissionlessly synchronizes the actor into the electorate registry.
+    /// @notice Syncs the actor's eligibility with the electorate registry.
     function synchronize() external {
         try electorateRegistry.syncPerson(personId) {} catch {}
     }
@@ -147,7 +147,7 @@ contract StakeAndElectorateInvariantTest is Test {
         targetContract(address(handler));
     }
 
-    /// @notice Proves aggregate active stake is fully backed by vault custody.
+    /// @notice The vault must hold enough tokens to back all active stake.
     function invariant_StakingVaultAlwaysBacksAggregateStake() public view {
         assertGe(token.balanceOf(address(stakingVault)), stakeRegistry.totalActiveStake());
         assertEq(stakeRegistry.totalActiveStake(), stakeRegistry.activeStakeOf(handler.personId()));
@@ -157,13 +157,13 @@ contract StakeAndElectorateInvariantTest is Test {
         );
     }
 
-    /// @notice Proves stake-token conservation across the actor and custody vault with no gateway residue.
+    /// @notice The actor and vault must conserve tokens. The gateway must retain none.
     function invariant_StakeTokenConservationHasNoGatewayResidue() public view {
         assertEq(token.balanceOf(address(gateway)), 0);
         assertEq(token.balanceOf(address(handler)) + token.balanceOf(address(stakingVault)), INITIAL_TOKEN_BALANCE);
     }
 
-    /// @notice Proves electorate readiness and aggregates match current identity and stake facts.
+    /// @notice Electorate readiness and totals must match the current identity and stake records.
     function invariant_ElectorateMatchesCurrentCanonicalFacts() public view {
         assertTrue(electorateRegistry.isReady());
         (uint256 citizenCount, uint256 votingPower) = electorateRegistry.snapshot();
@@ -172,7 +172,7 @@ contract StakeAndElectorateInvariantTest is Test {
         assertEq(votingPower, onCivicRoll ? stakeRegistry.activeStakeOf(handler.personId()) : 0);
     }
 
-    /// @notice Proves the fixture person retains exactly one canonical active wallet mapping.
+    /// @notice The person in the fixture must keep exactly one active wallet.
     function invariant_IdentityRetainsOneCanonicalActiveWallet() public view {
         assertEq(identityRegistry.activeWalletCountOf(handler.personId()), 1);
         assertEq(identityRegistry.activeWalletOf(handler.personId()), address(handler));

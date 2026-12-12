@@ -1,15 +1,13 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IConstitutionKernel} from "../interfaces/IConstitutionKernel.sol";
 import {IKernelModule} from "../interfaces/IKernelModule.sol";
 import {KernelModuleIds} from "../libraries/KernelModuleIds.sol";
 
 /// @title KernelModule
-/// @notice Base for kernel-bound modules: validates the kernel address once at construction, stores it, and
-///         exposes it through the shared {IKernelModule} surface.
-/// @dev `_kernel` is `immutable`, so it is embedded in bytecode rather than storage. Extracting it into this base
-///      therefore adds no storage slot to inheritors and cannot shift any child contract's storage layout.
+/// @notice Validates the kernel address at construction and exposes it through IKernelModule.
+/// @dev The immutable kernel address occupies no storage slot.
 abstract contract KernelModule is IKernelModule {
     IConstitutionKernel internal immutable _kernel;
 
@@ -28,10 +26,8 @@ abstract contract KernelModule is IKernelModule {
     }
 
     /// @notice Returns whether `caller` is the module currently registered under `moduleId`.
-    /// @dev A module that is not registered (the kernel reverts on lookup) yields `false` instead of bubbling
-    ///      that revert, so authorization checks can safely probe optional or not-yet-bootstrapped authorities
-    ///      and fall back to other allowed callers. Use this for graceful/fallback checks; use `_kernel.getModule`
-    ///      directly when a missing module should fail closed.
+    /// @dev A failed lookup returns false so callers can check another allowed authority. Use
+    ///      `_kernel.getModule` directly when a missing registration must revert.
     /// @param moduleId The kernel module identifier to resolve.
     /// @param caller The address to compare against the resolved module.
     /// @return authorized Whether `caller` equals the resolved module address.
@@ -43,11 +39,8 @@ abstract contract KernelModule is IKernelModule {
         }
     }
 
-    /// @notice Returns whether `caller` is the initial setup authority AND genesis bootstrap is still active.
-    /// @dev The setup authority is a genesis-only convenience. Tying its registry-write fallback to the live
-    ///      bootstrap phase means it becomes inert automatically the moment `disableBootstrapAuthority()` runs at
-    ///      the end of deployment — so a lingering (unsealed) setup-authority module can never be a standing
-    ///      backdoor into high-value stake/identity/election writes post-genesis.
+    /// @notice Returns whether the caller is the setup authority during bootstrap.
+    /// @dev Disabling bootstrap closes this fallback even if the setup authority remains registered.
     function _isActiveSetupAuthority(address caller) internal view returns (bool authorized) {
         return
             _kernel.bootstrapAuthority() != address(0)

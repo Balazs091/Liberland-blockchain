@@ -1,13 +1,12 @@
 # Sepolia Demo Deployment
 
-Use `scripts/DeployDemo.s.sol` when you want a Sepolia deployment with seeded read-state plus live demo onboarding and merit staking.
+Use `scripts/DeployDemo.s.sol` for a new demo with sample records, public registration and Merit staking.
+It requires Sepolia chain ID `11155111` and uses [demo parameters](../scripts/parameters/SepoliaDemoParameters.sol).
+Follow the [build instructions](Build.md) and use the ABIs from that build. Check the
+[storage layouts](Gas-and-Storage.md) before reusing data from another deployment.
 
-The script is guarded to Sepolia chain ID `11155111` and reads its governance constants from `scripts/parameters/SepoliaDemoParameters.sol`.
-
-The current [governance rules](Governance.md) cover identity consent and recovery,
-public repeal, and Congress counting. Election finalization may now require repeated bounded transactions; an
-intermediate successful transaction is not a finalized election. Use the regenerated frontend ABIs for a fresh
-deployment. Earlier deployed demo addresses do not acquire these changes automatically.
+The [governance rules](Governance.md) describe identity consent, recovery, public repeal and Congress elections.
+Counting may take several transactions. Check the election status after each successful call.
 
 ## Recorded public deployment
 
@@ -17,19 +16,13 @@ Deployed on **8 September 2026**, Sepolia chain ID **11155111**, from source com
 Transaction fees totaled **0.113412787493617145 Sepolia ETH**. This is a testnet demonstration with mock tokens
 and seeded records, not a production deployment or mainnet authorization.
 
-The current source is pinned to **Solidity 0.8.38** and also contains contract-level changes to configuration bounds,
-governance validation, payout reconciliation and lending arithmetic. These local changes have **not** been deployed
-to the addresses below. Reproducing the recorded deployment requires its source revision and 0.8.36 compiler, not
-the current checkout. [Toolchain Upgrade](Toolchain-Upgrade.md) records the current compiler/dependency update;
-[Compiler Upgrade](Compiler-Upgrade.md) retains the earlier compiler-only comparison;
-[Release Readiness](Release-Readiness.md) describes the current candidate.
+Use the recorded commit and Solidity 0.8.36 to reproduce this deployment. The addresses below predate
+the 0.9.0 build and its changes to governance checks, configuration limits, payouts and lending.
 
-The September deployment checks recorded identical `deployments/sepolia-demo.json` and
-`frontend-export/sepolia-demo.json` manifests containing that deployment's complete address/seed configuration.
-Retain those checks as deployment provenance, not proof of current-source deployment. No fresh chain or explorer
-verification is claimed by this source review; confirm live state again before handing a client to users.
+At deployment, `deployments/sepolia-demo.json` and `frontend-export/sepolia-demo.json` contained the
+same addresses and sample data. Confirm the live addresses, code and state before connecting a client.
 
-| Contract | Current Sepolia address and source |
+| Contract | Recorded Sepolia address and source |
 | --- | --- |
 | ConstitutionKernel | [0xb23e1b6186cCF3E270bcab888467834Ba1e51818](https://sepolia.etherscan.io/address/0xb23e1b6186cCF3E270bcab888467834Ba1e51818#code) |
 | ActionTimelock | [0x412A0d1a0b54324ce53f74d694E513b166e01E32](https://sepolia.etherscan.io/address/0x412A0d1a0b54324ce53f74d694E513b166e01E32#code) |
@@ -125,27 +118,29 @@ See [Governance](Governance.md) for ruling deadlines and rotation.
   - staking demo merits
   - executing the same discrete unstake and welfare flow as production
 
-## Important property
+## Bootstrap authority
 
-The seeding path uses an explicit demo-only authority contract during bootstrap, then installs the final module
-wiring before bootstrap is disabled. `DemoCitizenGateway` remains the intentional standing identity authority and
-inherits `IdentityApp`, so `identityApp` and `demoCitizenGateway` in the output manifest are the same address.
-Seeded active stake is fully backed by LLM held in `LLMStakingVault`.
-
-That means the final demo deployment does not keep a hidden mutable demo admin path through the kernel module registry.
-It does intentionally keep the documented public demo registration and minting surfaces; neither is deployed by the
-production script.
+The script replaces the temporary seeding contract before disabling bootstrap. The staking vault backs
+all seeded active stake with LLM. `DemoCitizenGateway` inherits `IdentityApp` and keeps the identity
+role. The manifest must list the same address for `identityApp` and `demoCitizenGateway`.
+Only the demo enables public registration and minting of test tokens.
 
 ## Deployment rehearsal
 
-`DeployDemo.s.sol` is transaction-heavy. Rehearse it locally with the Sepolia chain ID before relying on a rate-limited public RPC. The script always sends one treasury prefund transaction that mints demo USDC covering the seeded finance budget; `TREASURY_PREFUND_USDC` and `TREASURY_PREFUND_LLM` can add optional prefunding.
+Rehearse locally before using a rate-limited Sepolia RPC. The script mints enough demo USDC to fund
+the seeded budget in one treasury transaction. Set `TREASURY_PREFUND_USDC` or `TREASURY_PREFUND_LLM`
+to add funds.
 
-Configure the required `COMPANY_REGISTRY_ADMIN` and all five `CIVIC_REVIEWER_*` public addresses first, using
-independent test signers for an interactive rehearsal. To re-check the count after changing the deploy script:
+Start Anvil in one terminal.
 
 ```bash
 anvil --silent --chain-id 11155111
+```
 
+In another terminal, set `COMPANY_REGISTRY_ADMIN` and all five `CIVIC_REVIEWER_*` addresses.
+Use independent test signers. The following public Anvil key is for the local node only.
+
+```bash
 PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80 \
 forge script scripts/DeployDemo.s.sol:DeployDemo \
   --rpc-url http://127.0.0.1:8545 \
@@ -209,28 +204,19 @@ If you do not set them:
 - `0x...D00d` becomes the finance clerk
 - the treasury is prefunded with exactly the seeded demo budget amount of mock USDC and no extra LLM
 
-## Live onboarding demo note
+## Registering and staking in the demo
 
-`DemoCitizenGateway` uses `IDENTITY_ADMIN` as the registrar wallet.
+Set `IDENTITY_ADMIN` to a test wallet the registrar controls. Send writes to the
+`demoCitizenGateway` address with its ABI. It also exposes the `IdentityApp` office functions.
 
-If you want to show live onboarding in the frontend, set `IDENTITY_ADMIN` to a wallet you actually control in MetaMask. That wallet will be able to confirm or reject citizenship after users self-register.
+1. The applicant connects a wallet and calls `registerSelf(...)`.
+2. The registrar calls `confirmCitizenship(wallet, approved, adult)` to accept or reject the application.
+3. An approved participant mints demo LLM and approves `DemoCitizenGateway` to spend it.
+4. The participant stakes or requests an unstake through the gateway. Refresh eligibility after each change.
 
-The live flow is:
+Demo LLM uses 18 decimals. Convert whole amounts to base units before minting, approving or staking.
 
-1. User connects wallet and calls `registerSelf(...)`
-2. Registrar wallet calls `confirmCitizenship(wallet, approved, adult)`
-3. User mints demo `LLM`
-4. User approves `DemoCitizenGateway`
-5. User stakes or executes a discrete unstake through `DemoCitizenGateway`
-6. Existing eligibility-based systems then read the updated identity and stake state
-
-The same deployed gateway also exposes the standard `IdentityApp` office functions. Frontends should use the
-`demoCitizenGateway` ABI/address as the write entrypoint and treat the equal `identityApp` field as an explicit
-manifest invariant, not as a second authority.
-
-Frontend note: demo `LLM` uses 18 decimals. Convert user-entered whole LLM to base units before mint, approve, or stake calls.
-
-## Congress election demo note
+## Congress election
 
 The demo deployment seeds Congress cycle `1` as an active voting cycle:
 
@@ -292,7 +278,7 @@ To change it:
 
 The production election contracts do not need to change to seed demo state. A new deployment is required because the seeded cycle is written during bootstrap before bootstrap authority is permanently disabled. Deployment JSON files are generated outputs and are intentionally ignored by Git; commit only examples or documentation, not stale live addresses.
 
-## Land and company registry demo note
+## Land and company registries
 
 The demo script deploys and wires `LandRegistry`, `LandPartyPolicy`, `LandRegistryApp`, `CompanyRegistry`, and
 `CompanyRegistryApp`, but it does not seed parcel or company records.
@@ -366,13 +352,10 @@ gas-limit review. Simulation also writes a manifest, which is not evidence of a 
 
 ## Output
 
-The script writes:
+After verifying the transaction receipts, copy `deployments/sepolia-demo.json` to
+`frontend-export/sepolia-demo.json`. Keep the files in `broadcast/` separate from frontend configuration.
 
-- `deployments/sepolia-demo.json`
-
-Use that file for the frontend demo environment by copying it to `frontend-export/sepolia-demo.json`. Do not use `broadcast/` files as frontend config.
-
-Useful fields inside it:
+Check these fields in the manifest.
 
 - `demoCitizenGateway`
 - `identityApp`, which must equal `demoCitizenGateway` in this deployment
@@ -386,6 +369,7 @@ Useful fields inside it:
 - `landPartyPolicy`
 - `landRegistryApp`
 - `companyRegistry`
+- `countryRepresentativeElections` for fresh deployments, with all seats initially vacant
 - `companyRegistryApp`
 - office IDs for finance, identity, land, and company registry
 - the seeded finance budget ID

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {IGovernanceRouter} from "../interfaces/IGovernanceRouter.sol";
 import {IActionTimelock} from "../interfaces/IActionTimelock.sol";
@@ -132,14 +132,15 @@ contract OfficeExecutor is IOfficeExecutor {
 
     /// @inheritdoc IOfficeExecutor
     function proposePayout(bytes32 officeId, TreasuryTypes.DisbursementRequestInput calldata input) external {
-        (, OfficeTypes.OfficeRole officeRole) =
+        OfficeTypes.OfficeRole officeRole =
             _authorizeOfficeAction(officeId, msg.sender, OfficeTypes.OfficeActionClass.ProposePayout);
 
         if (input.officeId != officeId) {
             revert OfficeActionOfficeMismatch(officeId, input.officeId);
         }
-        ITreasurySpendingPolicy spendingPolicy = _currentTreasurySpendingPolicy();
-        if (!spendingPolicy.isPayoutAllowed(officeId, officeRole, input.disbursementType, input.asset, input.amount)) {
+        (bool allowed, uint64 delay, bytes32 policyReference) = _currentTreasurySpendingPolicy()
+            .quotePayout(officeId, officeRole, input.disbursementType, input.asset, input.amount);
+        if (!allowed) {
             revert UnauthorizedOfficeAction(msg.sender, officeId, OfficeTypes.OfficeActionClass.ProposePayout);
         }
         if (
@@ -149,31 +150,10 @@ contract OfficeExecutor is IOfficeExecutor {
             revert ContributionRewardEvidenceRequired(input.requestId);
         }
 
-        TreasuryTypes.DisbursementRequestInput memory normalizedInput = TreasuryTypes.DisbursementRequestInput({
-            requestId: input.requestId,
-            budgetId: input.budgetId,
-            officeId: input.officeId,
-            disbursementType: input.disbursementType,
-            asset: input.asset,
-            recipient: input.recipient,
-            amount: input.amount,
-            policyReference: spendingPolicy.computePolicyReference(
-                officeId, officeRole, input.disbursementType, input.asset, input.amount
-            ),
-            noteHash: input.noteHash,
-            noteURI: input.noteURI
-        });
-
+        TreasuryTypes.DisbursementRequestInput memory normalizedInput = input;
+        normalizedInput.policyReference = policyReference;
         (, bytes32 authorizationId) = _payoutOfficerAuthorization(officeId, msg.sender);
-        _payoutQueue.proposePayout(
-            normalizedInput,
-            uint64(block.timestamp)
-                + spendingPolicy.minimumQueueDelay(
-                    officeId, officeRole, input.disbursementType, input.asset, input.amount
-                ),
-            msg.sender,
-            authorizationId
-        );
+        _payoutQueue.proposePayout(normalizedInput, uint64(block.timestamp) + delay, msg.sender, authorizationId);
     }
 
     /// @inheritdoc IOfficeExecutor
@@ -230,20 +210,16 @@ contract OfficeExecutor is IOfficeExecutor {
         view
         returns (bytes32)
     {
-        (, OfficeTypes.OfficeRole role) =
+        OfficeTypes.OfficeRole role =
             _authorizeOfficeAction(request.officeId, request.proposer, OfficeTypes.OfficeActionClass.ProposePayout);
         (bytes32 proposerPerson, bytes32 proposerId) = _payoutOfficerAuthorization(request.officeId, request.proposer);
         if (proposerId != request.proposerAuthorizationId) {
             revert StalePayoutAuthorization(request.requestId, request.proposer);
         }
-        ITreasurySpendingPolicy policy = _currentTreasurySpendingPolicy();
-        if (
-            !policy.isPayoutAllowed(request.officeId, role, request.disbursementType, request.asset, request.amount)
-                || request.policyReference
-                    != policy.computePolicyReference(
-                        request.officeId, role, request.disbursementType, request.asset, request.amount
-                    )
-        ) {
+        // A policy or role may have changed since proposal. Re-evaluate at every review.
+        (bool allowed,, bytes32 policyReference) = _currentTreasurySpendingPolicy()
+            .quotePayout(request.officeId, role, request.disbursementType, request.asset, request.amount);
+        if (!allowed || request.policyReference != policyReference) {
             revert StalePayoutAuthorization(request.requestId, request.proposer);
         }
         (bytes32 approverPerson, bytes32 approverId) = _payoutOfficerAuthorization(request.officeId, approver);
@@ -286,15 +262,15 @@ contract OfficeExecutor is IOfficeExecutor {
     function _authorizeOfficeAction(bytes32 officeId, address caller, OfficeTypes.OfficeActionClass actionClass)
         private
         view
-        returns (OfficeTypes.OfficeRecord memory officeRecord, OfficeTypes.OfficeRole officeRole)
+        returns (OfficeTypes.OfficeRole officeRole)
     {
         _requireCurrentOfficeRegistry();
-        officeRecord = _officeRegistry.getOfficeRecord(officeId);
+        (OfficeTypes.OfficeKind kind, bool active) = _officeRegistry.getOfficeStatus(officeId);
         officeRole = _officeRegistry.roleOf(officeId, caller);
 
         if (
-            officeRecord.officeId == bytes32(0) || !officeRecord.active
-                || !_currentOfficePermissionPolicy().isActionAuthorized(officeRecord.kind, officeRole, actionClass)
+            kind == OfficeTypes.OfficeKind.Undefined || !active
+                || !_currentOfficePermissionPolicy().isActionAuthorized(kind, officeRole, actionClass)
         ) {
             revert UnauthorizedOfficeAction(caller, officeId, actionClass);
         }
@@ -306,11 +282,10 @@ contract OfficeExecutor is IOfficeExecutor {
         OfficeTypes.OfficeActionClass actionClass
     ) private view {
         _requireCurrentOfficeRegistry();
-        OfficeTypes.OfficeRecord memory officeRecord = _officeRegistry.getOfficeRecord(officeId);
+        (OfficeTypes.OfficeKind kind,) = _officeRegistry.getOfficeStatus(officeId);
         if (
-            officeRecord.officeId == bytes32(0) || !_officeRegistry.isOfficeAdminAppointment(officeId, caller)
-                || !_currentOfficePermissionPolicy()
-                    .isActionAuthorized(officeRecord.kind, OfficeTypes.OfficeRole.Admin, actionClass)
+            kind == OfficeTypes.OfficeKind.Undefined || !_officeRegistry.isOfficeAdminAppointment(officeId, caller)
+                || !_currentOfficePermissionPolicy().isActionAuthorized(kind, OfficeTypes.OfficeRole.Admin, actionClass)
         ) {
             revert UnauthorizedOfficeAction(caller, officeId, actionClass);
         }

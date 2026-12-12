@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 
@@ -40,7 +40,7 @@ contract GovernanceLifecycleHandler is Test {
         replacementTwo = replacementTwo_;
     }
 
-    /// @notice Queues a replacement selected from the reviewed fixture set when no action is currently live.
+    /// @notice Queues a replacement from the fixture set when there is no pending action.
     function queueModuleReplacement(uint256 seed) external {
         address current = kernel.getModule(TARGET_MODULE_ID);
         address replacement = seed % 2 == 0 ? replacementOne : replacementTwo;
@@ -73,7 +73,7 @@ contract GovernanceLifecycleHandler is Test {
         try router.cancelAction(_actionIds[seed % count]) {} catch {}
     }
 
-    /// @notice Attempts execution of one tracked action and records successful terminal execution.
+    /// @notice Attempts execution and records which actions succeeded.
     function executeAction(uint256 seed) external {
         uint256 count = _actionIds.length;
         if (count == 0) {
@@ -96,7 +96,7 @@ contract GovernanceLifecycleHandler is Test {
         } catch {}
     }
 
-    /// @notice Advances and records expiry for one tracked queued action when eligible.
+    /// @notice Records expiry once the action's execution window closes.
     function expireAction(uint256 seed) external {
         uint256 count = _actionIds.length;
         if (count == 0) {
@@ -171,7 +171,7 @@ contract GovernanceLifecycleInvariantTest is Test {
         targetContract(address(handler));
     }
 
-    /// @notice Proves no action observed as executed can return to a non-executed state or execute repeatedly.
+    /// @notice An executed action must stay executed and cannot run a second time.
     function invariant_QueuedActionsNeverExecuteTwice() public view {
         assertFalse(handler.repeatedExecutionSucceeded());
         uint256 count = handler.actionCount();
@@ -180,7 +180,7 @@ contract GovernanceLifecycleInvariantTest is Test {
         }
     }
 
-    /// @notice Proves the core trust-root pointers stay fixed and bootstrap remains disabled.
+    /// @notice Core module addresses stay fixed and bootstrap remains disabled.
     function invariant_CorePointersRemainImmutableAndBootstrapStaysSealed() public view {
         assertEq(kernel.getModule(KernelModuleIds.GOVERNANCE_ROUTER), address(router));
         assertEq(kernel.getModule(KernelModuleIds.ACTION_TIMELOCK), address(timelock));
@@ -188,7 +188,7 @@ contract GovernanceLifecycleInvariantTest is Test {
         assertEq(router.bootstrapAuthority(), address(0));
     }
 
-    /// @notice Proves every router origin and the constitutional-review hook retain the Authority class.
+    /// @notice Router origins and the constitutional review hook keep the Authority class.
     function invariant_RouterOriginsAndReviewRemainConstitutionalAuthorities() public view {
         assertEq(
             uint256(kernel.moduleClass(KernelModuleIds.REFERENDUM_APP)), uint256(GovernanceTypes.ModuleClass.Authority)
@@ -209,8 +209,8 @@ contract GovernanceLifecycleInvariantTest is Test {
         );
     }
 
-    /// @notice Proves the exercised replaceable pointer can only select a reviewed fixture address.
-    function invariant_OperationalTargetCanOnlyPointToReviewedFixtureBytecode() public view {
+    /// @notice The active module address must belong to the fixture set.
+    function invariant_DecisionAppUsesOnlyConfiguredAddresses() public view {
         address current = kernel.getModule(KernelModuleIds.DECISION_APP);
         assertTrue(
             current == address(initialModule) || current == address(replacementOne)

@@ -1,21 +1,17 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {ILendingRiskParameterPolicy} from "../interfaces/ILendingRiskParameterPolicy.sol";
 
 /// @title LendingRiskParameterPolicy
-/// @notice Immutable, invariant-checked risk parameters for the stake-backed lending pool.
-/// @dev Parameters are fixed at deployment; governance retunes them by deploying a new policy and repointing the
-///      `policy.lending-risk-parameter` module through a module-governance referendum (constitutional double
-///      threshold, per the module-governance rules). Because the pool reads these live, a repoint takes effect on
-///      the next interaction — including making existing positions liquidatable if the threshold is lowered — so
-///      changes must go through the timelock's review window. This implementation's constructor enforces the
-///      parameter bounds below; replacement implementations require review of their own validation rules.
+/// @notice Sets lending limits for the stake-backed pool.
+/// @dev Governance can replace the policy through a constitutional-threshold referendum and the timelock.
+///      A lower threshold can make existing positions eligible for liquidation on the next interaction.
+///      Check each replacement's bounds independently. The checks below apply only to this implementation.
 contract LendingRiskParameterPolicy is ILendingRiskParameterPolicy {
     uint256 internal constant BPS = 10_000;
 
-    /// @dev Ceilings leave headroom below full utilization/collateral so liquidation seizure plus bonus stays
-    ///      solvent and reserves can never starve suppliers.
+    /// @dev At the liquidation threshold, debt times the bonus multiplier cannot exceed collateral value.
     uint16 internal constant MAX_LIQUIDATION_THRESHOLD_BPS = 9_000;
     uint16 internal constant MAX_LIQUIDATION_BONUS_BPS = 2_000;
     uint16 internal constant MAX_RESERVE_FACTOR_BPS = 5_000;
@@ -43,8 +39,7 @@ contract LendingRiskParameterPolicy is ILendingRiskParameterPolicy {
         if (maxLtvBps_ == 0) {
             revert InvalidMaxLtv(maxLtvBps_);
         }
-        // The liquidation threshold must sit strictly above max LTV (so a fresh max-LTV borrow is not already
-        // liquidatable) and below the ceiling (so seized collateral plus bonus stays within available surplus).
+        // The liquidation threshold must exceed the maximum LTV for new loans.
         if (liquidationThresholdBps_ <= maxLtvBps_ || liquidationThresholdBps_ > MAX_LIQUIDATION_THRESHOLD_BPS) {
             revert InvalidLiquidationThreshold(maxLtvBps_, liquidationThresholdBps_);
         }

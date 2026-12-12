@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {ICandidateEligibilityPolicy} from "../interfaces/ICandidateEligibilityPolicy.sol";
 import {ICongressCandidateRegistry} from "../interfaces/ICongressCandidateRegistry.sol";
@@ -163,24 +163,19 @@ contract CongressElectionApp is ICongressElectionApp {
         }
 
         ICongressElectionPolicy policy = _validatedCyclePolicy(cycleRecord);
-        uint48 snapshotBlock = cycleRecord.votingPowerSnapshotBlock;
-        uint256 weight = policy.votingWeightAt(msg.sender, snapshotBlock);
-        if (weight == 0) {
-            revert NoVotingPower(msg.sender);
-        }
+        (uint256 weight, uint32 maxPositive, uint256 maxNegative) =
+            policy.ballotLimitsAt(msg.sender, cycleRecord.votingPowerSnapshotBlock);
+        if (weight == 0) revert NoVotingPower(msg.sender);
 
-        _congressCandidateRegistry.recordBallot(
-            ElectionTypes.CongressBallotInput({
-                cycleId: cycleId,
-                voterPersonId: _identityRegistry.resolveWalletToPersonId(msg.sender),
-                voter: msg.sender,
-                ballotWeight: weight,
-                maxPositiveCandidates: policy.maxPositiveCandidates(),
-                maxNegativeAllocation: policy.maxNegativeAllocationAt(msg.sender, snapshotBlock)
-            }),
-            candidates,
-            allocations
-        );
+        ElectionTypes.CongressBallotInput memory ballot = ElectionTypes.CongressBallotInput({
+            cycleId: cycleId,
+            voterPersonId: _identityRegistry.resolveWalletToPersonId(msg.sender),
+            voter: msg.sender,
+            ballotWeight: weight,
+            maxPositiveCandidates: maxPositive,
+            maxNegativeAllocation: maxNegative
+        });
+        _congressCandidateRegistry.recordBallot(ballot, candidates, allocations);
     }
 
     /// @inheritdoc ICongressElectionApp
@@ -413,10 +408,8 @@ contract CongressElectionApp is ICongressElectionApp {
             ElectionTypes.CongressCycleRecord memory previousCycle =
                 _congressCandidateRegistry.getCycle(previousCycleId);
             uint64 currentTimestamp = uint64(block.timestamp);
-            // Preserve the imported cycle's UTC time-of-day forever. On-time finalization starts at the prior end;
-            // late finalization moves to the next daily occurrence of that same UTC boundary. This avoids a
-            // past-dated nomination window while ensuring every new cycle remains a full `cycleDuration()` and ends
-            // at a predictable civil hour instead of inheriting an arbitrary transaction timestamp.
+            // Keep the imported UTC boundary. If finalization is late, start at the next occurrence of that hour
+            // so candidates still have the full nomination window.
             nominationStart = previousCycle.votingEnd >= currentTimestamp
                 ? previousCycle.votingEnd
                 : _nextDailyBoundary(currentTimestamp, previousCycle.votingEnd);
@@ -433,8 +426,7 @@ contract CongressElectionApp is ICongressElectionApp {
     {
         uint64 dayLength = 1 days;
         uint64 secondsIntoDay = anchorTimestamp % dayLength;
-        // The modulo computes a deterministic UTC day bucket; it is never used as randomness. Slither reports
-        // this timestamp modulo as weak-prng, but no outcome or selection depends on unpredictability here.
+        // The remainder is the UTC time of day, in seconds.
         boundary = currentTimestamp - currentTimestamp % dayLength + secondsIntoDay;
         if (boundary < currentTimestamp) {
             boundary += dayLength;

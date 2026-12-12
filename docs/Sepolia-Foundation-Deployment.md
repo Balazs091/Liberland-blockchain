@@ -1,5 +1,8 @@
 # Sepolia token and membership test deployment
 
+Follow the [build instructions](Build.md) to prepare the dependencies for Solidity 0.9.0.
+Use a fresh deployment because the [storage layouts](Gas-and-Storage.md) differ from older builds.
+
 This profile isolates Liberland Merit and membership restrictions. A public deployment requires a funded,
 dedicated Sepolia operator and a Sepolia RPC endpoint.
 
@@ -68,6 +71,7 @@ Run from the repository root:
 
 ```bash
 forge fmt --check
+python3 scripts/prepare-solidity-deps.py --check
 forge build --sizes
 forge test --fuzz-seed 0x1103 -vv
 python3 -m unittest discover -s test/reference -p 'test_*.py' -v
@@ -84,43 +88,34 @@ forge script scripts/DeploySepoliaFoundation.s.sol:DeploySepoliaFoundation \
   --rpc-url "$SEPOLIA_RPC_URL" --slow -vv
 ```
 
-This command does **not** contain `--broadcast` and does not send transactions. Review its chain, operator, expected
-addresses, balances and gas estimate. The script writes `deployments/sepolia-foundation.json`; simulation can write
-that file too, so its existence is not proof of a public deployment. Keep the simulation output labelled as such.
+The simulation sends no transactions. Check the chain ID, operator, addresses, balances and gas estimate.
+Label the generated `deployments/sepolia-foundation.json` as a simulation until you have confirmed receipts.
 
-## Later public deployment
+## Public deployment
 
-After explicitly choosing to deploy to public Sepolia, run the same reviewed source with:
+Choose **one** of the commands below. Each sends deployment transactions to Sepolia. Use this version
+if you plan to verify the source separately.
 
 ```bash
 forge script scripts/DeploySepoliaFoundation.s.sol:DeploySepoliaFoundation \
   --rpc-url "$SEPOLIA_RPC_URL" --broadcast --slow -vv
 ```
 
-This is the transaction-sending command. It has been prepared for later use; preparation does not execute it.
-Retain the confirmed transaction receipts, creation arguments, source revision/build settings and runtime code
-hashes with the manifest. The output is separate from both the existing demo manifest and the mainnet manifest.
-
-For explorer source verification during that later deployment, configure `ETHERSCAN_API_KEY` locally and add
-`--verify`:
+For explorer verification during deployment, set `ETHERSCAN_API_KEY` locally and use this version instead.
 
 ```bash
 forge script scripts/DeploySepoliaFoundation.s.sol:DeploySepoliaFoundation \
   --rpc-url "$SEPOLIA_RPC_URL" --broadcast --slow --verify -vv
 ```
 
-Forge reads the explorer credential from the environment. This command still sends deployment transactions; do not
-run it merely to inspect the prepared source. Retain the verification results and check the explorer's exact-match
-status for each contract rather than assuming deployment success also means verification success.
+Save the confirmed receipts, constructor arguments, source revision, compiler settings and runtime code
+hashes with the foundation manifest. Check the explorer for an exact match on each of the five contracts.
+Confirm that the manifest lists the correct operator, fixture version, supply and test allocations.
 
-The manifest identifies the five deployed contracts, operator, fixture/version commitment, fixed supply/allocation
-and test-only status. Check its addresses against confirmed receipts, then independently read the chain to confirm
-the controller/registry bindings, three synthetic records, balances and zero kernel bootstrap authority. Compare
-the deployed runtime against the reviewed build and verify the source on the explorer before sharing it as a
-verified public test deployment. An address or simulation manifest alone does not establish that verification.
+## Check the initial state
 
-Set `FOUNDATION_KERNEL` and `FOUNDATION_LLM` to the confirmed kernel and token addresses, then run the prepared
-read-only check:
+Set `FOUNDATION_KERNEL` and `FOUNDATION_LLM` from the confirmed receipts. Check the controller and
+registry addresses, the three synthetic records, their balances and the removal of bootstrap authority.
 
 ```bash
 forge script scripts/DeploySepoliaFoundation.s.sol:DeploySepoliaFoundation \
@@ -128,18 +123,16 @@ forge script scripts/DeploySepoliaFoundation.s.sol:DeploySepoliaFoundation \
   --rpc-url "$SEPOLIA_RPC_URL" -vv
 ```
 
-This call sends no transaction and does not require the deployment key. It checks the **fresh deployment**, including
-the initial token allocation. Run it before testers intentionally transfer their LLM. A later allocation change can
-legitimately fail this initial-state check; that does not by itself mean the changed test deployment is broken.
+This read-only call needs no deployment key. Run it before anyone transfers LLM. Transfers change
+the balances and can cause the initial allocation check to fail.
 
-## Exercise the prepared components
+## Token transfers and membership restrictions
 
-The token supports ordinary transfers and allowances. The operator reserve can fund actual test wallets; no mint
-command is available. For membership, use the controller ABI's `recordRestriction`, `stayRestriction`,
-`resumeRestriction` and `revokeRestriction` methods, then read `MembershipRegistry.rightsNow` and `orderOf`.
-Each relief operation names one order and its expected revision, preserving unrelated orders.
+Use the operator reserve to fund test wallets. LLM supports transfers and allowances. The supply is fixed.
+All transactions, order subjects and receipt references are public. Use synthetic data only.
 
-The controller accepts these exact calls:
+Encode these calls with the [controller ABI](../frontend-export/abis/SepoliaMembershipController.json).
+The first argument to `recordRestriction` is a tuple.
 
 ```solidity
 recordRestriction((bytes32 personId, bytes32 orderId, uint16 restrictedMask,
@@ -149,16 +142,15 @@ resumeRestriction(bytes32 personId, bytes32 orderId, uint256 expectedRevision)
 revokeRestriction(bytes32 personId, bytes32 orderId, uint256 expectedRevision)
 ```
 
-Use the exported controller ABI for transaction encoding; the notation above describes the tuple rather than a
-copy-paste Solidity source declaration. Each call returns its generated synthetic receipt ID. Controller getters
-expose the operator, pinned registry/kernel addresses, seeded state and next receipt nonce. Failed registry writes
-roll back the nonce as well as the attempted state change.
+Each successful call returns a synthetic receipt ID. Read `MembershipRegistry.rightsNow` and
+`orderOf` after each change. To stay, resume or revoke an order, supply its ID and current revision.
+These calls leave other orders alone. The controller exposes the operator, registry and kernel addresses,
+seed status and next receipt nonce. A failed write rolls back the nonce and the change.
 
-Finite restrictions stop applying at their exclusive expiry without a cleanup transaction. A stay does not extend
-the original end, and an expired order cannot be resumed. Read-time expiry does not advance mutation counters;
-those counters are not historical electorate certificates. Zero current restrictions do not themselves establish
-citizenship, membership, voting or borrowing eligibility.
+A finite order stops applying at its expiry timestamp. A stay preserves that deadline. Expired orders
+cannot resume. Expiry needs no transaction and does not advance the change counter, so the counter
+cannot prove who qualified to vote at a past block.
 
-Only synthetic data belongs in this environment. Public transactions, order subjects and receipt references are
-visible. The actual collective appointment, admission, recovery and disciplinary workflows remain unfinished and
-are not demonstrated by this test controller.
+An empty list of restrictions alone does not establish citizenship, membership or eligibility to vote
+or borrow. Use the [Justice profile](phase-a/JUSTICE.md) for collective appointment, admission,
+recovery and discipline procedures.

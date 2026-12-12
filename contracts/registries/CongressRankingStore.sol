@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {ICongressRankingStore} from "../interfaces/ICongressRankingStore.sol";
 import {ICongressCandidateRegistry} from "../interfaces/ICongressCandidateRegistry.sol";
@@ -14,7 +14,6 @@ contract CongressRankingStore is ICongressRankingStore {
         address candidate;
         uint64 appliedAt;
         int256 votes;
-        bytes32 personId;
     }
 
     struct State {
@@ -58,18 +57,21 @@ contract CongressRankingStore is ICongressRankingStore {
         input.runnerUpCount = uint32(selectedCount) - input.electedCount;
     }
 
-    modifier onlyRegistryAuthority(uint256 cycleId) {
+    function _requireRegistryAuthority(uint256 cycleId)
+        private
+        view
+        returns (ElectionTypes.CongressCycleRecord memory cycle)
+    {
         ICongressCandidateRegistry source = ICongressCandidateRegistry(registry);
         if (
             msg.sender
                 != IConstitutionKernel(source.kernel()).getModule(KernelModuleIds.CONGRESS_CANDIDATE_REGISTRY_AUTHORITY)
         ) revert RegistryOnly();
-        ElectionTypes.CongressCycleRecord memory cycle = source.getCycle(cycleId);
+        cycle = source.getCycle(cycleId);
         if (
             cycle.cycleId == 0 || cycle.status == ElectionTypes.ElectionStatus.Finalized
                 || block.timestamp < cycle.votingEnd
         ) revert RankingNotReady();
-        _;
     }
 
     /// @inheritdoc ICongressRankingStore
@@ -79,9 +81,9 @@ contract CongressRankingStore is ICongressRankingStore {
     }
 
     /// @inheritdoc ICongressRankingStore
-    function process(uint256 cycleId, uint256 maxCount) external onlyRegistryAuthority(cycleId) {
+    function process(uint256 cycleId, uint256 maxCount) external {
+        ElectionTypes.CongressCycleRecord memory cycle = _requireRegistryAuthority(cycleId);
         ICongressCandidateRegistry source = ICongressCandidateRegistry(registry);
-        ElectionTypes.CongressCycleRecord memory cycle = source.getCycle(cycleId);
         uint256 total = source.getCycleCandidateCount(cycleId);
         uint256 slots = uint256(cycle.seatCount) + cycle.runnerUpCount;
         if (maxCount == 0 || maxCount > 32 || slots == 0 || slots > 32) revert RankingNotReady();
@@ -103,25 +105,20 @@ contract CongressRankingStore is ICongressRankingStore {
 
     function _insertCandidate(uint256 cycleId, uint256 index) private {
         ICongressCandidateRegistry source = ICongressCandidateRegistry(registry);
-        Entry memory entry = Entry({
-            candidate: source.getCycleCandidateAt(cycleId, index), votes: 0, appliedAt: 0, personId: bytes32(0)
-        });
-        (entry.votes, entry.appliedAt, entry.personId) = source.getCandidateRankingData(cycleId, entry.candidate);
-        if (entry.votes >= 0) _insert(_states[cycleId].heap, entry);
+        address candidate = source.getCycleCandidateAt(cycleId, index);
+        (int256 votes, uint64 appliedAt,) = source.getCandidateRankingData(cycleId, candidate);
+        if (votes >= 0) _insert(_states[cycleId].heap, Entry(candidate, appliedAt, votes));
     }
 
     /// @inheritdoc ICongressRankingStore
     function peek(uint256 cycleId) external view returns (address candidate, bytes32 personId) {
         Entry[] storage heap = _states[cycleId].heap;
-        if (heap.length != 0) return (heap[0].candidate, heap[0].personId);
+        if (heap.length != 0) return _candidateIdentity(cycleId, heap[0].candidate);
     }
 
     /// @inheritdoc ICongressRankingStore
-    function consider(uint256 cycleId, bool eligible)
-        external
-        onlyRegistryAuthority(cycleId)
-        returns (address candidate)
-    {
+    function consider(uint256 cycleId, bool eligible) external returns (address candidate) {
+        _requireRegistryAuthority(cycleId);
         State storage s = _states[cycleId];
         if (!s.started || s.processed != s.total || s.heap.length == 0) revert RankingNotReady();
         Entry memory entry = _pop(s.heap);
@@ -137,16 +134,19 @@ contract CongressRankingStore is ICongressRankingStore {
 
     /// @inheritdoc ICongressRankingStore
     function selectedAt(uint256 cycleId, uint256 index) external view returns (address candidate, bytes32 personId) {
-        Entry storage entry = _states[cycleId].selected[index];
-        return (entry.candidate, entry.personId);
+        return _candidateIdentity(cycleId, _states[cycleId].selected[index].candidate);
+    }
+
+    /// @dev The registry fixes the application wallet and person at registration. Wallet migration
+    ///      changes who may act, never the canonical application record or its sort key.
+    function _candidateIdentity(uint256 cycleId, address candidate) private view returns (address, bytes32 personId) {
+        (,, personId) = ICongressCandidateRegistry(registry).getCandidateRankingData(cycleId, candidate);
+        return (candidate, personId);
     }
 
     /// @inheritdoc ICongressRankingStore
-    function removeSelected(uint256 cycleId, uint256 index)
-        external
-        onlyRegistryAuthority(cycleId)
-        returns (address candidate)
-    {
+    function removeSelected(uint256 cycleId, uint256 index) external returns (address candidate) {
+        _requireRegistryAuthority(cycleId);
         Entry[] storage selected = _states[cycleId].selected;
         candidate = selected[index].candidate;
         for (uint256 i = index; i + 1 < selected.length; ++i) {

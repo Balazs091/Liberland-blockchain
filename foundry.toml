@@ -4,7 +4,7 @@ test = "test"
 script = "scripts"
 out = "out"
 libs = ["lib"]
-solc_version = "0.8.38"
+solc_version = "0.9.0"
 evm_version = "osaka"
 auto_detect_remappings = false
 optimizer = true
@@ -16,7 +16,7 @@ runs = 64
 depth = 64
 fail_on_revert = false
 
-[profile.audit.invariant]
+[profile.extended.invariant]
 runs = 256
 depth = 256
 fail_on_revert = false

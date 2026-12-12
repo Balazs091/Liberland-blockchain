@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.38;
+pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
 import {ConstitutionKernel} from "../../contracts/core/ConstitutionKernel.sol";
@@ -89,7 +89,7 @@ contract AtomicMutablePlan {
     }
 }
 
-/// @notice Core execution tests use an authenticated synthetic referendum origin; full ballots are separate tests.
+/// @notice The fixture supplies an authorized referendum origin to exercise the core execution path.
 contract AtomicModuleUpgradeTest is Test {
     bytes32 private constant A = bytes32(uint256(100));
     bytes32 private constant B = bytes32(uint256(200));
