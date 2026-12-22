@@ -107,7 +107,7 @@ jq -nc --arg address "$LLM_TOKEN" --arg expected "$genesis_expected" --arg obser
 cp deployments/ethereum-mainnet.json deployments/ethereum-mainnet-merit.json ../evidence/
 cp broadcast/DeployMerit.s.sol/1/run-latest.json ../evidence/merit-deployment-receipts.json
 cp broadcast/Deploy.s.sol/1/run-latest.json ../evidence/genesis-prepare-receipts.json
-# Foundry 1.9 records each entry point under its own latest alias.
+# Foundry records each entry point under its own latest alias.
 genesis_completion_receipts='broadcast/Deploy.s.sol/1/completeGenesis-latest.json'
 if [[ ! -f "$genesis_completion_receipts" ]]; then
   genesis_completion_receipts='broadcast/Deploy.s.sol/1/run-latest.json'

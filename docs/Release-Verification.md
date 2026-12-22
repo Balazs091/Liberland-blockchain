@@ -6,7 +6,7 @@ generated deployment manifests outside the source package.
 
 ## Reproduce the checks
 
-Install Foundry 1.9.0. Use Python 3.10 or later for the project scripts. CI uses Python 3.15.2 and GCC
+Install Foundry 1.11.0. Use Python 3.10 or later for the project scripts. CI uses Python 3.15.3 and GCC
 for Slither because the `ckzg` dependency may need to compile from source.
 
 In a clean clone, set `RELEASE_COMMIT` to the full Git SHA, then run the following in Bash.
@@ -43,6 +43,7 @@ python3 -m unittest discover -s scripts -p 'test_*.py'
 python3 -m unittest discover -s test/reference -p 'test_*.py'
 forge fmt --check
 forge build --sizes
+python3 scripts/check-compiler-settings.py
 forge test -vvv
 forge coverage --report summary --no-match-test test_Governance_OpenAdmissionFinalizes1000CandidatesInBoundedChunks
 for seed in 0x709 0x110338 0x381; do

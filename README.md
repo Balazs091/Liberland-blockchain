@@ -31,7 +31,7 @@ records, assets and open cases where they are. See [Architecture](docs/Architect
 
 ## Build and test
 
-Use Foundry 1.9.0, Solidity 0.9.0 and Python 3.10 or later. Run these commands from the repository root.
+Use Foundry 1.11.0, Solidity 0.9.0 and Python 3.10 or later. Run these commands from the repository root.
 
 ```bash
 git submodule update --init --recursive

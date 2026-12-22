@@ -9,6 +9,8 @@ evm_version = "osaka"
 auto_detect_remappings = false
 optimizer = true
 optimizer_runs = 200
+# Solidity 0.9.0 default sequence without UnusedStoreEliminator (S), affected by SOL-2026-10.
+optimizer_details = { yul = true, yulDetails = { optimizerSteps = "dfDvulfnTUtnIfxa[r]EscLMVcul[j]Trpeulxa[r]cLvifMCTUca[r]LsTFOtfDnca[r]IulcscCTUtvifMx[scCTUt]TOntnfDIulvifMjmul[jul]VcTOculjmul:fDnTOcmuO" } }
 fs_permissions = [{ access = "read-write", path = "./deployments" }]
 
 [invariant]

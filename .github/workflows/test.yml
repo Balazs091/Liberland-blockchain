@@ -32,7 +32,7 @@ jobs:
       - name: Install Foundry
         uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
         with:
-          version: v1.9.0
+          version: v1.11.0
 
       - name: Show Forge version
         run: forge --version
@@ -47,6 +47,9 @@ jobs:
 
       - name: Run Forge build
         run: forge build --sizes
+
+      - name: Check compiler settings in release artifacts
+        run: python3 scripts/check-compiler-settings.py
 
       - name: Run Forge tests
         run: forge test -vvv
@@ -65,7 +68,7 @@ jobs:
       - name: Install Python for Slither
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.15.2"
+          python-version: "3.15.3"
 
       - name: Install pinned Slither
         run: CC=gcc python -m pip install --disable-pip-version-check slither-analyzer==0.11.6 crytic-compile==0.4.2

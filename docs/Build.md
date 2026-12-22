@@ -8,11 +8,11 @@ See the [gas and storage guide](Gas-and-Storage.md) for execution costs, storage
 | Component | Pin |
 | --- | --- |
 | [Solidity](https://www.soliditylang.org/blog/2026/12/08/solidity-0.9.0-release-announcement/) | `0.9.0+commit.e1c1dafd` |
-| [Foundry](https://github.com/foundry-rs/foundry/releases/tag/v1.9.0) | 1.9.0 |
+| [Foundry](https://github.com/foundry-rs/foundry/releases/tag/v1.11.0) | 1.11.0 |
 | [forge-std](https://github.com/foundry-rs/forge-std/releases/tag/v1.18.0) | 1.18.0 at `429be6ed31a005436cf769b5919680a53d3cefac` |
 | [OpenZeppelin Contracts](https://github.com/OpenZeppelin/openzeppelin-contracts/releases/tag/v5.7.0) | 5.7.0 at `cab19933c33c2ad1d4c7a84864a3601dddfd16f3` with local compiler declarations |
 | [Slither](https://github.com/crytic/slither/releases/tag/0.11.6) and [crytic-compile](https://pypi.org/project/crytic-compile/0.4.2/) | 0.11.6 and 0.4.2 |
-| Python | 3.10 or later for project checks, 3.15.2 for CI analysis |
+| Python | 3.10 or later for project checks, 3.15.3 for CI analysis |
 
 The [Linux AMD64 compiler manifest](https://binaries.soliditylang.org/linux-amd64/list.json) gives SHA-256
 `6e88607e4b42b2bf5094d2e4722c2b0f00da68221887f2a65ceaec6e68e1e08c` for this compiler.
@@ -22,14 +22,16 @@ breaking compiler update. This build retains the upstream function and its calle
 
 ## Compiler checks before release
 
-Check the [Solidity bug list](https://docs.soliditylang.org/en/latest/bugs.html) against the exact
-compiler settings. The default build enables the Yul optimizer. Its settings fall within the scope of
-`SOL-2026-10`, which can remove a necessary write. Using the standard code generator does not
-exclude this issue. The separate `SOL-2026-11` issue requires the IR pipeline, which this build disables.
+[SOL-2026-10](https://docs.soliditylang.org/en/latest/bugs.html) can remove a necessary write.
+The build uses Solidity 0.9.0's [standard optimizer sequence](https://github.com/argotorg/solidity/blob/v0.9.0/libsolidity/interface/OptimiserSettings.h#L48-L66)
+with one step removed, [`UnusedStoreEliminator` (`S`)](https://github.com/argotorg/solidity/blob/v0.9.0/libyul/optimiser/Suite.cpp#L307).
+Keep the explicit sequence in `foundry.toml` when reproducing or verifying bytecode. The separate
+`SOL-2026-11` issue requires the IR pipeline, which this build disables.
 
-Before deploying, use a stable compiler with the fix or establish that the generated code is unaffected.
-Changing the compiler requires updating the exact pragmas, dependency preparation and build pins.
-Repeat the size, behavior and source verification checks and regenerate deployment hashes.
+The release check reads compiler metadata from the built artifacts. It rejects the default
+sequence or a sequence that enables `S`. When adopting a fixed stable compiler, update the exact
+pragmas, dependency preparation and build checks together. Repeat the size, behavior and source
+verification checks and regenerate deployment hashes.
 
 ## Reproduce the build
 
@@ -42,6 +44,7 @@ python3 scripts/prepare-solidity-deps.py
 python3 scripts/prepare-solidity-deps.py --check
 forge fmt --check
 forge build --sizes
+python3 scripts/check-compiler-settings.py
 forge test --fuzz-seed 0x090 -vv
 ```
 

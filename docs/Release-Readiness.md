@@ -8,7 +8,7 @@ Use the [release checks](Release-Verification.md) on the exact commit proposed f
 
 | Responsible team | What to confirm |
 | --- | --- |
-| Engineering | Match the compiler, submodule revisions, generated OpenZeppelin sources and code hashes to the [build inputs](Build.md). Resolve the [optimizer issue](Build.md#compiler-checks-before-release). Verify the compiler declarations in the adapted dependency or use a compatible upstream release. Confirm EIP-1153 support. |
+| Engineering | Match the compiler, submodule revisions, generated OpenZeppelin sources and code hashes to the [build inputs](Build.md). Verify the [optimizer settings](Build.md#compiler-checks-before-release) in the artifacts. Verify the compiler declarations in the adapted dependency or use a compatible upstream release. Confirm EIP-1153 support. |
 | Genesis operators | Reconcile identities, stake backing, seven Congress incumbents, the seated President, Senate roster, office administrators, reward funding and the end of the continuity cycle. Rehearse the two stages in separate blocks and [interrupted completion](Ethereum-Mainnet-Deployment.md#interrupted-broadcasts). |
 | Legal and membership | Choose the legacy or Justice profile for both stages. For Justice, supply the charter, terms, rights mask, independent rosters and procedures for notice and evidence. For legacy, verify the five civic reviewers and appoint the Identity Office clerk. |
 | Treasury | Check the Merit supply, recipient, actual token code, Ethereum USDC proxy and issuer powers. Confirm asset limits, available liquidity, collateral pricing, liquidation incentives and reserve funding. |

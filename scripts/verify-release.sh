@@ -31,8 +31,8 @@ else
   slither_version="$(slither --version 2>&1 | tail -n 1 | tr -d '\r')"
   crytic_version="$(crytic-compile --version 2>&1 | tail -n 1 | tr -d '\r')"
 fi
-if [[ "$forge_version" != "1.9.0" ]]; then
-  echo "Expected Forge 1.9.0, found $forge_version" >&2
+if [[ "$forge_version" != "1.11.0" ]]; then
+  echo "Expected Forge 1.11.0, found $forge_version" >&2
   exit 1
 fi
 if [[ "$slither_version" != "0.11.6" ]]; then
@@ -60,6 +60,7 @@ bash scripts/verify-constitution-source.sh
 "$python_command" scripts/check-docs.py
 forge fmt --check
 forge build --sizes
+"$python_command" scripts/check-compiler-settings.py
 forge test -vvv
 # The optimized 1,000-candidate stress fixture exceeds coverage instrumentation's test gas budget.
 # It remains mandatory above; coverage exercises the same count path with the 100-candidate fixture.
