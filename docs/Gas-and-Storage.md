@@ -17,10 +17,10 @@ For land and company approvals, the clerk and administrator submit separate tran
 | Appoint the Prime Minister | 359,724 |
 | Remove the Finance Minister | 269,668 |
 | Title transfer with both parties' signatures | 225,453 |
-| Register a title | 524,344 |
-| Clerk approval for registering that title | 176,231 |
-| Approve incorporation | 220,723 |
-| Clerk approval for that incorporation | 167,732 |
+| Register a title | 524,518 |
+| Clerk approval for registering that title | 176,405 |
+| Approve incorporation | 220,868 |
+| Clerk approval for that incorporation | 167,877 |
 | Record a private notice commitment | 45,737 |
 | Execute a temporary restriction | 511,033 |
 | Recover a wallet | 447,464 |
