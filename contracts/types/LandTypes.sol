@@ -87,6 +87,7 @@ library LandTypes {
         uint64 revision;
         uint64 createdAt;
         uint64 updatedAt;
+        uint64 reviewRevision;
     }
 
     struct TitleInput {

@@ -151,6 +151,12 @@ library GovernanceTypes {
         uint64 lastUpdatedAt;
     }
 
+    /// @dev For queued LegislationEnactment actions only. The timelock has validated the payload.
+    function isProtectedEnactment(ActionOrigin origin, bytes memory payload) internal pure returns (bool) {
+        if (origin != ActionOrigin.Referendum) return false;
+        return LegislationTypes.isConstitutionalTier(abi.decode(payload, (LegislationEnactmentPayload)).tier);
+    }
+
     /// @dev The router and timelock each enforce this allowlist independently.
     function isActionTypeSupported(ActionType actionType) internal pure returns (bool) {
         return actionType == ActionType.ModulePointerUpdate || actionType == ActionType.ModuleBundleUpdate

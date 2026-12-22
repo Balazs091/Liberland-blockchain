@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.9.0;
 
+import {IReviewedRegistry} from "./IRegistryApproval.sol";
 import {IKernelModule} from "./IKernelModule.sol";
 import {LandTypes} from "../types/LandTypes.sol";
 
 /// @title ILandRegistry
 /// @notice Stable fact registry interface for versioned parcels, titles, disputes, and encumbrances.
-interface ILandRegistry is IKernelModule {
+interface ILandRegistry is IKernelModule, IReviewedRegistry {
     error DisputeAlreadyRegistered(bytes32 disputeId);
     error DisputeNotFound(bytes32 disputeId);
     error EncumbranceAlreadyRegistered(bytes32 encumbranceId);

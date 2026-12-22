@@ -20,9 +20,9 @@ import {MembershipTypes} from "../types/MembershipTypes.sol";
 import {IdentityTypes} from "../types/IdentityTypes.sol";
 import {ExecutiveTypes} from "../types/ExecutiveTypes.sol";
 
-/// @notice Permissionless submission of exact, already approved justice decisions.
+/// @notice Anyone can submit a signed Justice decision for execution.
 /// @dev Signers attest service, access to evidence, hearing, reasons and eligibility for execution in recordHash.
-///      The protocol checks signatures and time limits; private evidence and proceedings stay off-chain.
+///      The notice commitment sets a lower bound for the notice date. Actual delivery and evidence stay off-chain.
 contract JusticeApp is IJusticeApp, KernelModule, EIP712 {
     bytes32 private constant _DECISION_TYPEHASH = keccak256(
         "Decision(uint8 action,bytes32 decisionId,bytes32 personId,bytes32 effectHash,bytes32 reasonHash,bytes32 recordHash,uint64 noticeAt,uint64 deadline,uint256 stateRevision)"
@@ -161,7 +161,7 @@ contract JusticeApp is IJusticeApp, KernelModule, EIP712 {
                 decision.noticeAt != 0 || effect.ageClass == IdentityTypes.AgeClass.Undefined
                     || effect.priorDecisionId != bytes32(0)
             ) revert InvalidEffect();
-            _verifyBody(JusticeTypes.Body.Admission, decision, digest, approvals.first);
+            _verifyBody(JusticeTypes.Body.Admission, decision, digest, approvals.first, bytes32(0));
             _verifyAdmissionOfficers(decision, effect, digest, approvals);
             _checkSignature(subject, effect.wallet, _destinationConsentDigest(digest), approvals.destination);
             bytes32[] memory signers = new bytes32[](approvals.first.length);
@@ -175,17 +175,18 @@ contract JusticeApp is IJusticeApp, KernelModule, EIP712 {
             if (effect.wallet != address(0) || effect.priorDecisionId != bytes32(0) || !_emptyAdmissionFields(effect)) {
                 revert InvalidEffect();
             }
-            _waitForNotice(decision.noticeAt, _NOTICE);
+            _waitForNotice(decision, _NOTICE);
             _requireUnprotected(subject);
-            _verifyBody(JusticeTypes.Body.Annulment, decision, digest, approvals.first);
-            _verifyBody(JusticeTypes.Body.AnnulmentReview, decision, digest, approvals.second);
+            _verifyBody(JusticeTypes.Body.Annulment, decision, digest, approvals.first, bytes32(0));
+            _verifyBody(JusticeTypes.Body.AnnulmentReview, decision, digest, approvals.second, bytes32(0));
             _decisions.consume(decision.decisionId);
             _decisions.recordAnnulment(subject, decision.decisionId);
             _identityWriter.executeAnnulment(subject);
         } else if (decision.action == JusticeTypes.Action.Recover) {
             if (effect.priorDecisionId != bytes32(0) || !_emptyAdmissionFields(effect)) revert InvalidEffect();
-            _waitForNotice(decision.noticeAt, _RECOVERY_NOTICE);
-            _verifyCouncilPanel(decision, digest, approvals);
+            _waitForNotice(decision, _RECOVERY_NOTICE);
+            _requireUnprotected(subject);
+            _verifyCouncilPanel(decision, digest, approvals, bytes32(0));
             _checkSignature(subject, effect.wallet, _destinationConsentDigest(digest), approvals.destination);
             _decisions.consume(decision.decisionId);
             // Recovery names the stable person, so moving their old active link cannot veto the decision.
@@ -196,7 +197,7 @@ contract JusticeApp is IJusticeApp, KernelModule, EIP712 {
                 decision.noticeAt != 0 || !_emptyAdmissionFields(effect) || effect.priorDecisionId != bytes32(0)
                     || effect.wallet != _identity.activeWalletOf(subject)
             ) revert InvalidEffect();
-            _verifyBody(JusticeTypes.Body.Admission, decision, digest, approvals.first);
+            _verifyBody(JusticeTypes.Body.Admission, decision, digest, approvals.first, bytes32(0));
             _checkSignature(subject, effect.wallet, _destinationConsentDigest(digest), approvals.destination);
             _decisions.consume(decision.decisionId);
             _identityWriter.executeAdulthood(subject);
@@ -204,8 +205,8 @@ contract JusticeApp is IJusticeApp, KernelModule, EIP712 {
             if (effect.wallet != address(0) || !_emptyAdmissionFields(effect) || effect.priorDecisionId == bytes32(0)) {
                 revert InvalidEffect();
             }
-            _verifyBody(JusticeTypes.Body.Annulment, decision, digest, approvals.first);
-            _verifyBody(JusticeTypes.Body.AnnulmentReview, decision, digest, approvals.second);
+            _verifyBody(JusticeTypes.Body.Annulment, decision, digest, approvals.first, bytes32(0));
+            _verifyBody(JusticeTypes.Body.AnnulmentReview, decision, digest, approvals.second, bytes32(0));
             _decisions.consume(decision.decisionId);
             _decisions.clearAnnulment(subject, effect.priorDecisionId);
             _identityWriter.executeCitizenshipRestoration(subject);
@@ -225,13 +226,8 @@ contract JusticeApp is IJusticeApp, KernelModule, EIP712 {
         if (action < JusticeTypes.Action.Restrict || action > JusticeTypes.Action.RevokeOrder) revert InvalidEffect();
         bytes32 digest = _validate(decision, keccak256(abi.encode(effect)), approvals.publicReasonURI);
         bytes32 subject = decision.personId;
-        (, IdentityTypes.CitizenshipStatus status,,) = _identity.getCitizenshipSummary(subject);
-        if (status != IdentityTypes.CitizenshipStatus.Citizen) revert InvalidEffect();
-        if (action == JusticeTypes.Action.Restrict || action == JusticeTypes.Action.RemoveMembership) {
-            _waitForNotice(decision.noticeAt, _NOTICE);
-            _requireUnprotected(subject);
-        }
-        _verifyCouncilPanel(decision, digest, approvals);
+        _checkMembershipSubject(decision);
+        _verifyCouncilPanel(decision, digest, approvals, bytes32(0));
         _decisions.consume(decision.decisionId);
         if (action == JusticeTypes.Action.Restrict) {
             if (
@@ -255,13 +251,25 @@ contract JusticeApp is IJusticeApp, KernelModule, EIP712 {
             } else if (action == JusticeTypes.Action.StayOrder) {
                 _membership.stayOrder(subject, effect.orderId, effect.revision, digest);
             } else if (action == JusticeTypes.Action.ResumeOrder) {
-                _requireUnprotected(subject);
                 _membership.resumeOrder(subject, effect.orderId, effect.revision, digest);
             } else {
                 _membership.revokeOrder(subject, effect.orderId, effect.revision, digest);
             }
         }
         _emitDecision(decision, approvals.publicReasonURI);
+    }
+
+    // Relief can clear an existing restriction after citizenship ends. It never grants citizenship.
+    function _checkMembershipSubject(JusticeTypes.Decision calldata decision) private view {
+        JusticeTypes.Action action = decision.action;
+        if (action == JusticeTypes.Action.Restrict || action == JusticeTypes.Action.RemoveMembership) {
+            _waitForNotice(decision, _NOTICE);
+        } else if (action != JusticeTypes.Action.ResumeOrder) {
+            return;
+        }
+        (, IdentityTypes.CitizenshipStatus status,,) = _identity.getCitizenshipSummary(decision.personId);
+        if (status != IdentityTypes.CitizenshipStatus.Citizen) revert InvalidEffect();
+        _requireUnprotected(decision.personId);
     }
 
     /// @inheritdoc IJusticeApp
@@ -271,9 +279,9 @@ contract JusticeApp is IJusticeApp, KernelModule, EIP712 {
         JusticeTypes.Approvals calldata approvals
     ) external {
         bytes32 digest = _validate(decision, keccak256(abi.encode(effect)), approvals.publicReasonURI);
-        _verifyCouncilPanel(decision, digest, approvals);
+        _verifyCouncilPanel(decision, digest, approvals, effect.beneficiary);
         if (decision.action == JusticeTypes.Action.Compensate) {
-            _waitForNotice(decision.noticeAt, _NOTICE);
+            _waitForNotice(decision, _NOTICE);
             _decisions.consumeAward(decision.decisionId);
             _compensation.award(
                 decision.decisionId,
@@ -319,26 +327,28 @@ contract JusticeApp is IJusticeApp, KernelModule, EIP712 {
     function _verifyCouncilPanel(
         JusticeTypes.Decision calldata decision,
         bytes32 digest,
-        JusticeTypes.Approvals calldata approvals
+        JusticeTypes.Approvals calldata approvals,
+        bytes32 beneficiary
     ) private view {
-        _verifyBody(JusticeTypes.Body.Council, decision, digest, approvals.first);
-        _verifyBody(JusticeTypes.Body.Panel, decision, digest, approvals.second);
+        _verifyBody(JusticeTypes.Body.Council, decision, digest, approvals.first, beneficiary);
+        _verifyBody(JusticeTypes.Body.Panel, decision, digest, approvals.second, beneficiary);
     }
 
     function _verifyBody(
         JusticeTypes.Body body,
         JusticeTypes.Decision calldata decision,
         bytes32 digest,
-        JusticeTypes.Signature[] calldata signatures
+        JusticeTypes.Signature[] calldata signatures,
+        bytes32 beneficiary
     ) private view {
         uint256 size = _bodySizes[uint8(body)];
         uint256 required = size / 2 + 1;
         if (signatures.length < required || signatures.length > size) revert InsufficientApproval(body, required);
-        bytes32 previous;
+        bytes32 previous = bytes32(0);
         for (uint256 i; i < signatures.length; ++i) {
             bytes32 member = signatures[i].personId;
             if (
-                member <= previous || member == decision.personId || !_belongs(body, member)
+                member <= previous || member == decision.personId || member == beneficiary || !_belongs(body, member)
                     || (decision.action == JusticeTypes.Action.Annul
                         && _decisions.admittedBy(decision.personId, member))
             ) revert InvalidApproval(member);
@@ -397,9 +407,14 @@ contract JusticeApp is IJusticeApp, KernelModule, EIP712 {
         return (_bodyMask[personId] & (uint8(1) << uint8(body))) != 0;
     }
 
-    function _waitForNotice(uint64 noticeAt, uint256 delay) private view {
-        uint256 earliest = uint256(noticeAt) + delay;
-        if (noticeAt == 0 || block.timestamp < earliest) revert NoticePending(earliest);
+    function _waitForNotice(JusticeTypes.Decision calldata decision, uint256 delay) private view {
+        // Fresh signatures after a roster change may use the same notice for an unchanged case and effect.
+        bytes32 commitment =
+            keccak256(abi.encode(decision.decisionId, decision.personId, decision.action, decision.effectHash));
+        uint64 recorded = _decisions.noticeRecordedAt(commitment);
+        if (recorded == 0 || decision.noticeAt < recorded) revert InvalidNotice();
+        uint256 earliest = uint256(decision.noticeAt) + delay;
+        if (block.timestamp < earliest) revert NoticePending(earliest);
     }
 
     function _emptyAdmissionFields(JusticeTypes.IdentityEffect calldata effect) private pure returns (bool) {

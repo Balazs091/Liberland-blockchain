@@ -55,12 +55,14 @@ outside the Justice profile. [Accepted decisions](IMPLEMENTATION-DECISIONS.md),
 
 | Component | Implemented responsibility | Limit |
 | --- | --- | --- |
-| [DecisionThresholds](../../contracts/libraries/DecisionThresholds.sol) | Overflow-safe strict-majority and two-thirds arithmetic; rejects support above denominator; zero denominator never passes | Chooses no quorum, eligible set, abstention rule or legal majority |
-| [DeterminationHash](../../contracts/libraries/DeterminationHash.sol) | Fixed EIP-712 struct commitment to matter, subject commitment, rules/type/effect/scoped state, issuer/writer, nonce, body epoch, roster revision, revision and stage | Caller must compose a chain/contract domain, validate typed payload and authenticate lawful approval |
-| [ReceiptConsumption](../../contracts/libraries/ReceiptConsumption.sol) | Canonical one-time marker for a nonzero full domain-separated digest | Supplies no authorisation, finality or stay check; new deployments do not inherit old consumed state |
+| [DecisionThresholds](../../test/helpers/DecisionThresholds.sol) | Overflow-safe strict-majority and two-thirds arithmetic; rejects support above denominator; zero denominator never passes | Chooses no quorum, eligible set, abstention rule or legal majority |
+| [DeterminationHash](../../test/helpers/DeterminationHash.sol) | Fixed EIP-712 struct commitment to matter, subject commitment, rules/type/effect/scoped state, issuer/writer, nonce, body epoch, roster revision, revision and stage | Caller must compose a chain/contract domain, validate typed payload and authenticate lawful approval |
+| [ReceiptConsumption](../../test/helpers/ReceiptConsumption.sol) | Canonical one-time marker for a nonzero full domain-separated digest | Supplies no authorisation, finality or stay check; new deployments do not inherit old consumed state |
 | [TimedRestrictionSet](../../contracts/libraries/TimedRestrictionSet.sol) | Indexed maximum-expiry set with arbitrary physical removal, explicit indefinite entries and cleanup-free current reads | Only already-effective OR-combined restrictions; no legal rights catalog, future activation or historical certification |
 
-These libraries were introduced as internal components. EIP-712 binds the struct to the chain and application.
+Only `TimedRestrictionSet` from this table runs in production. The other three libraries live with
+the test fixtures. The Justice app uses its own typed decision and the permanent `JusticeDecisions`
+ledger for replay protection. EIP-712 binds the struct to the chain and application.
 The application still needs an authenticated decision and a one-time consumption marker.
 [EIP-712 standard](https://eips.ethereum.org/EIPS/eip-712)
 

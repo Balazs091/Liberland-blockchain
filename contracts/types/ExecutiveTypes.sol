@@ -32,5 +32,8 @@ library ExecutiveTypes {
         uint64 termStart;
         uint64 termEnd;
         bool active;
+        // These fit in the term slot and survive a change of Prime Minister.
+        uint32 appointingSupport;
+        uint64 appointingMandate;
     }
 }

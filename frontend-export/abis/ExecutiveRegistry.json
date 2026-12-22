@@ -75,6 +75,16 @@
             "name": "active",
             "type": "bool",
             "internalType": "bool"
+          },
+          {
+            "name": "appointingSupport",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "appointingMandate",
+            "type": "uint64",
+            "internalType": "uint64"
           }
         ]
       }
@@ -193,6 +203,19 @@
         "name": "appointmentSupport",
         "type": "uint32",
         "internalType": "uint32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "primeMinisterMandate",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ],
     "stateMutability": "view"

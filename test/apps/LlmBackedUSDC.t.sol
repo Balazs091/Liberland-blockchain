@@ -356,8 +356,12 @@ contract LlmBackedUSDCTest is LlmBackedUSDCFixture {
     }
 
     function test_RiskParameterPolicy_RejectsEconomicallyInvalidBounds() public {
-        vm.expectRevert(abi.encodeWithSelector(LendingRiskParameterPolicy.InvalidMaxLtv.selector, uint16(0)));
-        new LendingRiskParameterPolicy(0, 4_000, 1_500, 1_500, 0);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LendingRiskParameterPolicy.InvalidLiquidationThreshold.selector, uint16(0), uint16(0)
+            )
+        );
+        new LendingRiskParameterPolicy(0, 0, 1_500, 1_500, 0);
 
         // Threshold must sit strictly above max LTV so a fresh max-LTV borrow is not already liquidatable.
         vm.expectRevert(
@@ -390,6 +394,92 @@ contract LlmBackedUSDCTest is LlmBackedUSDCFixture {
             )
         );
         new LendingRiskParameterPolicy(8_000, 9_000, 2_000, 1_500, 0);
+    }
+
+    function test_ZeroMaxLtvClosesDrawsWithoutConsultingTheOracleAndCanBeReplaced() public {
+        LendingRiskParameterPolicy closed = new LendingRiskParameterPolicy(0, 4_000, 1_500, 1_500, 0);
+        kernel.bootstrapSetModule(KernelModuleIds.LENDING_RISK_PARAMETER_POLICY, address(closed));
+        kernel.bootstrapSetModule(KernelModuleIds.LLM_USDC_PRICE_ORACLE_POLICY, address(treasury));
+        assertEq(lendingPool.maxBorrowable(BORROWER_PERSON_ID), 0);
+        vm.prank(BORROWER);
+        vm.expectRevert(IUSDCLendingPoolApp.BorrowingDisabled.selector);
+        lendingPool.borrow(1);
+
+        kernel.bootstrapSetModule(KernelModuleIds.LLM_USDC_PRICE_ORACLE_POLICY, address(oraclePolicy));
+        kernel.bootstrapSetModule(KernelModuleIds.LENDING_RISK_PARAMETER_POLICY, address(riskParameterPolicy));
+        assertEq(lendingPool.maxBorrowable(BORROWER_PERSON_ID), 1_500 * USDC_UNIT);
+        vm.prank(BORROWER);
+        lendingPool.borrow(1_500 * USDC_UNIT);
+        assertEq(lendingPool.currentDebtOf(BORROWER_PERSON_ID), 1_500 * USDC_UNIT);
+    }
+
+    function test_ZeroMaxLtvStillAllowsPledgingRepayingAndWithdrawing() public {
+        vm.prank(BORROWER);
+        lendingPool.borrow(1_000 * USDC_UNIT);
+        LendingRiskParameterPolicy closed = new LendingRiskParameterPolicy(0, 4_000, 1_500, 1_500, 0);
+        kernel.bootstrapSetModule(KernelModuleIds.LENDING_RISK_PARAMETER_POLICY, address(closed));
+        vm.prank(address(stakeAuthority));
+        stakeRegistry.increaseStake(BORROWER_PERSON_ID, 1_000 * ONE_LLM);
+
+        vm.startPrank(BORROWER);
+        vm.expectRevert(IUSDCLendingPoolApp.BorrowingDisabled.selector);
+        lendingPool.borrow(1);
+        lendingPool.pledgeStake(1_000 * ONE_LLM);
+        assertEq(stakeLienRegistry.lienedStakeOf(BORROWER_PERSON_ID), 6_000 * ONE_LLM);
+        assertEq(lendingPool.currentDebtOf(BORROWER_PERSON_ID), 1_000 * USDC_UNIT);
+        assertEq(usdc.balanceOf(BORROWER), 1_000 * USDC_UNIT);
+        usdc.approve(address(lendingPool), 1_000 * USDC_UNIT);
+        lendingPool.repay(1_000 * USDC_UNIT);
+        vm.expectPartialRevert(IUSDCLendingPoolApp.NoDebt.selector);
+        lendingPool.pledgeStake(1);
+        vm.stopPrank();
+        assertEq(stakeLienRegistry.loanBookOf(BORROWER_PERSON_ID), address(0));
+        assertEq(stakeLienRegistry.lienedStakeOf(BORROWER_PERSON_ID), 0);
+
+        vm.prank(LP);
+        lendingPool.withdraw(10_000 * USDC_UNIT, LP);
+        assertEq(usdc.balanceOf(LP), 10_000 * USDC_UNIT);
+    }
+
+    function test_ZeroMaxLtvStillAllowsLiquidationAndWriteOffWithoutTakingUnpledgedStake() public {
+        vm.prank(BORROWER);
+        lendingPool.borrow(1_250 * USDC_UNIT);
+        vm.prank(address(stakeAuthority));
+        stakeRegistry.increaseStake(BORROWER_PERSON_ID, 1_000 * ONE_LLM);
+        LendingRiskParameterPolicy closed = new LendingRiskParameterPolicy(0, 4_000, 1_500, 1_500, 0);
+        kernel.bootstrapSetModule(KernelModuleIds.LENDING_RISK_PARAMETER_POLICY, address(closed));
+        FixedLlmUsdcPriceOraclePolicy crash = new FixedLlmUsdcPriceOraclePolicy(address(usdc), 115_000);
+        kernel.bootstrapSetModule(KernelModuleIds.LLM_USDC_PRICE_ORACLE_POLICY, address(crash));
+
+        usdc.mint(LIQUIDATOR, 500 * USDC_UNIT);
+        vm.startPrank(LIQUIDATOR);
+        usdc.approve(address(lendingPool), 500 * USDC_UNIT);
+        (, uint256 seized) = lendingPool.liquidate(BORROWER_PERSON_ID, 500 * USDC_UNIT);
+        vm.stopPrank();
+        assertEq(seized, 5_000 * ONE_LLM);
+        assertEq(lendingPool.healthFactorOf(BORROWER_PERSON_ID), 0);
+        (uint256 writtenOff,,) = lendingPool.absorbBadDebt(BORROWER_PERSON_ID);
+        assertEq(writtenOff, 750 * USDC_UNIT);
+        assertEq(stakeRegistry.activeStakeOf(BORROWER_PERSON_ID), 6_000 * ONE_LLM);
+        assertEq(stakeLienRegistry.loanBookOf(BORROWER_PERSON_ID), address(0));
+    }
+
+    function test_PledgeRequiresTheActiveBorrowerAndAvailableStake() public {
+        vm.prank(BORROWER);
+        lendingPool.borrow(1_000 * USDC_UNIT);
+        vm.prank(LP);
+        vm.expectPartialRevert(IUSDCLendingPoolApp.WalletNotActive.selector);
+        lendingPool.pledgeStake(1);
+        vm.prank(LIQUIDATOR);
+        vm.expectPartialRevert(IUSDCLendingPoolApp.NoDebt.selector);
+        lendingPool.pledgeStake(1);
+        vm.startPrank(BORROWER);
+        vm.expectPartialRevert(IUSDCLendingPoolApp.InvalidAmount.selector);
+        lendingPool.pledgeStake(0);
+        vm.expectPartialRevert(IStakeLienRegistry.LienExceedsActiveStake.selector);
+        lendingPool.pledgeStake(1);
+        vm.stopPrank();
+        assertEq(stakeLienRegistry.lienedStakeOf(BORROWER_PERSON_ID), 5_000 * ONE_LLM);
     }
 
     function test_GovernanceRepointOfRiskPolicyRetunesLivePool() public {

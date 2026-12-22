@@ -164,17 +164,6 @@
   },
   {
     "type": "error",
-    "name": "InvalidMaxLtv",
-    "inputs": [
-      {
-        "name": "maxLtvBps",
-        "type": "uint16",
-        "internalType": "uint16"
-      }
-    ]
-  },
-  {
-    "type": "error",
     "name": "InvalidReserveFactor",
     "inputs": [
       {

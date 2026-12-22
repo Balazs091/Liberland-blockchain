@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.9.0;
 
-import {Test} from "forge-std/Test.sol";
+import {RegistryApprovalFixture} from "../helpers/RegistryApprovalFixture.sol";
 
 import {LandRegistryApp} from "../../contracts/apps/LandRegistryApp.sol";
 import {ConstitutionKernel} from "../../contracts/core/ConstitutionKernel.sol";
@@ -16,7 +16,7 @@ import {IdentityTypes} from "../../contracts/types/IdentityTypes.sol";
 import {LandTypes} from "../../contracts/types/LandTypes.sol";
 import {OfficeTypes} from "../../contracts/types/OfficeTypes.sol";
 
-contract LandRegistryInvariantHandler is Test {
+contract LandRegistryInvariantHandler is RegistryApprovalFixture {
     uint256 internal constant RECORD_SLOTS = 8;
 
     LandRegistryApp public immutable app;
@@ -58,6 +58,20 @@ contract LandRegistryInvariantHandler is Test {
         if (parcel.status != LandTypes.ParcelStatus.Draft) {
             return;
         }
+        _approveRecord(
+            app,
+            address(0xC1E),
+            parcelId,
+            abi.encodeCall(
+                app.activateParcel,
+                (
+                    parcelId,
+                    parcel.revision,
+                    _anchor(keccak256(abi.encode("invariant.land.activation", slot)), parcel.versionHash),
+                    keccak256(abi.encode("invariant.land.activation.tx", slot))
+                )
+            )
+        );
         try app.activateParcel(
             parcelId,
             parcel.revision,
@@ -79,6 +93,20 @@ contract LandRegistryInvariantHandler is Test {
             return;
         }
         uint64 revisionSalt = ++_revisionSalts[slot];
+        _approveRecord(
+            app,
+            address(0xC1E),
+            parcelId,
+            abi.encodeCall(
+                app.reviseParcel,
+                (
+                    parcelId,
+                    parcel.revision,
+                    _parcelInput(slot, revisionSalt, parcel.versionHash),
+                    keccak256(abi.encode("invariant.land.revision.tx", slot, revisionSalt))
+                )
+            )
+        );
         try app.reviseParcel(
             parcelId,
             parcel.revision,
@@ -107,6 +135,12 @@ contract LandRegistryInvariantHandler is Test {
             tenureType: LandTypes.TenureType.Freehold,
             leaseExpiresAt: 0
         });
+        _approveRecord(
+            app,
+            address(0xC1E),
+            parcelId,
+            abi.encodeCall(app.registerTitle, (titleId, input, keccak256(abi.encode("invariant.land.title.tx", slot))))
+        );
         try app.registerTitle(titleId, input, keccak256(abi.encode("invariant.land.title.tx", slot))) {} catch {}
     }
 
@@ -129,6 +163,14 @@ contract LandRegistryInvariantHandler is Test {
             anchor: _anchor(keccak256(abi.encode("invariant.encumbrance", slot)), title.versionHash),
             validUntil: 0
         });
+        _approveRecord(
+            app,
+            address(0xC1E),
+            title.parcelId,
+            abi.encodeCall(
+                app.registerEncumbrance, (encumbranceId, input, keccak256(abi.encode("invariant.encumbrance.tx", slot)))
+            )
+        );
         try app.registerEncumbrance(encumbranceId, input, keccak256(abi.encode("invariant.encumbrance.tx", slot))) {}
             catch {}
     }
@@ -141,6 +183,21 @@ contract LandRegistryInvariantHandler is Test {
         if (encumbrance.status != LandTypes.EncumbranceStatus.Active) {
             return;
         }
+        _approveRecord(
+            app,
+            address(0xC1E),
+            encumbrance.parcelId,
+            abi.encodeCall(
+                app.releaseEncumbrance,
+                (
+                    encumbranceId,
+                    _anchor(
+                        keccak256(abi.encode("invariant.encumbrance.release", slot)), encumbrance.anchor.contentHash
+                    ),
+                    keccak256(abi.encode("invariant.encumbrance.release.tx", slot))
+                )
+            )
+        );
         try app.releaseEncumbrance(
             encumbranceId,
             _anchor(keccak256(abi.encode("invariant.encumbrance.release", slot)), encumbrance.anchor.contentHash),
@@ -197,7 +254,7 @@ contract LandRegistryInvariantHandler is Test {
 
 /// @title LandRegistryInvariantTest
 /// @notice Stateful coverage for version provenance, active-title uniqueness, and encumbrance lock accounting.
-contract LandRegistryInvariantTest is Test {
+contract LandRegistryInvariantTest is RegistryApprovalFixture {
     uint256 internal constant RECORD_SLOTS = 8;
     bytes32 internal constant LAND_OFFICE_ID = keccak256("office.land.invariant");
     bytes32 internal constant HOLDER_PERSON_ID = keccak256("person.land.invariant-holder");
@@ -255,7 +312,10 @@ contract LandRegistryInvariantTest is Test {
             })
         );
         identityRegistry.setWalletLink(HOLDER_PERSON_ID, address(handler), IdentityTypes.WalletLinkStatus.Active);
+        _registerOfficer(identityRegistry, address(0xC1E));
+        officeRegistry.setClerkStatus(LAND_OFFICE_ID, address(0xC1E), true);
         kernel.disableBootstrapAuthority();
+        skip(1);
 
         targetContract(address(handler));
     }

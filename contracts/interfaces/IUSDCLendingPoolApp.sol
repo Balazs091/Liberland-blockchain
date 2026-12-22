@@ -4,7 +4,7 @@ pragma solidity 0.9.0;
 import {LendingTypes} from "../types/LendingTypes.sol";
 
 /// @title IUSDCLendingPoolApp
-/// @notice USDC lending app backed by active LLM stake above the retained citizenship floor.
+/// @notice USDC lending pool backed by pledged LLM stake above the protected and retained floors.
 interface IUSDCLendingPoolApp {
     error BorrowCapExceeded(uint256 requestedTotalBorrows, uint256 borrowCap);
     error BorrowExceedsPerPersonCap(bytes32 personId, uint256 requestedDebt, uint256 perPersonCap);
@@ -30,6 +30,7 @@ interface IUSDCLendingPoolApp {
     error ZeroShares();
     error ShareLimitViolated(uint256 actualShares, uint256 limit);
     error RetiredLendingPool();
+    error BorrowingDisabled();
     error ForeignLoanBook(bytes32 personId, address pool);
 
     event USDCDeposited(address indexed supplier, address indexed receiver, uint256 assets, uint256 shares);
@@ -110,14 +111,15 @@ interface IUSDCLendingPoolApp {
     function currentDebtOf(bytes32 personId) external view returns (uint256 amount);
 
     /// @notice Returns the maximum additional USDC that a person identifier can borrow now.
-    /// @dev Includes pending interest/reserves and scaled-debt rounding. Returns zero for ineligible people,
-    ///      retired/unpaired pools, noncanonical immutable registry bindings, or collateral owned by another loan book.
-    ///      This is a same-state quote, not a guarantee against intervening transactions or elapsed time.
+    /// @dev Includes pending interest, reserves and scaled-debt rounding. Quotes zero when borrowing is disabled,
+    ///      the borrower is ineligible, the pool or its registries are no longer current, or another pool owns
+    ///      the loan. The quote can change with elapsed time or intervening transactions.
     /// @param personId The canonical person identifier.
     /// @return amount The additional borrow amount available.
     function maxBorrowable(bytes32 personId) external view returns (uint256 amount);
 
     /// @notice Returns the liquidation health factor scaled by 1e18.
+    /// @dev Only pledged stake above both protected and retained floors counts, including after pool replacement.
     /// @param personId The canonical person identifier.
     /// @return healthFactor The health factor, or max uint when no debt exists.
     function healthFactorOf(bytes32 personId) external view returns (uint256 healthFactor);
@@ -145,9 +147,17 @@ interface IUSDCLendingPoolApp {
         external
         returns (uint256 shares);
 
-    /// @notice Borrows only through the current jointly authorized pool against unencumbered or its own collateral.
+    /// @notice Borrows from the current pool and pledges all active stake above the protected and retained floors.
+    /// @dev Each draw includes any new surplus stake. A zero maximum loan-to-value disables draws.
     /// @param amount The USDC amount to borrow.
     function borrow(uint256 amount) external;
+
+    /// @notice Pledges additional active stake to the caller's existing loan without increasing debt.
+    /// @dev Only the borrower's active wallet may pledge, even when draws are disabled. The pool must still be
+    ///      current. Adding stake alone does not increase collateral. Pledged stake remains locked until the
+    ///      loan closes or the stake is seized.
+    /// @param amount Additional active LLM stake to pledge, in the token's smallest units.
+    function pledgeStake(uint256 amount) external;
 
     /// @notice Repays the caller's USDC debt.
     /// @param amount The maximum USDC amount to repay.
@@ -160,7 +170,7 @@ interface IUSDCLendingPoolApp {
     /// @return repaidAmount The actual amount repaid.
     function repayFor(bytes32 personId, uint256 amount) external returns (uint256 repaidAmount);
 
-    /// @notice Repays unsafe debt and credits the seized active stake to the liquidator's person ID.
+    /// @notice Repays unsafe debt and credits the seized pledged stake to the liquidator's person ID.
     /// @param borrowerPersonId The borrower person identifier to liquidate.
     /// @param repayAmount The maximum USDC debt amount to repay.
     /// @return repaidAmount The actual USDC repaid.
@@ -170,8 +180,8 @@ interface IUSDCLendingPoolApp {
         returns (uint256 repaidAmount, uint256 seizedStake);
 
     /// @notice Writes off residual debt when recoverable collateral cannot fund the smallest effective liquidation.
-    /// @dev Protected stake, the retained floor and rounding dust cannot fund liquidation. A retired pool can
-    ///      recover at most its remaining lien. Later unpledged stake does not block closure.
+    /// @dev Protected stake, the retained floor and rounding dust cannot fund liquidation. Both current and
+    ///      retired pools can recover at most their remaining lien. Unpledged stake does not block closure.
     ///      Reserves absorb losses first. Any shortfall lowers the value of LP shares. A treasury transfer
     ///      to replenish the pool requires separate approval.
     /// @param borrowerPersonId The borrower person identifier to write off.

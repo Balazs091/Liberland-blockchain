@@ -211,12 +211,10 @@ contract ActionTimelock is IActionTimelock {
             revert ActionNotFound(actionId);
         }
 
-        GovernanceTypes.ActionState currentState = _deriveState(actionRecord);
-        if (currentState != GovernanceTypes.ActionState.Expired) {
-            if (currentState != GovernanceTypes.ActionState.Queued) {
-                revert ActionAlreadyFinalized(actionId, currentState);
-            }
-
+        if (actionRecord.state != GovernanceTypes.ActionState.Queued) {
+            revert ActionAlreadyFinalized(actionId, actionRecord.state);
+        }
+        if (_deriveState(actionRecord) != GovernanceTypes.ActionState.Expired) {
             revert ActionNotExpired(actionId, actionRecord.expiresAt);
         }
 
@@ -725,7 +723,12 @@ contract ActionTimelock is IActionTimelock {
     }
 
     function _senateCancellationPending(bytes32 actionId) private view returns (bool pending, uint64 deadline) {
-        if (_isExactModulePointerUpdate(actionId, KernelModuleIds.SENATE_APP)) {
+        GovernanceTypes.ActionRecord storage actionRecord = _actions[actionId];
+        if (
+            _isExactModulePointerUpdate(actionId, KernelModuleIds.SENATE_APP)
+                || (actionRecord.actionType == GovernanceTypes.ActionType.LegislationEnactment
+                    && GovernanceTypes.isProtectedEnactment(actionRecord.origin, actionRecord.payload))
+        ) {
             return (false, 0);
         }
 

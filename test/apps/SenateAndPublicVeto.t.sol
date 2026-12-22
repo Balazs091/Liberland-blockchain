@@ -138,7 +138,6 @@ contract SenateAndPublicVetoTest is Test {
     MockModule internal replacementModule;
     MockModule internal identityAuthority;
     MockModule internal stakeAuthority;
-    MockModule internal legislationAuthority;
     IdentityRegistry internal identityRegistry;
     StakeRegistry internal stakeRegistry;
     LegislationRegistry internal legislationRegistry;
@@ -196,6 +195,113 @@ contract SenateAndPublicVetoTest is Test {
         assertEq(result.supportSnapshot, supporters);
         assertEq(result.requiredSupportSnapshot, required);
         assertEq(result.canceled, supporters >= required);
+    }
+
+    function test_CancellationCountsVotesAtDeadlineDespiteLaterTransfersAndPolicyChange() public {
+        bytes32 id = _queueModuleUpdate();
+        vm.prank(WALLET_ONE);
+        senateApp.supportActionCancellation(id, 0);
+        vm.prank(WALLET_THREE);
+        senateApp.supportActionCancellation(id, 1);
+
+        uint64 deadline = senateApp.getActionCancellationRecord(id).deadline;
+        vm.warp(deadline);
+        vm.prank(WALLET_ONE);
+        senateApp.transferMySeat(0, WALLET_TWO);
+        vm.prank(WALLET_THREE);
+        senateApp.vacateMySeat(1);
+        vm.warp(deadline + 1 hours);
+        vm.prank(WALLET_TWO);
+        senateApp.transferMySeat(0, WALLET_FOUR);
+        SenatePowersPolicy successor = new SenatePowersPolicy(3, DISBURSEMENT_SUSPENSION_PERIOD);
+        vm.prank(address(timelock));
+        kernel.governanceUpdateModule(KernelModuleIds.SENATE_POWERS_POLICY, address(successor));
+
+        assertEq(senateApp.requiredSupport(), 3);
+        assertEq(senateApp.actionCancellationSupportCount(id), 2);
+        assertTrue(senateApp.getActionCancellationSupport(id, 0).supported);
+        senateApp.finalizeActionCancellation(id);
+        SenateTypes.ActionCancellationRecord memory result = senateApp.getActionCancellationRecord(id);
+        assertEq(result.supportSnapshot, 2);
+        assertEq(result.requiredSupportSnapshot, 2);
+        assertTrue(result.canceled);
+    }
+
+    function test_CancellationVacanciesAtOrAfterDeadlineCannotLowerMajority() public {
+        _deployFoundation();
+        _registerDefaultCitizens();
+        _seedInitialSenateSeats();
+        senateApp.bootstrapAssignSeat(2, WALLET_TWO);
+        senateApp.bootstrapAssignSeat(3, WALLET_FOUR);
+        router.disableBootstrapAuthority();
+        kernel.disableBootstrapAuthority();
+        bytes32 id = _queueModuleUpdate();
+        vm.prank(WALLET_ONE);
+        senateApp.supportActionCancellation(id, 0);
+        vm.prank(WALLET_THREE);
+        senateApp.supportActionCancellation(id, 1);
+
+        uint64 deadline = senateApp.getActionCancellationRecord(id).deadline;
+        vm.warp(deadline);
+        vm.prank(WALLET_TWO);
+        senateApp.vacateMySeat(2);
+        vm.warp(deadline + 1);
+        vm.prank(WALLET_FOUR);
+        senateApp.vacateMySeat(3);
+
+        assertEq(senateApp.requiredSupport(), 2);
+        assertEq(senateSeatRegistry.occupiedSeatCountBefore(deadline), 4);
+        senateApp.finalizeActionCancellation(id);
+        SenateTypes.ActionCancellationRecord memory result = senateApp.getActionCancellationRecord(id);
+        assertEq(result.supportSnapshot, 2);
+        assertEq(result.requiredSupportSnapshot, 3);
+        assertFalse(result.canceled);
+        assertTrue(timelock.isActionExecutable(id));
+    }
+
+    function test_VetoVoteLostBeforeDeadlineCannotBeRestoredByReacquiringSeat() public {
+        vm.prank(WALLET_ONE);
+        senateApp.supportReferendumVeto(ACTIVE_REFERENDUM_ID, 0);
+        vm.prank(WALLET_THREE);
+        senateApp.supportReferendumVeto(ACTIVE_REFERENDUM_ID, 1);
+
+        uint64 deadline = senateApp.getReferendumVetoRecord(ACTIVE_REFERENDUM_ID).deadline;
+        vm.warp(deadline - 1);
+        vm.prank(WALLET_ONE);
+        senateApp.transferMySeat(0, WALLET_TWO);
+        vm.warp(deadline);
+        vm.prank(WALLET_TWO);
+        senateApp.transferMySeat(0, WALLET_ONE);
+        vm.prank(WALLET_THREE);
+        senateApp.vacateMySeat(1);
+
+        assertFalse(senateApp.getReferendumVetoSupport(ACTIVE_REFERENDUM_ID, 0).supported);
+        assertTrue(senateApp.getReferendumVetoSupport(ACTIVE_REFERENDUM_ID, 1).supported);
+        assertEq(senateApp.referendumVetoSupportCount(ACTIVE_REFERENDUM_ID), 1);
+        senateApp.finalizeReferendumVeto(ACTIVE_REFERENDUM_ID);
+        assertEq(senateApp.getReferendumVetoRecord(ACTIVE_REFERENDUM_ID).supportSnapshot, 1);
+        assertFalse(senateApp.getReferendumVetoRecord(ACTIVE_REFERENDUM_ID).vetoed);
+    }
+
+    function test_SubLegalRepealRetainsVoteAfterSuccessionAtDeadline() public {
+        vm.startPrank(WALLET_ONE);
+        senateApp.nominateSuccessor(0, WALLET_TWO);
+        senateApp.supportSubLegalMeasureRepeal(SUB_LEGAL_MEASURE_ID, 0);
+        vm.stopPrank();
+        vm.prank(WALLET_THREE);
+        senateApp.supportSubLegalMeasureRepeal(SUB_LEGAL_MEASURE_ID, 1);
+
+        uint64 deadline = senateApp.getSubLegalMeasureRepealRecord(SUB_LEGAL_MEASURE_ID).deadline;
+        vm.warp(deadline);
+        vm.prank(WALLET_ONE);
+        senateApp.vacateMySeat(0);
+        vm.prank(WALLET_TWO);
+        senateApp.claimSeatBySuccession(0);
+
+        assertTrue(senateApp.getSubLegalMeasureRepealSupport(SUB_LEGAL_MEASURE_ID, 0).supported);
+        assertEq(senateApp.subLegalMeasureRepealSupportCount(SUB_LEGAL_MEASURE_ID), 2);
+        senateApp.finalizeSubLegalMeasureRepeal(SUB_LEGAL_MEASURE_ID);
+        assertTrue(senateApp.getSubLegalMeasureRepealRecord(SUB_LEGAL_MEASURE_ID).repealed);
     }
 
     function test_CurrentSeatHolderCanClearAndReplaceSuccessor() public {
@@ -573,8 +679,33 @@ contract SenateAndPublicVetoTest is Test {
         assertEq(cancellationRecord.supportSnapshot, 2);
     }
 
+    function test_SenateCannotCancelOrDelayApprovedConstitutionalEnactment() public {
+        bytes32 id = _queueLegislationEnactment(LegislationTypes.LegislationTier.ConstitutionalOrInternationalTreaty);
+        vm.expectRevert(abi.encodeWithSelector(ISenateApp.SenateProcessNotAllowed.selector, id));
+        vm.prank(WALLET_ONE);
+        senateApp.supportActionCancellation(id, 0);
+        vm.expectRevert(
+            abi.encodeWithSelector(IGovernanceRouter.UnauthorizedGovernanceOrigin.selector, address(senateApp))
+        );
+        vm.prank(address(senateApp));
+        router.cancelAction(id);
+
+        // A replacement Senate app cannot delay enactment by returning a pending vote.
+        SenateTypes.ActionCancellationRecord memory pending;
+        pending.actionId = id;
+        pending.deadline = timelock.getAction(id).earliestExecutionTime;
+        pending.exists = true;
+        vm.mockCall(
+            address(senateApp), abi.encodeCall(ISenateApp.getActionCancellationRecord, (id)), abi.encode(pending)
+        );
+        vm.warp(pending.deadline);
+        assertTrue(timelock.isActionExecutable(id));
+        timelock.executeAction(id);
+        assertTrue(legislationRegistry.getLegislationRecord(PENDING_MEASURE_ID).active);
+    }
+
     function test_SenateCancellation_CanCancelQueuedLegislationEnactment() public {
-        bytes32 actionId = _queueLegislationEnactment();
+        bytes32 actionId = _queueLegislationEnactment(LegislationTypes.LegislationTier.Law);
 
         vm.prank(WALLET_ONE);
         senateApp.supportActionCancellation(actionId, 0);
@@ -1117,7 +1248,6 @@ contract SenateAndPublicVetoTest is Test {
         replacementModule = new MockModule(keccak256("replacement"));
         identityAuthority = new MockModule(keccak256("identity-authority"));
         stakeAuthority = new MockModule(keccak256("stake-authority"));
-        legislationAuthority = new MockModule(keccak256("legislation-authority"));
 
         kernel.bootstrapSetModule(KernelModuleIds.GOVERNANCE_ROUTER, address(router));
         kernel.bootstrapSetModule(KernelModuleIds.ACTION_TIMELOCK, address(timelock));
@@ -1125,7 +1255,7 @@ contract SenateAndPublicVetoTest is Test {
         kernel.bootstrapSetModule(KernelModuleIds.IDENTITY_REGISTRY_AUTHORITY, address(identityAuthority));
         kernel.bootstrapSetModule(KernelModuleIds.STAKE_REGISTRY_AUTHORITY, address(stakeAuthority));
         kernel.bootstrapSetModule(KernelModuleIds.LLM_STAKING_VAULT, address(stakeAuthority));
-        kernel.bootstrapSetModule(KernelModuleIds.LEGISLATION_REGISTRY_AUTHORITY, address(legislationAuthority));
+        kernel.bootstrapSetModule(KernelModuleIds.LEGISLATION_REGISTRY_AUTHORITY, address(timelock));
 
         identityRegistry = new IdentityRegistry(address(kernel));
         stakeRegistry = new StakeRegistry(address(kernel));
@@ -1242,10 +1372,10 @@ contract SenateAndPublicVetoTest is Test {
         senateApp.finalizeActionCancellation(actionId);
     }
 
-    function _queueLegislationEnactment() internal returns (bytes32 actionId) {
+    function _queueLegislationEnactment(LegislationTypes.LegislationTier tier) internal returns (bytes32 actionId) {
         GovernanceTypes.LegislationEnactmentPayload memory payload = GovernanceTypes.LegislationEnactmentPayload({
             measureId: PENDING_MEASURE_ID,
-            tier: LegislationTypes.LegislationTier.Law,
+            tier: tier,
             textHash: keccak256("pending-law"),
             proposerReference: PERSON_ONE_ID,
             enactedByReferendumId: keccak256("pending-referendum"),
@@ -1293,7 +1423,7 @@ contract SenateAndPublicVetoTest is Test {
     }
 
     function _enactMeasure(bytes32 measureId, LegislationTypes.LegislationTier tier) internal {
-        vm.prank(address(legislationAuthority));
+        vm.prank(address(timelock));
         legislationRegistry.recordEnactment(
             measureId,
             LegislationTypes.LegislationRecordInput({

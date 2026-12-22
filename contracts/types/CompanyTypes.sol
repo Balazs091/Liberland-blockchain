@@ -55,6 +55,7 @@ library CompanyTypes {
         uint64 submittedAt;
         uint64 approvedAt;
         uint64 updatedAt;
+        uint64 reviewRevision;
     }
 
     struct DirectorRecord {

@@ -58,12 +58,13 @@ interface ILLMStakingVault is IKernelModule {
     /// @notice Pulls the caller's LLM and credits stake to a person identifier.
     function stakeFor(bytes32 personId, uint256 amount) external;
 
-    /// @notice Credits already-funded backing during the one-time setup phase.
+    /// @notice Credits stake from the vault's unallocated LLM balance.
+    /// @dev Only the active setup authority or the registered stake authority can call this function.
     function creditBackedStake(bytes32 personId, uint256 amount) external;
 
-    /// @notice Unstakes the caller's current person identifier and pays the caller.
+    /// @notice Releases the allowed portion of the caller's stake and pays their active wallet.
     function unstake() external returns (uint256 releasedAmount, uint64 welfareUntil);
 
-    /// @notice Demo/integration gateway path that always pays the supplied active wallet.
+    /// @notice Lets the registered gateway trigger a withdrawal payable only to the supplied active wallet.
     function unstakeFor(address wallet) external returns (uint256 releasedAmount, uint64 welfareUntil);
 }

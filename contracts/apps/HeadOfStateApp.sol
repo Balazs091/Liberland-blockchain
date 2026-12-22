@@ -199,16 +199,14 @@ contract HeadOfStateApp is IHeadOfStateApp {
 
     /// @inheritdoc IHeadOfStateApp
     function resignPresident() external {
-        if (!_isActiveWalletForPerson(msg.sender, _presidentRegistry.currentPresidentPersonId())) {
-            revert NotPresident(msg.sender);
-        }
+        _requireSittingPresident(msg.sender);
 
         uint64 currentTimestamp = uint64(block.timestamp);
         emit PresidentResigned(msg.sender, currentTimestamp);
 
-        bytes32 successorPersonId = _presidentRegistry.vicePresidentPersonId(0);
+        bytes32 successorPersonId = _presidentRegistry.seniorVicePresidentPersonId();
         address firstVicePresident = _identityRegistry().activeWalletOf(successorPersonId);
-        // Only the Vice President in slot zero can succeed, and only with an active wallet and a Senate seat.
+        // The senior deputy still needs an active wallet and a Senate seat.
         if (firstVicePresident != address(0) && _senateSeatRegistry.isActiveSeatHolderPerson(successorPersonId)) {
             // Succession preserves the original term dates (Art VI §2.5). setPresident clears both deputy slots.
             uint64 remainingTermStart = _presidentRegistry.termStart();

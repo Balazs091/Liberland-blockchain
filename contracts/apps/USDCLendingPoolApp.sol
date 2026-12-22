@@ -23,7 +23,7 @@ import {IdentityTypes} from "../types/IdentityTypes.sol";
 import {LendingTypes} from "../types/LendingTypes.sol";
 
 /// @title USDCLendingPoolApp
-/// @notice USDC lending app backed by active LLM stake above the retained citizenship floor.
+/// @notice USDC lending pool backed by pledged LLM stake above the protected and retained floors.
 contract USDCLendingPoolApp is ERC20, ReentrancyGuardTransient, IUSDCLendingPoolApp {
     using SafeERC20 for IERC20;
 
@@ -224,6 +224,8 @@ contract USDCLendingPoolApp is ERC20, ReentrancyGuardTransient, IUSDCLendingPool
     /// @inheritdoc IUSDCLendingPoolApp
     function maxBorrowable(bytes32 personId) external view returns (uint256 amount) {
         if (!_isCurrentLoanOrigin()) return 0;
+        ILendingRiskParameterPolicy.RiskParameters memory riskParams = _riskParameters();
+        if (riskParams.maxLtvBps == 0) return 0;
         address loanBook = _stakeLienRegistry.loanBookOf(personId);
         if (loanBook != address(0) && loanBook != address(this)) return 0;
         address wallet = _identityRegistry.activeWalletOf(personId);
@@ -231,7 +233,6 @@ contract USDCLendingPoolApp is ERC20, ReentrancyGuardTransient, IUSDCLendingPool
             return 0;
         }
 
-        ILendingRiskParameterPolicy.RiskParameters memory riskParams = _riskParameters();
         uint256 maxDebt = _maxDebt(_surplusStake(personId), riskParams.maxLtvBps);
         if (riskParams.maxDebtPerPerson != 0) {
             maxDebt = Math.min(maxDebt, riskParams.maxDebtPerPerson);
@@ -349,6 +350,8 @@ contract USDCLendingPoolApp is ERC20, ReentrancyGuardTransient, IUSDCLendingPool
     function borrow(uint256 amount) external nonReentrant {
         _requireAmount(amount);
         if (!_isCurrentLoanOrigin()) revert RetiredLendingPool();
+        ILendingRiskParameterPolicy.RiskParameters memory riskParams = _riskParameters();
+        if (riskParams.maxLtvBps == 0) revert BorrowingDisabled();
         _accrueInterest();
 
         bytes32 personId = _requireActivePerson(msg.sender);
@@ -358,8 +361,6 @@ contract USDCLendingPoolApp is ERC20, ReentrancyGuardTransient, IUSDCLendingPool
         }
         uint256 lienedStake = _surplusStake(personId);
 
-        // Use the same policy values for the LTV limit and the borrower's debt cap.
-        ILendingRiskParameterPolicy.RiskParameters memory riskParams = _riskParameters();
         uint256 scaledDebtIncrease = Math.mulDiv(amount, RAY, _borrowIndex, Math.Rounding.Ceil);
         uint256 newScaledDebt = _accountScaledDebt[personId] + scaledDebtIncrease;
         uint256 newDebt = _debtAtIndex(newScaledDebt, _borrowIndex);
@@ -392,6 +393,17 @@ contract USDCLendingPoolApp is ERC20, ReentrancyGuardTransient, IUSDCLendingPool
         _checkpointAccrualConfiguration(true);
 
         emit USDCBorrowed(msg.sender, personId, amount, newDebt, lienedStake, uint64(block.timestamp));
+    }
+
+    /// @inheritdoc IUSDCLendingPoolApp
+    function pledgeStake(uint256 amount) external nonReentrant {
+        _requireAmount(amount);
+        if (!_isCurrentLoanOrigin()) revert RetiredLendingPool();
+        bytes32 personId = _requireActivePerson(msg.sender);
+        if (_accountScaledDebt[personId] == 0) revert NoDebt(personId);
+        address owner = _stakeLienRegistry.loanBookOf(personId);
+        if (owner != address(this)) revert ForeignLoanBook(personId, owner);
+        _stakeLienRegistry.increaseLien(personId, amount);
     }
 
     /// @inheritdoc IUSDCLendingPoolApp
@@ -786,11 +798,9 @@ contract USDCLendingPoolApp is ERC20, ReentrancyGuardTransient, IUSDCLendingPool
         return activeStake > retainedStake ? activeStake - retainedStake : 0;
     }
 
-    /// @dev Current loans retain the existing all-active-surplus model. Retirement cannot acquire rights over later
-    ///      unpledged stake: health, liquidation, and bad-debt closure share the same remaining-lien bound.
+    /// @dev Replacing the pool must not change which stake secures a loan.
     function _positionCollateral(bytes32 personId) private view returns (uint256 amount) {
-        amount = _surplusStake(personId);
-        if (!_isCurrentLoanOrigin()) amount = Math.min(amount, _stakeLienRegistry.lienedStakeOf(personId));
+        return Math.min(_surplusStake(personId), _stakeLienRegistry.lienedStakeOf(personId));
     }
 
     function _syncLienTo(bytes32 personId, uint256 targetLien) private {
@@ -809,9 +819,7 @@ contract USDCLendingPoolApp is ERC20, ReentrancyGuardTransient, IUSDCLendingPool
         uint256 seizableStake,
         uint256 remainingDebt
     ) private {
-        uint256 targetLien = remainingDebt == 0
-            ? 0
-            : Math.min(_stakeLienRegistry.lienedStakeOf(personId), seizableStake - seizedStake);
+        uint256 targetLien = remainingDebt == 0 ? 0 : seizableStake - seizedStake;
         _stakeLienRegistry.settleLiquidation(personId, recipientPersonId, seizedStake, targetLien, remainingDebt == 0);
     }
 

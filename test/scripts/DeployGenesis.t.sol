@@ -50,11 +50,6 @@ contract DeployGenesisHarness is Deploy {
         return (_llmTokenAddress, _usdcTokenAddress);
     }
 
-    function deployForTest() external {
-        _prepareForTest();
-        _completeForTest();
-    }
-
     function prepareJusticeForTest() external {
         _loadJusticeSettings();
         _prepareForTest();
@@ -70,8 +65,8 @@ contract DeployGenesisHarness is Deploy {
 
         _financeOfficeAdmin = address(0xF1A0);
         _identityOfficeAdmin = address(0x1D);
-        _landOfficeAdmin = address(0x1A2D);
-        _companyRegistryOfficeAdmin = address(0xC0);
+        _landOfficeAdmin = address(0xD00D);
+        _companyRegistryOfficeAdmin = address(0xF1F7);
         _civicReviewers = [address(0xA001), address(0xA002), address(0xA003), address(0xA004), address(0xA005)];
 
         // Genesis requires a deployed LLM token and a treasury spending asset.
@@ -106,12 +101,33 @@ contract DeployGenesisHarness is Deploy {
         vm.roll(block.number + 1);
         _loadGenesisCompletionState(address(_kernel));
         if (_justiceEnabled) _assertJusticeGenesis();
+        _finishGenesis(_readSeededCitizens());
+    }
+
+    function beginInterruptedGenesis() external {
+        _prepareForTest();
+        vm.roll(block.number + 1);
+        _loadGenesisCompletionState(address(_kernel));
         _seedGenesisCongressTerm(_readSeededCitizens());
-        _activateStandingCongressAuthority();
-        _activateStandingReferendumAuthority();
-        if (_justiceEnabled) _activateStandingJusticeAuthority();
+        _kernel.bootstrapSetModule(KernelModuleIds.CONGRESS_CANDIDATE_REGISTRY_AUTHORITY, address(_congressElectionApp));
+    }
+
+    function sealAndRetireFirstAuthority() external {
+        _kernel.bootstrapSetModule(KernelModuleIds.REFERENDUM_REGISTRY_AUTHORITY, address(_referendumApp));
         _assertReadyForBootstrapDisable();
-        _sealAndDisableBootstrap();
+        _initialSetupAuthority.seal();
+        _officeExecutor.disableBootstrapAuthority();
+    }
+
+    function validatePresidentForTest() external {
+        GenesisCitizen[] memory citizens = _readSeededCitizens();
+        citizens[0] = citizens[1];
+        _seedGenesisPresident(citizens);
+    }
+
+    function resumeGenesisForTest() external {
+        _loadGenesisCompletionState(address(_kernel));
+        _finishGenesis(_readSeededCitizens());
     }
 
     function assertCivicReviewTopology() external view {
@@ -275,6 +291,13 @@ contract DeployGenesisTest is Test {
         harness.validateLlmTokenForTest(address(wrongCapToken));
     }
 
+    function test_ProductionValidationRejectsMatchingMetadataWithDifferentRuntime() public {
+        DeployGenesisHarness harness = new DeployGenesisHarness();
+        ConfigurableCapLlmToken lookalike = new ConfigurableCapLlmToken(70_000_000e18);
+        vm.expectRevert("unexpected Merit runtime");
+        harness.validateLlmTokenForTest(address(lookalike));
+    }
+
     function test_ProductionValidationRejectsWrongUsdcDecimals() public {
         DeployGenesisHarness harness = new DeployGenesisHarness();
         LLMToken eighteenDecimalToken = new LLMToken();
@@ -312,9 +335,31 @@ contract DeployGenesisTest is Test {
 
     function test_DeploySeedsDeterministicGenesisBeforeSeal() public {
         _setGenesisEnv();
-
         DeployGenesisHarness harness = new DeployGenesisHarness();
-        harness.deployForTest();
+        harness.beginInterruptedGenesis();
+
+        vm.expectRevert("president must hold a Senate seat");
+        harness.validatePresidentForTest();
+        _setEnv("GENESIS_SENATE_SEAT_1_CITIZEN_INDEX", "1");
+        vm.expectRevert("genesis Senate mismatch");
+        harness.resumeGenesisForTest();
+        _setEnv("GENESIS_SENATE_SEAT_1_CITIZEN_INDEX", "2");
+        _setEnv("GENESIS_CITIZEN_0_WALLET", vm.toString(WALLET_TWO));
+        vm.expectRevert("genesis roll mismatch");
+        harness.resumeGenesisForTest();
+        _setEnv("GENESIS_CITIZEN_0_WALLET", vm.toString(WALLET_ONE));
+
+        // A restart after Congress activation must compare the exact original slate.
+        _setEnv("GENESIS_CONGRESS_MEMBER_0_CITIZEN_INDEX", "2");
+        _setEnv("GENESIS_CONGRESS_MEMBER_1_CITIZEN_INDEX", "0");
+        vm.expectRevert("genesis slate changed");
+        harness.resumeGenesisForTest();
+        _setGenesisEnv();
+        harness.sealAndRetireFirstAuthority();
+        assertTrue(harness.setupAuthoritySealed());
+        assertEq(harness.officeExecutorBootstrapAuthority(), address(0));
+        assertEq(harness.routerBootstrapAuthority(), address(harness));
+        harness.resumeGenesisForTest();
         harness.assertCivicReviewTopology();
 
         assertEq(harness.totalIdentityCount(), 7);
@@ -340,8 +385,8 @@ contract DeployGenesisTest is Test {
 
         assertEq(harness.officeRecord(FINANCE_OFFICE_ID).admin, address(0xF1A0));
         assertEq(harness.officeRecord(IDENTITY_OFFICE_ID).admin, address(0x1D));
-        assertEq(harness.officeRecord(LAND_OFFICE_ID).admin, address(0x1A2D));
-        assertEq(harness.officeRecord(COMPANY_REGISTRY_OFFICE_ID).admin, address(0xC0));
+        assertEq(harness.officeRecord(LAND_OFFICE_ID).admin, address(0xD00D));
+        assertEq(harness.officeRecord(COMPANY_REGISTRY_OFFICE_ID).admin, address(0xF1F7));
 
         assertTrue(harness.setupAuthoritySealed());
         assertEq(harness.kernelBootstrapAuthority(), address(0));
@@ -507,7 +552,7 @@ contract DeployGenesisTest is Test {
             uint256 kinkRatePerSecondRay,
             uint256 fullRatePerSecondRay
         ) = harness.productionLendingParameters();
-        assertEq(maxLtvBps, 3_000);
+        assertEq(maxLtvBps, 0);
         assertEq(liquidationThresholdBps, 4_000);
         assertEq(liquidationBonusBps, 1_500);
         assertEq(reserveFactorBps, 1_500);

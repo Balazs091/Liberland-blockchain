@@ -92,6 +92,18 @@ repair path before executing a ledger change.
 
 ## Incident procedure
 
+### If a signing key may be compromised
+
+1. Stop signing on the affected device and alert the other officers through a separate channel.
+   Record the last confirmed safe block and check pending transactions from a trusted device.
+2. List every role, token allowance, payment, signed consent and queued action tied to the address.
+   Use the authorized cancellation and revocation methods where available. Revoking a role alone
+   cannot cancel a routed payout. Revoking a decision and revoking a token allowance are separate steps.
+3. Follow the active profile's wallet procedure. Check [company and registry roles](Land-Cadastre.md)
+   separately. Confirm all address-based appointments, outstanding signatures and balances before
+   restoring access. If the compromised address controls bootstrap, stop genesis and reconcile
+   [confirmed transactions](Ethereum-Mainnet-Deployment.md#interrupted-broadcasts) first.
+
 ### Identify the failure
 
 Record a confirmed block/hash, the failed transaction or read, revert data, current pointers, relevant authority

@@ -68,6 +68,12 @@ interface ISenateSeatRegistry is IKernelModule {
     /// @return count The number of occupied seats.
     function occupiedSeatCount() external view returns (uint32 count);
 
+    /// @notice Returns the occupied seat count immediately before an exclusive vote deadline.
+    function occupiedSeatCountBefore(uint64 deadline) external view returns (uint32 count);
+
+    /// @notice Checks whether a seat holder's vote survived until the deadline. Zero checks current occupancy.
+    function occupancyContinued(uint32 seatIndex, uint64 nonce, uint64 deadline) external view returns (bool);
+
     /// @notice Returns the current number of active seats held by a wallet.
     /// @param wallet The wallet to inspect.
     /// @return count The number of occupied seats held by the wallet.

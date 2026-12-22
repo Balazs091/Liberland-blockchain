@@ -59,7 +59,7 @@ contract RetiredLoanCollateralTest is LlmBackedUSDCFixture {
         assertEq(stakeRegistry.activeStakeOf(BORROWER_PERSON_ID), 15_000 * ONE_LLM);
     }
 
-    function test_Collateral_CurrentPoolKeepsAllActiveSurplusCollateralModel() public {
+    function test_Collateral_CurrentPoolCanOnlySeizeAdditionalStakeOncePledged() public {
         vm.prank(BORROWER);
         lendingPool.borrow(1_250 * USDC_UNIT);
         vm.prank(address(stakeAuthority));
@@ -70,15 +70,23 @@ contract RetiredLoanCollateralTest is LlmBackedUSDCFixture {
         usdc.mint(LIQUIDATOR, 1_250 * USDC_UNIT);
         vm.startPrank(LIQUIDATOR);
         usdc.approve(address(lendingPool), 1_250 * USDC_UNIT);
-        (, uint256 seized) = lendingPool.liquidate(BORROWER_PERSON_ID, 1_250 * USDC_UNIT);
+        vm.expectPartialRevert(IUSDCLendingPoolApp.InsufficientLiquidationCollateral.selector);
+        lendingPool.liquidate(BORROWER_PERSON_ID, 1_250 * USDC_UNIT);
         vm.stopPrank();
+        vm.prank(BORROWER);
+        lendingPool.pledgeStake(10_000 * ONE_LLM);
+        vm.prank(LIQUIDATOR);
+        (, uint256 seized) = lendingPool.liquidate(BORROWER_PERSON_ID, 1_250 * USDC_UNIT);
         assertEq(seized, 14_375 * ONE_LLM);
         assertEq(lendingPool.currentDebtOf(BORROWER_PERSON_ID), 0);
     }
 
-    function test_Collateral_RetiredRegistryCannotReuseSeizureBudget() public {
+    function test_Collateral_RegistryEnforcesLienBeforeAndAfterRetirement() public {
         vm.prank(BORROWER);
         lendingPool.borrow(1_250 * USDC_UNIT);
+        vm.prank(address(stakeAuthority));
+        stakeRegistry.increaseStake(BORROWER_PERSON_ID, 10_000 * ONE_LLM);
+        _assertSeizureBound();
         USDCLendingPoolApp successor = new USDCLendingPoolApp(
             address(kernel),
             address(usdc),
@@ -88,12 +96,14 @@ contract RetiredLoanCollateralTest is LlmBackedUSDCFixture {
             BORROW_CAP
         );
         kernel.bootstrapSetModule(KernelModuleIds.USDC_LENDING_POOL_APP, address(successor));
-        vm.prank(address(stakeAuthority));
-        stakeRegistry.increaseStake(BORROWER_PERSON_ID, 10_000 * ONE_LLM);
+        _assertSeizureBound();
+    }
+
+    function _assertSeizureBound() private {
         vm.startPrank(address(lendingPool));
-        vm.expectPartialRevert(IStakeLienRegistry.RetiredLoanCollateralExceeded.selector);
+        vm.expectPartialRevert(IStakeLienRegistry.InvalidLiquidationSettlement.selector);
         stakeLienRegistry.settleLiquidation(BORROWER_PERSON_ID, LIQUIDATOR_PERSON_ID, 6_000 * ONE_LLM, 0, true);
-        vm.expectPartialRevert(IStakeLienRegistry.RetiredLoanCollateralExceeded.selector);
+        vm.expectPartialRevert(IStakeLienRegistry.InvalidLiquidationSettlement.selector);
         stakeLienRegistry.settleLiquidation(BORROWER_PERSON_ID, LIQUIDATOR_PERSON_ID, ONE_LLM, 5_000 * ONE_LLM, false);
         vm.stopPrank();
         assertEq(stakeLienRegistry.lienedStakeOf(BORROWER_PERSON_ID), 5_000 * ONE_LLM);

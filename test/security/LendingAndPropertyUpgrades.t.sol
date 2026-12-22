@@ -2,6 +2,8 @@
 pragma solidity 0.9.0;
 
 import {Test} from "forge-std/Test.sol";
+import {RegistryApprovalFixture} from "../helpers/RegistryApprovalFixture.sol";
+import {IRegistryApproval} from "../../contracts/interfaces/IRegistryApproval.sol";
 import {LlmBackedUSDCFixture} from "../apps/LlmBackedUSDC.t.sol";
 import {USDCLendingPoolApp} from "../../contracts/apps/USDCLendingPoolApp.sol";
 import {LandRegistryApp} from "../../contracts/apps/LandRegistryApp.sol";
@@ -183,6 +185,7 @@ contract LendingUpgradeTest is LlmBackedUSDCFixture {
         kernel.bootstrapSetModule(KernelModuleIds.OFFICE_REGISTRY, address(originalOffices));
         kernel.bootstrapSetModule(KernelModuleIds.OFFICE_REGISTRY_AUTHORITY, address(this));
         kernel.bootstrapSetModule(KernelModuleIds.MINISTRY_TREASURY_FUNDING_AUTHORITY, address(this));
+        kernel.bootstrapSetModule(KernelModuleIds.DECISION_APP, address(this));
         kernel.bootstrapSetModule(KernelModuleIds.MINISTRY_TREASURY, address(ministry));
         originalOffices.registerOffice(
             officeId, OfficeTypes.OfficeKind.MinistryOfFinance, "Synthetic Finance", BORROWER
@@ -219,7 +222,7 @@ contract LendingUpgradeTest is LlmBackedUSDCFixture {
 }
 
 /// @notice Checks open disputes, title transfers and company applications when a registry app changes.
-contract PropertyUpgradeTest is Test {
+contract PropertyUpgradeTest is RegistryApprovalFixture {
     bytes32 private constant LAND_OFFICE = keccak256("predeployment.land.office");
     bytes32 private constant COMPANY_OFFICE = keccak256("predeployment.company.office");
     bytes32 private constant PARCEL = keccak256("predeployment.parcel");
@@ -271,30 +274,40 @@ contract PropertyUpgradeTest is Test {
         offices.registerOffice(LAND_OFFICE, OfficeTypes.OfficeKind.LandRegistryOffice, "Synthetic land", ADMIN);
         offices.setClerkStatus(LAND_OFFICE, LAND_CLERK, true);
         offices.registerOffice(COMPANY_OFFICE, OfficeTypes.OfficeKind.CompanyRegistryOffice, "Synthetic company", ADMIN);
+        offices.setClerkStatus(COMPANY_OFFICE, LAND_CLERK, true);
         _register(SELLER_PERSON, seller);
         _register(BUYER_PERSON, buyer);
         _register(keccak256("predeployment.land.admin"), ADMIN);
         _register(keccak256("predeployment.land.clerk"), LAND_CLERK);
         kernel.disableBootstrapAuthority();
         skip(1);
-        vm.startPrank(ADMIN);
+        vm.prank(ADMIN);
         landApp.submitParcelDraft(PARCEL, _parcelInput(keccak256("genesis")), keccak256("tx.draft"));
         LandTypes.ParcelRecord memory draft = land.getParcel(PARCEL);
-        landApp.activateParcel(
-            PARCEL, draft.revision, _anchor(keccak256("activate"), draft.versionHash), keccak256("tx.activate")
+        _executeLandAction(
+            PARCEL,
+            abi.encodeCall(
+                landApp.activateParcel,
+                (PARCEL, draft.revision, _anchor(keccak256("activate"), draft.versionHash), keccak256("tx.activate"))
+            )
         );
-        landApp.registerTitle(
-            TITLE,
-            LandTypes.TitleInput({
-                parcelId: PARCEL,
-                holder: _party(SELLER_PERSON),
-                anchor: _anchor(keccak256("title"), land.getParcel(PARCEL).versionHash),
-                tenureType: LandTypes.TenureType.Freehold,
-                leaseExpiresAt: 0
-            }),
-            keccak256("tx.title")
+        _executeLandAction(
+            PARCEL,
+            abi.encodeCall(
+                landApp.registerTitle,
+                (
+                    TITLE,
+                    LandTypes.TitleInput({
+                        parcelId: PARCEL,
+                        holder: _party(SELLER_PERSON),
+                        anchor: _anchor(keccak256("title"), land.getParcel(PARCEL).versionHash),
+                        tenureType: LandTypes.TenureType.Freehold,
+                        leaseExpiresAt: 0
+                    }),
+                    keccak256("tx.title")
+                )
+            )
         );
-        vm.stopPrank();
     }
 
     function test_LandAppReplacementPreservesOwnerButRequiresFreshConsent() public {
@@ -339,7 +352,7 @@ contract PropertyUpgradeTest is Test {
         kernel.governanceUpdateModule(KernelModuleIds.LAND_REGISTRY_APP, address(landApp));
         kernel.governanceUpdateModule(KernelModuleIds.LAND_REGISTRY_AUTHORITY, address(landApp));
         vm.prank(ADMIN);
-        vm.expectPartialRevert(ILandRegistryApp.InactiveLandDisputeAuthority.selector);
+        vm.expectRevert(IRegistryApproval.InactiveRegistryAuthority.selector);
         original.resolveDispute(first, firstReason, false, firstTx, LAND_CLERK);
         vm.prank(ADMIN);
         vm.expectPartialRevert(ILandRegistryApp.MissingDisputeApproval.selector);
@@ -387,16 +400,24 @@ contract PropertyUpgradeTest is Test {
         });
         vm.prank(seller);
         companyApp.submitIncorporation(companyId, input);
+        _approveCompanyAction(
+            companyId, abi.encodeCall(companyApp.approveCompany, (companyId, keccak256("registration.number")))
+        );
         CompanyRegistryApp original = companyApp;
         companyApp = new CompanyRegistryApp(address(companies), address(offices), address(permission), COMPANY_OFFICE);
         kernel.governanceUpdateModule(KernelModuleIds.COMPANY_REGISTRY_APP, address(companyApp));
         kernel.governanceUpdateModule(KernelModuleIds.COMPANY_REGISTRY_AUTHORITY, address(companyApp));
         vm.prank(ADMIN);
-        vm.expectPartialRevert(ICompanyRegistry.UnauthorizedCompanyRegistryCaller.selector);
+        vm.expectRevert(IRegistryApproval.InactiveRegistryAuthority.selector);
         original.approveCompany(companyId, keccak256("registration.number"));
-        assertEq(uint8(companies.getCompany(companyId).status), uint8(CompanyTypes.CompanyStatus.Pending));
         vm.prank(ADMIN);
+        vm.expectPartialRevert(IRegistryApproval.MissingRegistryApproval.selector);
         companyApp.approveCompany(companyId, keccak256("registration.number"));
+        skip(1);
+        assertEq(uint8(companies.getCompany(companyId).status), uint8(CompanyTypes.CompanyStatus.Pending));
+        _executeCompanyAction(
+            companyId, abi.encodeCall(companyApp.approveCompany, (companyId, keccak256("registration.number")))
+        );
         assertEq(uint8(companies.getCompany(companyId).status), uint8(CompanyTypes.CompanyStatus.Active));
         assertEq(companies.getCompany(companyId).founder, seller);
     }
@@ -421,8 +442,9 @@ contract PropertyUpgradeTest is Test {
         });
         vm.prank(seller);
         companyApp.submitIncorporation(companyId, input);
-        vm.prank(ADMIN);
-        companyApp.approveCompany(companyId, keccak256("api.registration"));
+        _executeCompanyAction(
+            companyId, abi.encodeCall(companyApp.approveCompany, (companyId, keccak256("api.registration")))
+        );
         bytes32 updatedMetadata = keccak256("api.corrected.metadata");
         bytes32 updatedArticles = keccak256("api.corrected.articles");
         vm.prank(seller);
@@ -435,20 +457,31 @@ contract PropertyUpgradeTest is Test {
             )
         );
         companyApp.updateCompanyMetadata(companyId, updatedMetadata, updatedArticles);
+        _approveCompanyAction(
+            companyId, abi.encodeCall(companyApp.updateCompanyMetadata, (companyId, 0, updatedArticles))
+        );
         vm.prank(ADMIN);
         vm.expectRevert(abi.encodeWithSelector(ICompanyRegistry.InvalidCompanyPayload.selector, companyId));
         companyApp.updateCompanyMetadata(companyId, 0, updatedArticles);
         assertEq(companies.getCompany(companyId).metadataHash, input.metadataHash);
-        vm.prank(ADMIN);
-        companyApp.updateCompanyMetadata(companyId, updatedMetadata, updatedArticles);
+        _executeCompanyAction(
+            companyId, abi.encodeCall(companyApp.updateCompanyMetadata, (companyId, updatedMetadata, updatedArticles))
+        );
         assertEq(companies.getCompany(companyId).metadataHash, updatedMetadata);
         assertEq(companies.getCompany(companyId).articlesHash, updatedArticles);
         assertEq(companies.getCompany(companyId).founder, seller);
 
-        vm.startPrank(ADMIN);
-        companyApp.registerShareClass(companyId, classId, keccak256("api.class.metadata"), 1_000, 10_000, false);
-        companyApp.issueShares(companyId, classId, seller, 100, keccak256("api.issue.initial"));
-        vm.stopPrank();
+        _executeCompanyAction(
+            companyId,
+            abi.encodeCall(
+                companyApp.registerShareClass,
+                (companyId, classId, keccak256("api.class.metadata"), 1_000, 10_000, false)
+            )
+        );
+        _executeCompanyAction(
+            companyId,
+            abi.encodeCall(companyApp.issueShares, (companyId, classId, seller, 100, keccak256("api.issue.initial")))
+        );
         vm.prank(seller);
         vm.expectRevert(
             abi.encodeWithSelector(
@@ -459,22 +492,37 @@ contract PropertyUpgradeTest is Test {
             )
         );
         companyApp.setShareClassStatus(companyId, classId, false);
-        vm.prank(ADMIN);
-        companyApp.setShareClassStatus(companyId, classId, false);
+        _executeCompanyAction(companyId, abi.encodeCall(companyApp.setShareClassStatus, (companyId, classId, false)));
         assertFalse(companies.getShareClass(companyId, classId).active);
         assertEq(companies.shareBalanceOf(companyId, classId, seller), 100);
+        _approveCompanyAction(
+            companyId,
+            abi.encodeCall(companyApp.issueShares, (companyId, classId, seller, 1, keccak256("api.issue.paused")))
+        );
         vm.prank(ADMIN);
         vm.expectRevert(abi.encodeWithSelector(ICompanyRegistry.InvalidShareClass.selector, classId));
         companyApp.issueShares(companyId, classId, seller, 1, keccak256("api.issue.paused"));
-        vm.startPrank(ADMIN);
-        companyApp.setShareClassStatus(companyId, classId, true);
-        companyApp.issueShares(companyId, classId, seller, 25, keccak256("api.issue.resumed"));
-        vm.stopPrank();
+        _executeCompanyAction(companyId, abi.encodeCall(companyApp.setShareClassStatus, (companyId, classId, true)));
+        _executeCompanyAction(
+            companyId,
+            abi.encodeCall(companyApp.issueShares, (companyId, classId, seller, 25, keccak256("api.issue.resumed")))
+        );
         assertTrue(companies.getShareClass(companyId, classId).active);
         assertEq(companies.getShareClass(companyId, classId).issuedShares, 125);
         assertEq(companies.shareBalanceOf(companyId, classId, seller), 125);
-        vm.prank(ADMIN);
-        companyApp.setCompanyStatus(companyId, CompanyTypes.CompanyStatus.Dissolved, keccak256("api.dissolution"));
+        _executeCompanyAction(
+            companyId,
+            abi.encodeCall(
+                companyApp.setCompanyStatus,
+                (companyId, CompanyTypes.CompanyStatus.Dissolved, keccak256("api.dissolution"))
+            )
+        );
+        _approveCompanyAction(
+            companyId,
+            abi.encodeCall(
+                companyApp.updateCompanyMetadata, (companyId, keccak256("after.dissolution"), updatedArticles)
+            )
+        );
         vm.prank(ADMIN);
         vm.expectRevert(
             abi.encodeWithSelector(ICompanyRegistry.InvalidCompanyStatus.selector, CompanyTypes.CompanyStatus.Dissolved)
@@ -524,8 +572,12 @@ contract PropertyUpgradeTest is Test {
         assertEq(corrected.revision, before.revision + 1);
         assertEq(uint8(corrected.status), uint8(LandTypes.ParcelStatus.Draft));
         LandTypes.RecordAnchor memory activation = _anchor(keccak256("api.draft.activation"), corrected.versionHash);
-        vm.prank(ADMIN);
-        landApp.activateParcel(parcelId, corrected.revision, activation, keccak256("api.draft.activate"));
+        _executeLandAction(
+            parcelId,
+            abi.encodeCall(
+                landApp.activateParcel, (parcelId, corrected.revision, activation, keccak256("api.draft.activate"))
+            )
+        );
         LandTypes.ParcelRecord memory active = land.getParcel(parcelId);
         input.anchor.lineageHash = active.versionHash;
         vm.prank(ADMIN);
@@ -539,6 +591,12 @@ contract PropertyUpgradeTest is Test {
     function test_RetireUntitledParcelAfterResolvingItsLock() public {
         LandTypes.ParcelRecord memory titled = land.getParcel(PARCEL);
         LandTypes.RecordAnchor memory invalidRetirement = _anchor(keccak256("api.titled.retire"), titled.versionHash);
+        _approveLandAction(
+            PARCEL,
+            abi.encodeCall(
+                landApp.retireParcel, (PARCEL, titled.revision, invalidRetirement, keccak256("api.titled.retirement"))
+            )
+        );
         vm.prank(ADMIN);
         vm.expectRevert(abi.encodeWithSelector(ILandRegistry.InvalidParcelPayload.selector, PARCEL));
         landApp.retireParcel(PARCEL, titled.revision, invalidRetirement, keccak256("api.titled.retirement"));
@@ -552,8 +610,12 @@ contract PropertyUpgradeTest is Test {
         landApp.submitParcelDraft(parcelId, input, keccak256("api.retirement.draft"));
         LandTypes.ParcelRecord memory draft = land.getParcel(parcelId);
         LandTypes.RecordAnchor memory activation = _anchor(keccak256("api.retirement.activation"), draft.versionHash);
-        vm.prank(ADMIN);
-        landApp.activateParcel(parcelId, draft.revision, activation, keccak256("api.retirement.activate"));
+        _executeLandAction(
+            parcelId,
+            abi.encodeCall(
+                landApp.activateParcel, (parcelId, draft.revision, activation, keccak256("api.retirement.activate"))
+            )
+        );
         LandTypes.PartyRef memory claimant = _party(BUYER_PERSON);
         vm.prank(buyer);
         landApp.fileDispute(disputeId, parcelId, claimant, keccak256("api.evidence"), keccak256("api.dispute.file"));
@@ -570,6 +632,12 @@ contract PropertyUpgradeTest is Test {
             )
         );
         landApp.retireParcel(parcelId, locked.revision, retirement, keccak256("api.retirement.tx"));
+        _approveLandAction(
+            parcelId,
+            abi.encodeCall(
+                landApp.retireParcel, (parcelId, locked.revision, retirement, keccak256("api.retirement.tx"))
+            )
+        );
         vm.prank(ADMIN);
         vm.expectRevert(abi.encodeWithSelector(ILandRegistry.ParcelTransferLocked.selector, parcelId));
         landApp.retireParcel(parcelId, locked.revision, retirement, keccak256("api.retirement.tx"));
@@ -577,18 +645,44 @@ contract PropertyUpgradeTest is Test {
         _dismissDispute(disputeId, keccak256("api.resolution"), keccak256("api.dispute.resolve"));
         LandTypes.ParcelRecord memory unlocked = land.getParcel(parcelId);
         retirement.lineageHash = unlocked.versionHash;
-        vm.prank(ADMIN);
-        landApp.retireParcel(parcelId, unlocked.revision, retirement, keccak256("api.retirement.tx"));
+        _executeLandAction(
+            parcelId,
+            abi.encodeCall(
+                landApp.retireParcel, (parcelId, unlocked.revision, retirement, keccak256("api.retirement.tx"))
+            )
+        );
         LandTypes.ParcelRecord memory retired = land.getParcel(parcelId);
         assertEq(uint8(retired.status), uint8(LandTypes.ParcelStatus.Retired));
         assertEq(retired.revision, unlocked.revision + 1);
         assertEq(retired.anchor.lineageHash, unlocked.versionHash);
         assertEq(retired.lastTransactionId, keccak256("api.retirement.tx"));
+        _approveLandAction(
+            parcelId,
+            abi.encodeCall(
+                landApp.retireParcel, (parcelId, retired.revision, retirement, keccak256("api.retirement.duplicate"))
+            )
+        );
         vm.prank(ADMIN);
         vm.expectRevert(
             abi.encodeWithSelector(ILandRegistry.InvalidParcelStatus.selector, LandTypes.ParcelStatus.Retired)
         );
         landApp.retireParcel(parcelId, retired.revision, retirement, keccak256("api.retirement.duplicate"));
+    }
+
+    function _executeCompanyAction(bytes32 companyId, bytes memory action) private {
+        _executeRecord(companyApp, LAND_CLERK, ADMIN, companyId, action);
+    }
+
+    function _approveCompanyAction(bytes32 companyId, bytes memory action) private {
+        _approveRecord(companyApp, LAND_CLERK, companyId, action);
+    }
+
+    function _executeLandAction(bytes32 parcelId, bytes memory action) private {
+        _executeRecord(landApp, LAND_CLERK, ADMIN, parcelId, action);
+    }
+
+    function _approveLandAction(bytes32 parcelId, bytes memory action) private {
+        _approveRecord(landApp, LAND_CLERK, parcelId, action);
     }
 
     function _newLandApp() private returns (LandRegistryApp) {

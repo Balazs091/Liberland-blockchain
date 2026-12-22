@@ -12,7 +12,7 @@ Compare a deployed contract with its own source revision, constructor inputs and
 | Citizenship and membership decisions | Justice or legacy, chosen at genesis | Legacy with a separate membership test controller | Legacy |
 | Country elections | Yes | Yes | Yes in a fresh build |
 | Budgets, decisions, ministry treasuries, land and companies | Yes | Yes | Yes |
-| Lending | Ethereum USDC | Mock USDC | Mock USDC |
+| Lending | Ethereum USDC, borrowing disabled at genesis | Mock USDC | Mock USDC |
 | Merit | Fixed supply | Fixed test supply | Public-mint test token |
 
 The [isolated foundation](Sepolia-Foundation-Deployment.md) is a fourth profile. One operator seeds three
@@ -40,9 +40,10 @@ current source. Check its recorded addresses before assuming it supports any fea
 - **Money.** The staking vault holds Merit. The budget registry tracks commitments and paid request IDs.
   Payment needs current officer authority, an approved budget and the correct queued action. A ministry
   can withdraw its shares from a retired pool only while its office and liquidity requirements hold.
-- **Property.** Both parties sign a transfer and a registrar finalizes it. Dispute actions require a
-  verified clerk and a verified registrar with different person IDs. The company and land registries
-  must agree before the final director can leave or a company can dissolve.
+- **Property.** Both parties sign a transfer and a registrar finalizes it. Parcel changes, title
+  registration, lease closure, encumbrances, dispute decisions and company decisions each need a
+  verified clerk and a different verified administrator. The two registries must agree before the
+  last director can leave or the company can dissolve.
 
 ## Checks specific to elections
 

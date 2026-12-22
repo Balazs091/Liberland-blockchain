@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.9.0;
 
+import {IReviewedRegistry} from "./IRegistryApproval.sol";
 import {IKernelModule} from "./IKernelModule.sol";
 import {CompanyTypes} from "../types/CompanyTypes.sol";
 
 /// @title ICompanyRegistry
 /// @notice Stable fact registry interface for company records, directors, filings, and official share ledgers.
-interface ICompanyRegistry is IKernelModule {
+interface ICompanyRegistry is IKernelModule, IReviewedRegistry {
     error CompanyAlreadyRegistered(bytes32 companyId);
     error CompanyHasActiveLandTitles(bytes32 companyId);
     error CompanyNameAlreadyRegistered(bytes32 nameHash, bytes32 companyId);

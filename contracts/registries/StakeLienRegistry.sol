@@ -100,17 +100,14 @@ contract StakeLienRegistry is IStakeLienRegistry, KernelModule, ReentrancyGuardT
     ) external nonReentrant {
         _requireLoanOwner(personId);
         _requireValidPersonId(recipientPersonId);
+        uint256 priorLien = _liens[personId];
         if (
-            recipientPersonId == personId || seizedStake == 0 || remainingLien > _liens[personId]
-                || (debtCleared && remainingLien != 0)
+            recipientPersonId == personId || seizedStake == 0 || seizedStake > priorLien
+                || remainingLien > priorLien - seizedStake || (debtCleared && remainingLien != 0)
         ) {
             revert InvalidLiquidationSettlement(personId);
         }
         _checkActiveStakeFloor(personId, remainingLien, seizedStake);
-        uint256 priorLien = _liens[personId];
-        if (!_isCurrentLoanOrigin(msg.sender) && (seizedStake > priorLien || remainingLien > priorLien - seizedStake)) {
-            revert RetiredLoanCollateralExceeded(personId, priorLien, seizedStake, remainingLien);
-        }
         if (debtCleared) {
             _closeLoan(personId);
         } else {

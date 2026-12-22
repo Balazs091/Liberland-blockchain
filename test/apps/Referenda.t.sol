@@ -822,6 +822,36 @@ contract ReferendaTest is Test {
         assertEq(referendumRecord.proposerReference, bytes32(uint256(uint160(WALLET_TWO))));
     }
 
+    function test_ConstitutionalAmendmentIgnoresPendingSenateVetoThroughEnactment() public {
+        ReferendumTypes.LegislationProposal memory proposal =
+            _constitutionalProposal("amendment", "amendment-proposal", "amendment-text");
+        congressAuthority.setMember(WALLET_TWO, true);
+        vm.prank(WALLET_TWO);
+        bytes32 id = referendumApp.createCongressConstitutionalAmendmentReferendum(proposal);
+
+        vm.prank(address(mockSenateApp));
+        vm.expectRevert(abi.encodeWithSelector(IReferendumApp.InvalidReferendumCancellation.selector, id));
+        referendumApp.cancelReferendumBySenate(id);
+        mockSenateApp.openReferendumVeto(id, proposal.endTime);
+
+        vm.prank(WALLET_ONE);
+        referendumApp.castVote(id, ReferendumTypes.VoteOption.For);
+        vm.prank(WALLET_THREE);
+        referendumApp.castVote(id, ReferendumTypes.VoteOption.For);
+        vm.warp(proposal.endTime);
+        referendumApp.finalizeReferendum(id);
+
+        bytes32 actionId = referendumRegistry.getReferendumResult(id).enactmentActionId;
+        vm.prank(address(mockSenateApp));
+        vm.expectRevert(
+            abi.encodeWithSelector(IGovernanceRouter.UnauthorizedGovernanceOrigin.selector, address(mockSenateApp))
+        );
+        router.cancelAction(actionId);
+        vm.warp(timelock.getAction(actionId).earliestExecutionTime);
+        timelock.executeAction(actionId);
+        assertTrue(legislationRegistry.legislationExists(proposal.proposedMeasureId));
+    }
+
     function test_CreateCongressConstitutionalReferendum_RevertsForEmergencySchedule() public {
         ReferendumTypes.LegislationProposal memory proposal =
             _constitutionalProposal("measure-2c", "proposal-2c", "constitution-2c");

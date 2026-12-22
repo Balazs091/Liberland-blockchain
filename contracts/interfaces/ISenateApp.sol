@@ -4,7 +4,9 @@ pragma solidity 0.9.0;
 import {SenateTypes} from "../types/SenateTypes.sol";
 
 /// @title ISenateApp
-/// @notice User-facing interface for Senate seat succession and bounded negative-control action cancellation.
+/// @notice Senate succession, action cancellation, referendum veto, repeal and temporary disbursement suspension.
+/// @dev Cancellation, veto and repeal votes use the policy minimum in force when the vote opens. Support
+///      and occupied seats count as of the last instant before the deadline. Suspensions use current seats.
 /// @dev The timelock and referendum app read the three optional negative-power record getters with a 100,000-gas
 ///      budget and require canonical, exact-length ABI responses. Over-budget, reverting or malformed hooks are
 ///      ignored; an underfunded caller instead reverts before the hook call and cannot bypass an active record.

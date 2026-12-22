@@ -14,20 +14,22 @@ baseline. Record the affected rule and a way to exercise it.
 
 | Severity | Reports | Detectors |
 | --- | ---: | --- |
-| High | 6 | `arbitrary-send-erc20` (4), `weak-prng` (1), `incorrect-exp` (1) |
-| Medium | 87 | `unused-return` (31), `incorrect-equality` (23), `uninitialized-local` (14), `divide-before-multiply` (10), `reentrancy-no-eth` (9) |
-| Low | 354 | `calls-loop` (158), `timestamp` (139), `reentrancy-events` (50), `reentrancy-benign` (6), `shadowing-local` (1) |
+| High | 4 | `arbitrary-send-erc20` (2), `weak-prng` (1), `incorrect-exp` (1) |
+| Medium | 89 | `unused-return` (34), `incorrect-equality` (23), `uninitialized-local` (13), `divide-before-multiply` (10), `reentrancy-no-eth` (9) |
+| Low | 361 | `calls-loop` (161), `timestamp` (143), `reentrancy-events` (50), `reentrancy-benign` (6), `shadowing-local` (1) |
 | Informational | 193 | `assembly` (104), `costly-loop` (63), `too-many-digits` (7), `cyclomatic-complexity` (6), `solc-version` (4), `low-level-calls` (4), `naming-convention` (3), `pragma` (1), `unimplemented-functions` (1) |
 | Optimization | 0 | None |
 
-There are 640 reports and 635 distinct fingerprints.
+There are 647 reports and 642 distinct fingerprints.
 
 ## High reports
 
-- **Token sources.** Three reports involve `DecisionApp` and one involves `MinistryTreasury.fund`.
-  Check the source's approval for the exact Congress decision, the current minister's authority over
-  the ministry source, and the funding caller selected in the kernel. Verify the amount, recipient,
-  allowance and consent after revocation or replacement. Use exact token allowances.
+- **Congress transfers.** Anyone can execute an approved decision. The payer must authorize that
+  decision ID. Check that a payer who revokes consent blocks execution even with a token allowance.
+- **Ministry funding.** The treasury pulls from the payer when the caller holds both the DecisionApp
+  and funding authority roles. Its allowance must equal the payment and be finite. Test a partial
+  upgrade, a revoked allowance and a retry. The treasury relies on DecisionApp to verify the vote
+  and the payer's consent. Review a replacement before assigning it both roles.
 - **Election timing.** `CongressElectionApp._nextDailyBoundary` uses timestamp arithmetic to find a
   fixed UTC boundary. The remainder determines the schedule. It never selects a winner.
 - **Math.** OpenZeppelin's `Math.mulDiv` uses XOR to seed a modular inverse. Substituting
@@ -47,6 +49,12 @@ ranking needs the sort key, and the treasury vault needs the budget asset. At de
 which fields the caller actually consumes. A new success flag or permission field needs explicit
 handling. The membership heap's removal method reverts when the entry is missing.
 
+The Senate seat registry writes a checkpoint on assignment and vacancy. The returned old and new counts
+are redundant. An unsuccessful write reverts. The deadline tests check both the recorded seat count
+and the vote of a holder who later leaves. Encumbrance registration reads the parcel ID to bind clerk
+approval to the parcel revision. The registry checks the title itself. Justice checks citizenship when
+imposing or resuming an order and allows relief after citizenship ends.
+
 **Exact comparisons and defaults.** Check zero debt, balances, appointment IDs, nonces and record
 states against their defined values. Verify that sorted signer and module lists start with the correct
 sentinel and failed typed reads cannot leave a local default in use. The civic committee has five
@@ -59,7 +67,8 @@ whole entry index before multiplying by the three-byte stride. Check rounding at
 
 - **Loops.** Congress processes up to 32 entries at a time, module plans contain at most 16 entries,
   and Justice rosters contain 3 to 15 people. Review the cost of electorate rebuilds, welfare expiries,
-  initial seeding and caller-sized batches on representative inputs.
+  initial seeding and caller-sized batches on representative inputs. A registry approval covers at
+  most 16 records. Senate counting visits at most 100 seats, even after a change of occupants.
 - **Time.** Office terms, country nominations, ballots, civic notices, land approvals and membership
   orders each have their own deadline. Check immediately before, at and after it. Country removal
   must leave open elections intact. A land approval must follow module activation.

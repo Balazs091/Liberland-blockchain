@@ -46,8 +46,8 @@ synthetic restriction controller implements Justice procedures.
   nominee wins at nomination close. Check that the selected deployment includes this module.
 - For Congress and referenda, use the policy and completed-block snapshot stored with the process.
   Creation requires a current electorate and `snapshotAtCurrentEpoch`. After a deferred callback or
-  rebuild, wait for the next block. The ordinary repeal threshold is 10,000 LLM of turnout. Two
-  eligible people can meet it, but petition signatures alone cannot repeal a law.
+  rebuild, wait for the next block. A repeal petition needs two supporters. One eligible voter
+  with 10,000 LLM of voting power can meet the turnout threshold in the subsequent vote.
 - Check [user journeys](../docs/User-Journeys.md) for role permissions. The active wallet controls
   person-bound mandates. Keep the original application address for Congress ballot targets.
   Show `recallUnrepresentedSeat(seatIndex)` only when the seated person has no active wallet.
@@ -119,15 +119,18 @@ synthetic restriction controller implements Justice procedures.
 - lending reads
   - `USDCLendingPoolApp`
   - `StakeLienRegistry`
-  - price / interest policies
+  - resolve the current pricing, interest and risk policies through the kernel. A zero `maxLtvBps()`
+    disables draws at mainnet genesis. Keep repayment and withdrawal controls available
+  - show the current lien and loan health separately from total stake. A borrower may use
+    `pledgeStake(amount)` on the current pool to increase collateral without borrowing more USDC
   - use `repayFor(personId, amount)` when repayment must survive borrower-wallet revocation
   - use `currentDebtOf(personId)` for current debt. `totalBorrows()` and `borrowIndex()` are stored checkpoints
   - label rates as nominal APR compounded per second. `EmptyBookIndexReset` resets the debt unit only when
     no scaled debt remains. It neither forgives an outstanding loan nor changes cash, shares or reserves
   - do not expose a protocol-reserve claim action. Reserves are locked first-loss capital
   - expose `absorbBadDebt(personId)` for loss reconciliation. It rejects while the smallest
-    repayment that reduces scaled debt remains liquidatable. Active pools use surplus stake. Retired pools cap
-    collateral at their remaining recorded lien. Protected/retained floors are not recoverable collateral
+    repayment that reduces scaled debt remains liquidatable. Both current and retired pools count only
+    pledged stake above the protected and retained floors
   - ministry positions are keyed by office and pool. Expose `poolSharesAt`/`withdrawFromPoolAt` for retired pools
   - show `loanBookOf(personId)` and route existing-loan operations to that originating pool. A replacement cannot
     originate another loan for the same person until explicit closure. Debt/LP shares are not migrated

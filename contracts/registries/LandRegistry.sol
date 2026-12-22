@@ -35,6 +35,11 @@ contract LandRegistry is ILandRegistry, KernelModule {
 
     constructor(address kernelAddress) KernelModule(kernelAddress) {}
 
+    /// @notice Monotonic counter for the record and the rights attached to it.
+    function reviewRevision(bytes32 recordId) external view returns (uint64) {
+        return _parcels[recordId].reviewRevision;
+    }
+
     /// @inheritdoc ILandRegistry
     function disputeStateHash(bytes32 disputeId) external view returns (bytes32 stateHash) {
         LandTypes.DisputeRecord memory dispute = _disputes[disputeId];
@@ -532,6 +537,7 @@ contract LandRegistry is ILandRegistry, KernelModule {
             uint256 remainingDisputes = _activeDisputeCounts[parcelId] - 1;
             _activeDisputeCounts[parcelId] = remainingDisputes;
             LandTypes.ParcelRecord storage parcelRecord = _parcels[parcelId];
+            if (remainingDisputes != 0) ++parcelRecord.reviewRevision;
             if (remainingDisputes == 0 && parcelRecord.status == LandTypes.ParcelStatus.Disputed) {
                 parcelRecord.status = LandTypes.ParcelStatus.Active;
                 _recordParcelVersion(
@@ -588,6 +594,7 @@ contract LandRegistry is ILandRegistry, KernelModule {
             releasedAt: 0
         });
         _activeEncumbranceCounts[parcelId] += 1;
+        ++_parcels[parcelId].reviewRevision;
 
         emit EncumbranceRegistered(
             encumbranceId,
@@ -621,6 +628,7 @@ contract LandRegistry is ILandRegistry, KernelModule {
         encumbranceRecord.anchor = releaseAnchor;
         encumbranceRecord.releasedAt = uint64(block.timestamp);
         _activeEncumbranceCounts[encumbranceRecord.parcelId] -= 1;
+        ++_parcels[encumbranceRecord.parcelId].reviewRevision;
 
         emit EncumbranceReleased(
             encumbranceId, encumbranceRecord.parcelId, transactionId, encumbranceRecord.releasedAt, msg.sender
@@ -815,6 +823,7 @@ contract LandRegistry is ILandRegistry, KernelModule {
             )
         );
         parcelRecord.revision = revision;
+        ++parcelRecord.reviewRevision;
         parcelRecord.versionHash = versionHash;
         parcelRecord.lastTransactionId = transactionId;
         parcelRecord.updatedAt = recordedAt;
@@ -845,6 +854,7 @@ contract LandRegistry is ILandRegistry, KernelModule {
             )
         );
         titleRecord.revision = revision;
+        ++_parcels[titleRecord.parcelId].reviewRevision;
         titleRecord.versionHash = versionHash;
         titleRecord.lastTransactionId = transactionId;
         titleRecord.updatedAt = recordedAt;

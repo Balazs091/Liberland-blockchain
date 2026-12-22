@@ -9,6 +9,7 @@ import {LLMStakingVault} from "../../contracts/apps/LLMStakingVault.sol";
 import {MinistryTreasury} from "../../contracts/apps/MinistryTreasury.sol";
 import {ConstitutionKernel} from "../../contracts/core/ConstitutionKernel.sol";
 import {IDecisionApp} from "../../contracts/interfaces/IDecisionApp.sol";
+import {IMinistryTreasury} from "../../contracts/interfaces/IMinistryTreasury.sol";
 import {KernelModuleIds} from "../../contracts/libraries/KernelModuleIds.sol";
 import {LLMToken} from "../../contracts/mocks/LLMToken.sol";
 import {MockModule} from "../../contracts/mocks/MockModule.sol";
@@ -249,6 +250,40 @@ contract DecisionsTest is Test {
         assertEq(uint256(decisionApp.getDecision(decisionId).status), uint256(DecisionTypes.DecisionStatus.Prepared));
     }
 
+    function test_PreparedTransferAndStakeCannotFollowAnOfficeToANewMinister() public {
+        bytes32 transferId = keccak256("prior transfer");
+        bytes32 stakeId = keccak256("prior stake");
+        usdc.mint(MINISTER_OF_FINANCE, 1e6);
+        llmToken.mint(MINISTER_OF_FINANCE, 1e18);
+        vm.startPrank(MINISTER_OF_FINANCE);
+        decisionApp.prepareMinistryTokenTransferDecision(
+            FINANCE_OFFICE_ID, transferId, address(usdc), TREASURY_RECIPIENT, 1e6, "transfer", ""
+        );
+        decisionApp.prepareMinistryLlmStakeDecision(FINANCE_OFFICE_ID, stakeId, RECIPIENT_PERSON_ID, 1e18, "stake", "");
+        usdc.approve(address(decisionApp), 1e6);
+        llmToken.approve(address(decisionApp), 1e18);
+        vm.stopPrank();
+
+        address successor = address(0x4444);
+        vm.prank(address(officeAuthority));
+        officeRegistry.transferOfficeAdmin(FINANCE_OFFICE_ID, successor);
+        assertTrue(officeRegistry.isOfficeAdmin(FINANCE_OFFICE_ID, successor));
+        address[2] memory callers = [MINISTER_OF_FINANCE, successor];
+        for (uint256 i; i < callers.length; ++i) {
+            bytes memory reason =
+                abi.encodeWithSelector(IDecisionApp.NotMinistrySigner.selector, FINANCE_OFFICE_ID, callers[i]);
+            vm.startPrank(callers[i]);
+            vm.expectRevert(reason);
+            decisionApp.executeMinistryDecision(transferId);
+            vm.expectRevert(reason);
+            decisionApp.executeMinistryDecision(stakeId);
+            vm.stopPrank();
+        }
+        assertEq(usdc.balanceOf(MINISTER_OF_FINANCE), 1e6);
+        assertEq(llmToken.balanceOf(MINISTER_OF_FINANCE), 1e18);
+        assertEq(stakeRegistry.activeStakeOf(RECIPIENT_PERSON_ID), 0);
+    }
+
     function test_CongressDecision_SourceCanRevokeExactDecisionBeforeExecution() public {
         bytes32 decisionId = keccak256("decision.congress.revoked-source");
         uint256 amount = 100_000e6;
@@ -316,14 +351,33 @@ contract DecisionsTest is Test {
         vm.prank(CONGRESS_MEMBER_TWO);
         decisionApp.supportCongressDecision(decisionId);
 
-        // Funding source approves the ministry treasury directly (it pulls in a single transfer on execution).
+        // The treasury allowance alone cannot authorize a Congress decision.
         vm.prank(CONGRESS_SOURCE);
         usdc.approve(address(ministryTreasury), amount);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IDecisionApp.CongressDecisionSourceNotAuthorized.selector, decisionId, CONGRESS_SOURCE
+            )
+        );
+        decisionApp.executeCongressDecision(decisionId);
+        assertEq(usdc.allowance(CONGRESS_SOURCE, address(ministryTreasury)), amount);
+
         vm.prank(CONGRESS_SOURCE);
         decisionApp.authorizeCongressDecisionSource(decisionId);
 
+        // A failed pull leaves the authorized decision available for retry.
+        vm.prank(CONGRESS_SOURCE);
+        usdc.approve(address(ministryTreasury), 0);
+        vm.expectRevert(abi.encodeWithSelector(IMinistryTreasury.InvalidFundingAllowance.selector, amount, 0));
+        decisionApp.executeCongressDecision(decisionId);
+        assertEq(uint8(decisionApp.getDecision(decisionId).status), uint8(DecisionTypes.DecisionStatus.Prepared));
+        assertEq(usdc.balanceOf(CONGRESS_SOURCE), amount);
+        assertEq(ministryTreasury.balanceOf(FINANCE_OFFICE_ID, address(usdc)), 0);
+        vm.prank(CONGRESS_SOURCE);
+        usdc.approve(address(ministryTreasury), amount);
         decisionApp.executeCongressDecision(decisionId);
 
+        assertEq(usdc.allowance(CONGRESS_SOURCE, address(ministryTreasury)), 0);
         assertEq(ministryTreasury.balanceOf(FINANCE_OFFICE_ID, address(usdc)), amount);
         assertEq(usdc.balanceOf(CONGRESS_SOURCE), 0);
         assertEq(uint256(decisionApp.getDecision(decisionId).status), uint256(DecisionTypes.DecisionStatus.Executed));
@@ -395,7 +449,7 @@ contract DecisionsTest is Test {
         decisionApp.createCongressRegisterOfficeDecision(
             decisionId,
             keccak256("office.historical-majority"),
-            OfficeTypes.OfficeKind.MinistryOfFinance,
+            OfficeTypes.OfficeKind.IdentityOffice,
             "New office",
             MINISTER_OF_FINANCE,
             keccak256("current-rule"),
@@ -484,6 +538,40 @@ contract DecisionsTest is Test {
             keccak256("duplicate-office"),
             "ipfs://duplicate-office"
         );
+    }
+
+    function test_CongressCannotDuplicateFinanceOffice() public {
+        vm.prank(CONGRESS_MEMBER_ONE);
+        vm.expectRevert(
+            abi.encodeWithSelector(IDecisionApp.InvalidOfficeKind.selector, OfficeTypes.OfficeKind.MinistryOfFinance)
+        );
+        decisionApp.createCongressRegisterOfficeDecision(
+            "duplicate",
+            "finance-2",
+            OfficeTypes.OfficeKind.MinistryOfFinance,
+            "Finance",
+            MINISTER_OF_FINANCE,
+            "metadata",
+            ""
+        );
+    }
+
+    function test_MinistryAdministratorCanCancelWithoutExecuting() public {
+        bytes32 id = "discard";
+        vm.prank(MINISTER_OF_FINANCE);
+        decisionApp.prepareMinistryClerkDecision(FINANCE_OFFICE_ID, id, FINANCE_CLERK, true, "metadata", "");
+        vm.prank(FINANCE_CLERK);
+        vm.expectRevert(
+            abi.encodeWithSelector(IDecisionApp.NotMinistrySigner.selector, FINANCE_OFFICE_ID, FINANCE_CLERK)
+        );
+        decisionApp.cancelMinistryDecision(id);
+        vm.prank(MINISTER_OF_FINANCE);
+        decisionApp.cancelMinistryDecision(id);
+        assertEq(uint8(decisionApp.getDecision(id).status), uint8(DecisionTypes.DecisionStatus.Canceled));
+        vm.prank(MINISTER_OF_FINANCE);
+        vm.expectRevert(abi.encodeWithSelector(IDecisionApp.DecisionAlreadyFinalized.selector, id));
+        decisionApp.executeMinistryDecision(id);
+        assertFalse(officeRegistry.isOfficeClerk(FINANCE_OFFICE_ID, FINANCE_CLERK));
     }
 
     function test_MinistryDecision_AddsClerkAndClerkPreparesTokenTransfer() public {

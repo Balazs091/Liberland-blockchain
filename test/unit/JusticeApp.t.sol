@@ -184,6 +184,16 @@ contract JusticeAppTest is Test {
         _rotateSubject();
         app.executeMembership(order, effect, orderApprovals);
         app.executeIdentity(annul, annulment, annulApprovals);
+        JusticeTypes.MembershipEffect memory relief = JusticeTypes.MembershipEffect("order", 1, 0, 0);
+        _membershipDecision(JusticeTypes.Action.StayOrder, "stay", relief);
+        relief.revision = 2;
+        JusticeTypes.Decision memory resume =
+            _decision(JusticeTypes.Action.ResumeOrder, "resume", SUBJECT, abi.encode(relief));
+        JusticeTypes.Approvals memory resumeApprovals = _approvals(resume, 1, 4);
+        vm.expectRevert(IJusticeApp.InvalidEffect.selector);
+        app.executeMembership(resume, relief, resumeApprovals);
+        _membershipDecision(JusticeTypes.Action.RevokeOrder, "revoke", relief);
+        assertFalse(membership.isRestrictedNow(SUBJECT, MembershipTypes.Right.Political));
         _restoreCitizenship(SUBJECT, annul.decisionId);
         vm.expectRevert(IJusticeApp.InvalidDecision.selector);
         app.executeMembership(second, effect, secondApprovals);
@@ -263,6 +273,55 @@ contract JusticeAppTest is Test {
         (, IdentityTypes.CitizenshipStatus status,,) = identities.getCitizenshipSummary(applicant);
         assertEq(uint8(status), uint8(IdentityTypes.CitizenshipStatus.Citizen));
         assertEq(decisions.annulmentOf(applicant), bytes32(0));
+    }
+
+    function test_NoticeCannotBeBackdatedResetOrMovedToAnotherEffect() external {
+        JusticeTypes.MembershipEffect memory effect = JusticeTypes.MembershipEffect(0, 0, SERVED + 55 days, 1);
+        JusticeTypes.Decision memory d = _decision(JusticeTypes.Action.Restrict, "late", SUBJECT, abi.encode(effect));
+        bytes32 commitment = _commitment(d);
+        vm.warp(SERVED + 21 days);
+        vm.expectRevert(abi.encodeWithSelector(IJusticeDecisions.InvalidNoticeCommitment.selector, commitment));
+        decisions.recordNotice(commitment);
+        assertEq(decisions.noticeRecordedAt(commitment), SERVED);
+
+        effect.rights = 2;
+        d.effectHash = keccak256(abi.encode(effect));
+        JusticeTypes.Approvals memory approvals = _approvals(d, 1, 4);
+        vm.expectRevert(IJusticeApp.InvalidNotice.selector);
+        app.executeMembership(d, effect, approvals);
+        decisions.recordNotice(_commitment(d));
+        vm.expectRevert(IJusticeApp.InvalidNotice.selector);
+        app.executeMembership(d, effect, approvals);
+        d.noticeAt = SERVED + 21 days;
+        approvals = _approvals(d, 1, 4);
+        vm.warp(SERVED + 42 days);
+        app.executeMembership(d, effect, approvals);
+    }
+
+    function test_RecoveryCannotReplaceAServingPresident() external {
+        bytes32 subject = bytes32(uint256(10));
+        JusticeTypes.IdentityEffect memory effect = _identityEffect(vm.addr(14));
+        JusticeTypes.Decision memory d = _decision(JusticeTypes.Action.Recover, "recover", subject, abi.encode(effect));
+        JusticeTypes.Approvals memory approvals = _approvals(d, 1, 4);
+        approvals.destination = _sign(14, app.destinationConsentDigest(d));
+        vm.warp(SERVED + 30 days);
+        vm.expectRevert(abi.encodeWithSelector(IJusticeApp.ProtectedOffice.selector, subject));
+        app.executeIdentity(d, effect, approvals);
+        assertFalse(decisions.used(d.decisionId));
+    }
+
+    function test_CompensationBeneficiaryCannotSignOnEitherBody() external {
+        for (uint256 i = 1; i <= 4; i += 3) {
+            bytes32 beneficiary = bytes32(i);
+            JusticeTypes.FinancialEffect memory effect =
+                JusticeTypes.FinancialEffect("lot", beneficiary, 20 ether, 100, "terms");
+            JusticeTypes.Decision memory d =
+                _decision(JusticeTypes.Action.Compensate, "award", SUBJECT, abi.encode(effect));
+            JusticeTypes.Approvals memory approvals = _approvals(d, 1, 4);
+            vm.warp(SERVED + 21 days);
+            vm.expectRevert(abi.encodeWithSelector(IJusticeApp.InvalidApproval.selector, beneficiary));
+            app.executeFinancial(d, effect, approvals);
+        }
     }
 
     function test_RecoveryNeedsDestinationConsentAndCannotReuseAnOldDecision() external {
@@ -454,10 +513,9 @@ contract JusticeAppTest is Test {
 
     function _decision(JusticeTypes.Action action, bytes32 id, bytes32 subject, bytes memory effect)
         private
-        view
-        returns (JusticeTypes.Decision memory)
+        returns (JusticeTypes.Decision memory d)
     {
-        return JusticeTypes.Decision(
+        d = JusticeTypes.Decision(
             action,
             id,
             subject,
@@ -468,6 +526,20 @@ contract JusticeAppTest is Test {
             TERM_END,
             app.decisionStateRevision(action, subject)
         );
+        if (
+            action == JusticeTypes.Action.Annul || action == JusticeTypes.Action.Recover
+                || action == JusticeTypes.Action.Restrict || action == JusticeTypes.Action.RemoveMembership
+                || action == JusticeTypes.Action.Compensate
+        ) {
+            uint256 executionTime = vm.getBlockTimestamp();
+            vm.warp(SERVED);
+            decisions.recordNotice(_commitment(d));
+            vm.warp(executionTime);
+        }
+    }
+
+    function _commitment(JusticeTypes.Decision memory d) private pure returns (bytes32) {
+        return keccak256(abi.encode(d.decisionId, d.personId, d.action, d.effectHash));
     }
 
     function _identityEffect(address wallet) private pure returns (JusticeTypes.IdentityEffect memory) {

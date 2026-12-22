@@ -602,6 +602,22 @@
   },
   {
     "type": "error",
+    "name": "InvalidFundingAllowance",
+    "inputs": [
+      {
+        "name": "amount",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "approved",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "InvalidMinistryOffice",
     "inputs": [
       {

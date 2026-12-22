@@ -55,7 +55,8 @@ contract SenatePowersPolicy is ISenatePowersPolicy {
                 || actionRecord.actionType == GovernanceTypes.ActionType.ModuleBundleUpdate
                 || actionRecord.actionType == GovernanceTypes.ActionType.ModuleRegistration
                 || actionRecord.actionType == GovernanceTypes.ActionType.TreasuryBudgetApproval
-                || actionRecord.actionType == GovernanceTypes.ActionType.LegislationEnactment
+                || (actionRecord.actionType == GovernanceTypes.ActionType.LegislationEnactment
+                    && !GovernanceTypes.isProtectedEnactment(actionRecord.origin, actionRecord.payload))
                 || actionRecord.actionType == GovernanceTypes.ActionType.LegislationRepeal
                 || actionRecord.actionType == GovernanceTypes.ActionType.TreasuryDisbursement);
     }

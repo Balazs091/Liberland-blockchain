@@ -4,32 +4,27 @@ pragma solidity 0.9.0;
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {SignatureChecker} from "@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol";
 
-import {IConstitutionKernel} from "../interfaces/IConstitutionKernel.sol";
+import {RegistryApproval} from "../base/RegistryApproval.sol";
 import {IIdentityRegistry} from "../interfaces/IIdentityRegistry.sol";
 import {ILandPartyPolicy} from "../interfaces/ILandPartyPolicy.sol";
 import {ILandRegistry} from "../interfaces/ILandRegistry.sol";
 import {ILandRegistryApp} from "../interfaces/ILandRegistryApp.sol";
 import {IOfficePermissionPolicy} from "../interfaces/IOfficePermissionPolicy.sol";
-import {IOfficeRegistry} from "../interfaces/IOfficeRegistry.sol";
 import {KernelModuleIds} from "../libraries/KernelModuleIds.sol";
-import {GovernanceTypes} from "../types/GovernanceTypes.sol";
 import {VerifiedOfficer} from "../libraries/VerifiedOfficer.sol";
 import {LandTypes} from "../types/LandTypes.sol";
 import {OfficeTypes} from "../types/OfficeTypes.sol";
 
 /// @title LandRegistryApp
 /// @notice Manages parcel records, title transfers with both parties' consent and disputes.
-/// @dev A registrar needs a distinct clerk's approval to accept, resolve or dismiss a dispute.
-contract LandRegistryApp is ILandRegistryApp, EIP712 {
+/// @dev Parcel decisions, title creation, lease closure, encumbrances and disputes require two officers.
+contract LandRegistryApp is ILandRegistryApp, RegistryApproval, EIP712 {
     bytes32 private constant _TITLE_TRANSFER_TYPEHASH = keccak256(
         "TitleTransfer(bytes32 titleId,bytes32 expectedVersionHash,bytes32 expectedParcelVersionHash,bytes32 sellerPartyKey,bytes32 newHolderPartyKey,bytes32 anchorHash,bytes32 transactionId,uint256 nonce,uint64 deadline)"
     );
     uint256 private constant _MAX_DISPUTE_APPROVAL_DURATION = 14 days;
 
     ILandRegistry private immutable _landRegistry;
-    IConstitutionKernel private immutable _kernel;
-    IOfficeRegistry private immutable _officeRegistry;
-    bytes32 private immutable _landOfficeId;
     mapping(bytes32 titleId => uint256 nonce) private _titleTransferNonces;
     mapping(bytes32 disputeId => mapping(address clerk => DisputeApproval approval)) private _disputeApprovals;
 
@@ -39,7 +34,16 @@ contract LandRegistryApp is ILandRegistryApp, EIP712 {
         address officePermissionPolicyAddress,
         address landPartyPolicyAddress,
         bytes32 landOfficeId_
-    ) EIP712("Liberland Land Registry", "1") {
+    )
+        RegistryApproval(
+            landRegistryAddress,
+            officeRegistryAddress,
+            landOfficeId_,
+            KernelModuleIds.LAND_REGISTRY,
+            KernelModuleIds.LAND_REGISTRY_AUTHORITY
+        )
+        EIP712("Liberland Land Registry", "1")
+    {
         if (landRegistryAddress == address(0) || landRegistryAddress.code.length == 0) {
             revert InvalidLandRegistry(landRegistryAddress);
         }
@@ -57,9 +61,6 @@ contract LandRegistryApp is ILandRegistryApp, EIP712 {
         }
 
         _landRegistry = ILandRegistry(landRegistryAddress);
-        _kernel = IConstitutionKernel(_landRegistry.kernel());
-        _officeRegistry = IOfficeRegistry(officeRegistryAddress);
-        _landOfficeId = landOfficeId_;
     }
 
     /// @inheritdoc ILandRegistryApp
@@ -84,7 +85,7 @@ contract LandRegistryApp is ILandRegistryApp, EIP712 {
 
     /// @inheritdoc ILandRegistryApp
     function landOfficeId() external view returns (bytes32 officeId) {
-        return _landOfficeId;
+        return _registryOfficeId;
     }
 
     /// @inheritdoc ILandRegistryApp
@@ -127,6 +128,7 @@ contract LandRegistryApp is ILandRegistryApp, EIP712 {
         bytes32 transactionId
     ) external {
         _requireLandOfficeAction(msg.sender, OfficeTypes.OfficeActionClass.FinalizeLandRecords);
+        _consumeRecord(parcelId);
         _landRegistry.activateParcel(parcelId, expectedRevision, finalAnchor, transactionId);
     }
 
@@ -138,6 +140,7 @@ contract LandRegistryApp is ILandRegistryApp, EIP712 {
         bytes32 transactionId
     ) external {
         _requireLandOfficeAction(msg.sender, OfficeTypes.OfficeActionClass.FinalizeLandRecords);
+        _consumeRecord(parcelId);
         _landRegistry.reviseParcel(parcelId, expectedRevision, input, transactionId);
     }
 
@@ -149,6 +152,7 @@ contract LandRegistryApp is ILandRegistryApp, EIP712 {
         bytes32 transactionId
     ) external {
         _requireLandOfficeAction(msg.sender, OfficeTypes.OfficeActionClass.FinalizeLandRecords);
+        _consumeRecord(parcelId);
         _landRegistry.retireParcel(parcelId, expectedRevision, retirementAnchor, transactionId);
     }
 
@@ -158,6 +162,7 @@ contract LandRegistryApp is ILandRegistryApp, EIP712 {
         if (!_currentLandPartyPolicy().canAcquireLand(input.holder)) {
             revert InvalidParty(input.holder);
         }
+        _consumeRecord(input.parcelId);
         _landRegistry.registerTitle(titleId, input, transactionId);
     }
 
@@ -209,6 +214,7 @@ contract LandRegistryApp is ILandRegistryApp, EIP712 {
         ) {
             revert TitleNotExpiredLease(titleId);
         }
+        _consumeRecord(parcelId);
         _landRegistry.closeTitle(parcelId, titleId, expectedVersionHash, closingAnchor, transactionId);
     }
 
@@ -220,6 +226,7 @@ contract LandRegistryApp is ILandRegistryApp, EIP712 {
         bytes32 transactionId
     ) external {
         _requireLandOfficeAction(msg.sender, OfficeTypes.OfficeActionClass.FinalizeLandRecords);
+        _consumeRecord(parentParcelId);
         _landRegistry.subdivideParcel(parentParcelId, expectedParentRevision, children, transactionId);
     }
 
@@ -231,6 +238,7 @@ contract LandRegistryApp is ILandRegistryApp, EIP712 {
         bytes32 transactionId
     ) external {
         _requireLandOfficeAction(msg.sender, OfficeTypes.OfficeActionClass.FinalizeLandRecords);
+        _consumeRegistryApproval(registryStateHash(sourceParcelIds));
         _landRegistry.mergeParcels(sourceParcelIds, expectedRevisions, result, transactionId);
     }
 
@@ -241,6 +249,7 @@ contract LandRegistryApp is ILandRegistryApp, EIP712 {
         bytes32 transactionId
     ) external {
         _requireLandOfficeAction(msg.sender, OfficeTypes.OfficeActionClass.FinalizeLandRecords);
+        _consumeRegistryApproval(_includeRecord(_includeRecord(bytes32(0), first.parcelId), second.parcelId));
         _landRegistry.adjustBoundary(first, second, transactionId);
     }
 
@@ -290,7 +299,7 @@ contract LandRegistryApp is ILandRegistryApp, EIP712 {
     function approveDisputeAction(bytes32 disputeId, bytes32 actionHash, bytes32 expectedStateHash, uint64 expiresAt)
         external
     {
-        if (_officeRegistry.roleOf(_landOfficeId, msg.sender) != OfficeTypes.OfficeRole.Clerk) {
+        if (_officeRegistry.roleOf(_registryOfficeId, msg.sender) != OfficeTypes.OfficeRole.Clerk) {
             revert InvalidLandDisputeOfficer(msg.sender);
         }
         if (actionHash == bytes32(0)) revert InvalidDisputeActionHash();
@@ -301,14 +310,14 @@ contract LandRegistryApp is ILandRegistryApp, EIP712 {
         if (expectedStateHash != currentStateHash) {
             revert StaleDisputeApprovalState(disputeId, expectedStateHash, currentStateHash);
         }
-        (IIdentityRegistry identityRegistry, uint64 activatedAt) = _disputeAuthorityContext();
+        (IIdentityRegistry identityRegistry, uint64 activatedAt) = _registryAuthorityContext();
         if (block.timestamp <= activatedAt) revert InactiveLandDisputeAuthority(address(this));
         bytes32 personId = _verifiedOfficerPerson(identityRegistry, msg.sender);
         _disputeApprovals[disputeId][msg.sender] = DisputeApproval({
             expiresAt: expiresAt,
             actionHash: actionHash,
             stateHash: currentStateHash,
-            authorizationHash: _disputeClerkAuthorization(identityRegistry, msg.sender, personId, activatedAt)
+            authorizationHash: _clerkCommitment(identityRegistry, msg.sender, personId, activatedAt)
         });
         emit DisputeActionApproved(disputeId, actionHash, msg.sender, currentStateHash, expiresAt);
     }
@@ -357,6 +366,8 @@ contract LandRegistryApp is ILandRegistryApp, EIP712 {
         if (_isCompleteParty(input.beneficiary) && !_currentLandPartyPolicy().partyExists(input.beneficiary)) {
             revert InvalidParty(input.beneficiary);
         }
+        (bytes32 parcelId,,) = _landRegistry.getTransferContext(input.titleId);
+        _consumeRecord(parcelId);
         _landRegistry.registerEncumbrance(encumbranceId, input, transactionId);
     }
 
@@ -367,6 +378,7 @@ contract LandRegistryApp is ILandRegistryApp, EIP712 {
         bytes32 transactionId
     ) external {
         _requireLandOfficeAction(msg.sender, OfficeTypes.OfficeActionClass.FinalizeLandRecords);
+        _consumeRecord(_landRegistry.getEncumbrance(encumbranceId).parcelId);
         _landRegistry.releaseEncumbrance(encumbranceId, releaseAnchor, transactionId);
     }
 
@@ -383,34 +395,17 @@ contract LandRegistryApp is ILandRegistryApp, EIP712 {
         if (approval.stateHash != currentStateHash) {
             revert StaleDisputeApprovalState(disputeId, approval.stateHash, currentStateHash);
         }
-        (IIdentityRegistry identityRegistry, uint64 activatedAt) = _disputeAuthorityContext();
+        (IIdentityRegistry identityRegistry, uint64 activatedAt) = _registryAuthorityContext();
         bytes32 clerkPersonId = _verifiedOfficerPerson(identityRegistry, clerk);
         if (clerkPersonId == _verifiedOfficerPerson(identityRegistry, msg.sender)) {
             revert DistinctLandDisputeOfficersRequired(disputeId);
         }
-        bytes32 currentAuthorization = _disputeClerkAuthorization(identityRegistry, clerk, clerkPersonId, activatedAt);
+        bytes32 currentAuthorization = _clerkCommitment(identityRegistry, clerk, clerkPersonId, activatedAt);
         if (approval.authorizationHash != currentAuthorization) {
             revert StaleDisputeClerkAuthorization(disputeId, clerk);
         }
         delete _disputeApprovals[disputeId][clerk];
         emit DisputeApprovalUsed(disputeId, actionHash, clerk, msg.sender);
-    }
-
-    function _disputeAuthorityContext() private view returns (IIdentityRegistry identityRegistry, uint64 activatedAt) {
-        GovernanceTypes.ModuleRecord memory authority = _kernel.getModuleRecord(KernelModuleIds.LAND_REGISTRY_AUTHORITY);
-        GovernanceTypes.ModuleRecord memory land = _kernel.getModuleRecord(KernelModuleIds.LAND_REGISTRY);
-        GovernanceTypes.ModuleRecord memory office = _kernel.getModuleRecord(KernelModuleIds.OFFICE_REGISTRY);
-        if (
-            authority.moduleAddress != address(this) || land.moduleAddress != address(_landRegistry)
-                || office.moduleAddress != address(_officeRegistry)
-        ) revert InactiveLandDisputeAuthority(address(this));
-
-        GovernanceTypes.ModuleRecord memory identity = _kernel.getModuleRecord(KernelModuleIds.IDENTITY_REGISTRY);
-        activatedAt = authority.activatedAt;
-        if (land.activatedAt > activatedAt) activatedAt = land.activatedAt;
-        if (office.activatedAt > activatedAt) activatedAt = office.activatedAt;
-        if (identity.activatedAt > activatedAt) activatedAt = identity.activatedAt;
-        return (IIdentityRegistry(identity.moduleAddress), activatedAt);
     }
 
     function _verifiedOfficerPerson(IIdentityRegistry identityRegistry, address officer)
@@ -420,23 +415,6 @@ contract LandRegistryApp is ILandRegistryApp, EIP712 {
     {
         personId = VerifiedOfficer.personId(identityRegistry, officer);
         if (personId == bytes32(0)) revert InvalidLandDisputeOfficer(officer);
-    }
-
-    function _disputeClerkAuthorization(
-        IIdentityRegistry identityRegistry,
-        address clerk,
-        bytes32 clerkPersonId,
-        uint64 activatedAt
-    ) private view returns (bytes32 authorizationHash) {
-        return keccak256(
-            abi.encode(
-                _officeRegistry.authorizationId(_landOfficeId, clerk),
-                address(identityRegistry),
-                clerkPersonId,
-                identityRegistry.electorateRevisionOf(clerkPersonId),
-                activatedAt
-            )
-        );
     }
 
     function _validateTransferParties(
@@ -521,14 +499,14 @@ contract LandRegistryApp is ILandRegistryApp, EIP712 {
         if (_kernel.getModule(KernelModuleIds.OFFICE_REGISTRY) != address(_officeRegistry)) {
             revert InvalidOfficeRegistry(address(_officeRegistry));
         }
-        (OfficeTypes.OfficeKind kind,) = _officeRegistry.getOfficeStatus(_landOfficeId);
+        (OfficeTypes.OfficeKind kind,) = _officeRegistry.getOfficeStatus(_registryOfficeId);
         if (kind != OfficeTypes.OfficeKind.LandRegistryOffice) {
-            revert InvalidLandRegistryOffice(_landOfficeId);
+            revert InvalidLandRegistryOffice(_registryOfficeId);
         }
 
-        officeRole = _officeRegistry.roleOf(_landOfficeId, caller);
+        officeRole = _officeRegistry.roleOf(_registryOfficeId, caller);
         if (!_currentOfficePermissionPolicy().isActionAuthorized(kind, officeRole, actionClass)) {
-            revert UnauthorizedLandRegistryOfficeAction(caller, _landOfficeId, actionClass);
+            revert UnauthorizedLandRegistryOfficeAction(caller, _registryOfficeId, actionClass);
         }
     }
 

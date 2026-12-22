@@ -46,7 +46,10 @@ When the verified deployment has `justiceEnabled: true`, use the current `justic
 `JusticeApp.isCurrent()` before enabling writes. On mismatch, disable these actions without falling back to an office workflow. [Justice procedures and operator handoff](../docs/phase-a/JUSTICE.md#operator-handoff)
 describe the exact unsigned packet and public disclosure point. Signed identity decisions use
 `JusticeApp.executeIdentity`. For restrictions and awards use `executeMembership` and `executeFinancial`.
-Voluntary wallet migration instead uses `JusticeIdentityWriter.requestWalletMigration(newWallet, expiresAt)`
+For actions requiring notice, post only the [private case commitment](../docs/phase-a/JUSTICE.md#starting-the-notice-period)
+through `JusticeDecisions.recordNotice`. Check the recorded time and private service proof before signing.
+A protected office holder must leave office before exceptional recovery.
+Voluntary wallet migration uses `JusticeIdentityWriter.requestWalletMigration(newWallet, expiresAt)`
 from the old active wallet and `acceptWalletMigration(personId, requestId)` from the destination. The case
 file, evidence, deliberation and pre-disclosure signing packet do not belong in the public UI.
 
@@ -118,8 +121,8 @@ contract has no live administrative or recovery controls.
 - when a reviewed migration has separately approved app and authority-pointer actions, execute them atomically with `actionTimelock.executeActions(actionIds)` after every action reports executable
 - for a `State` module replacement, require the migration manifest in the proposal UI. Updating a pointer leaves
   the old records and assets in place
-- the incumbent Senate cannot cancel or hold open the active referendum that replaces `SENATE_APP`, cannot cancel
-  the resulting action, and the timelock skips that app's pending-cancellation hook only for the same action
+- hide Senate veto and cancellation controls for exact `SENATE_APP` replacement and constitutional amendments,
+  including the shared treaty tier. Both the referendum and its queued action ignore pending Senate votes
 - the constitutional-review pause hook is skipped only for the exact `CONSTITUTIONAL_REVIEW` replacement
 - optional hooks use a 100,000-gas cap, fixed output buffers and canonical ABI checks. An underfunded call reverts. Estimate transaction gas with these callback budgets included
 - mutual Senate/review blocking and broken referendum dependencies
@@ -501,7 +504,7 @@ Use `DecisionApp` for bounded Congress and ministry decisions:
   - `executeCongressDecision(decisionId)`
 - Congress ministry funding:
   - `createCongressFundMinistryDecision(...)`
-  - source authorizes the exact decision ID and approves `MinistryTreasury` for the token amount
+  - source authorizes the exact decision ID and approves `MinistryTreasury` for exactly the funding amount
   - Congress support/execute uses the same functions above
 - Ministry ERC20 transfer:
   - `prepareMinistryTokenTransferDecision(...)`
@@ -513,13 +516,21 @@ Use `DecisionApp` for bounded Congress and ministry decisions:
   - `prepareMinistryClerkDecision(...)`
   - `executeMinistryDecision(decisionId)`
 
-For Congress token transfers, the source approves `DecisionApp`. For Congress ministry funding, the source approves
-`MinistryTreasury`. In both cases the source must also authorize the exact decision ID. An allowance alone cannot authorize
-a decision. Creation auto-authorizes the source only when `source == msg.sender`, meaning the active
-Congress member creating the decision is also the recorded source wallet. Every other source must call
-`authorizeCongressDecisionSource(decisionId)` itself and may revoke with
-`revokeCongressDecisionSource(decisionId)` before execution. For ministry decisions, the current contract model
-treats the office admin wallet as the ministry signer/source wallet.
+Enable ministry funding only when `DECISION_APP` and `MINISTRY_TREASURY_FUNDING_AUTHORITY` both resolve to
+the verified decision app. Check the current treasury's allowance for that token. An oversized or unlimited
+allowance will fail. Revoke stale allowances and approve one funding amount at a time. For ordinary Congress
+token transfers, the spender is `DecisionApp`. The exact allowance check applies only to ministry funding.
+
+Both Congress paths require consent for the exact decision ID. A Congress member who creates a decision
+using their own wallet as the source authorizes it at creation. Other payers must call
+`authorizeCongressDecisionSource(decisionId)`. Any payer can withdraw consent before execution with
+`revokeCongressDecisionSource(decisionId)`. Show token allowance revocation separately,
+including [before upgrades](../docs/Upgrade-And-Liveness.md#ministry-funding-upgrades).
+
+The current administrator can discard a prepared ministry decision with `cancelMinistryDecision(decisionId)`,
+including one left by a predecessor. Only the original
+source wallet can execute it while still authorized as administrator. Congress can add local offices
+but cannot register another Ministry of Finance.
 
 Congress decisions keep `getDecision(decisionId).supportRequired` from preparation and require the same Congress
 cycle at execution. Support is rechecked against current members, but `requiredCongressSupport()` describes the
@@ -610,7 +621,16 @@ the budget or reversing completed payments.
 - use the registries for read pages and event indexing
 - land titles use `PartyRef(namespace,id)`. Show the stable party and resolve current signers from
   `LandPartyPolicy`
-- clerks prepare parcel drafts and approve exact dispute actions. The registrar finalizes live record changes
+- for [registry decisions](../docs/Land-Cadastre.md#office-workflow), encode the full typed call, including
+  its selector. Show the clerk all parameters and records before hashing the calldata. Read
+  `registryStateHash(recordIds)` at the same block. Use one company ID or parcel ID, the parent for a split,
+  both parcels in order for a boundary change, or the ordered source IDs for a merge
+- a verified clerk submits `approveRegistryAction(keccak256(calldata), recordIds, stateHash, expiresAt)`
+  with up to 14 days to finalize. After a module change wait until the timestamp advances. Check
+  `getRegistryApproval(actionHash, stateHash)` and simulate the administrator's exact call. A different
+  verified administrator submits it unchanged. Offer `withdrawRegistryApproval(actionHash, stateHash)`
+  to the approving clerk. Refresh the records and request a new approval after a state change
+- drafts, applications, filings, signed title transfers and disputes have their own workflows
 - read `landRegistry.getTransferContext(titleId)` for the parcel ID, seller and parcel version.
   Fetch the current title version and nonce. Use the title version for anchor lineage. Call
   `hashTitleTransferAuthorization`, collect both EIP-712 signatures and have the registrar
@@ -656,25 +676,43 @@ adoption delay, then the typed `LegislationRepeal` timelock action. The next `ca
 receipts before submission. Submitted signatures are historical. `resetPublicPetition` permits fresh signatures
 after defeat/cancellation or a canceled/expired unexecuted action. The next round has a fresh petition/referendum ID.
 
-On both networks, two eligible voters with 5,000 LLM each at the snapshot can pass an ordinary repeal
-if everyone else abstains. Show the pinned policy, weighted totals and 10,000-LLM quorum.
+Show the pinned policy, weighted totals and 10,000-LLM quorum. The vote itself has no headcount
+minimum. One eligible voter with 10,000 LLM of voting power can pass an unopposed repeal on either network.
 
-Disable `HeadOfStateApp.voteForPresident` while `PresidentRegistry.isPresidentInTerm()` is true. The contract rejects
-early ballots.
+Enable `HeadOfStateApp.voteForPresident` only during a vacancy or from the term expiry timestamp.
+Use `PresidentRegistry.isPresidentInTerm()` to check the term before showing election or resignation controls.
+For succession, read `PresidentRegistry.seniorVicePresidentPersonId()`. The longest continuously serving
+deputy can succeed from either slot. Check their active wallet and Senate seat. If the senior deputy
+is missing or ineligible, resignation opens a new election.
 
 The Prime Minister is a separate Congress-appointed office. `CabinetApp` removal requires at least the stored
 appointment tally, even after Congress shrinks. Eligible runner-up succession may maintain occupancy but is not
 guaranteed. If the remaining membership cannot meet that tally, show the actual blocked removal threshold and PM
 term expiry. There is no emergency dismissal control.
 
+For minister dismissal, show `CabinetApp.dismissalVoteCount(ministry)` against
+`CabinetApp.requiredDismissalVotes(ministry)`. Zero required votes means no sitting minister.
+Check `CabinetApp.canDismissMinister(ministry)` before finalizing. Only the appointing Prime Minister
+may call `CabinetApp.initiateMinisterDismissal(ministry)` during the same mandate, before any valid
+dismissal votes count. Refresh the threshold on `MinisterDismissalInitiated` and Congress membership changes.
+
+Decode the full `ExecutiveRegistry.getMinister(ministry)` record, including the final
+`appointingSupport` and `appointingMandate` fields. For Justice admissions, hash the full ABI-encoded
+Interior record for `ministerMandateHash`. Rebuild and re-sign any admission that used the six-field
+encoding. See [the registry compatibility notes](../docs/Architecture.md#governance-and-module-evolution).
+
 For lending:
 
 - a fresh demo seeds no LP position or loan, but later transactions can change balances. Read and verify the actual
   pool's liquidity, shares, debt and reserves on-chain.
   Read-only and transactional screens must match the selected network and deployed source
-- the deployed fixed oracle returns `2_000_000` USDC base units per whole LLM (`1 LLM = 2 USDC`)
-- current risk parameters are 30% max LTV, 40% liquidation threshold, 15% liquidation bonus, 15% reserve factor,
-  1,000,000 USDC total borrow cap, and no per-person cap on the Sepolia demo
+- read `riskParameters()` from the current `LENDING_RISK_PARAMETER_POLICY`. Mainnet starts with
+  `maxLtvBps == 0` and a 100,000 USDC per-person cap. Disable draws at zero LTV and handle
+  `BorrowingDisabled()` if the policy changes before submission. Keep withdrawals and loan settlement available
+- the Sepolia demo starts at 30% maximum LTV with `maxDebtPerPerson == 0`, meaning no per-person cap.
+  Both profiles start with a 40% liquidation threshold, 15% bonus, 15% reserve factor and
+  1,000,000 USDC total borrow cap. Label the initial fixed quote of `2_000_000` USDC base units
+  per LLM as a configured price. Refresh the quote and policy addresses after governance changes
 - `currentDebtOf(personId)` previews the current compounded debt
 - `totalBorrows()` and `borrowIndex()` return stored checkpoints. Refresh them after `accrueInterest()` or another
   mutating pool transaction and do not expect a time-only block to change them
@@ -686,15 +724,18 @@ For lending:
   cached index/rate data. Cash, LP shares and reserves do not change, and outstanding debt is never reset this way
 - display `StakeLienRegistry.retainedStakeFloorOf(personId)` and `loanBookOf(personId)`. Ownership and floor persist
   until the originating pool explicitly closes the loan, even if liquidation previously reduced its lien to zero
+- show `lienedStakeOf(personId)` separately from total stake. Each draw locks all stake above both floors.
+  Adding stake alone leaves loan health unchanged. Offer `pledgeStake(amount)` only to the active wallet
+  of a borrower with an open loan in the current pool, even when draws are disabled. Use LLM base units
+  (18 decimals). Simulate the pledge, then refresh the lien and `healthFactorOf(personId)` after confirmation
 - retired pools cannot add borrowing. The current pool cannot take another pool's open loan. New origination also
   requires the pool's immutable identity/stake/lien registries to equal canonical ledger IDs. Show old-pool repay,
   liquidation, bad-debt and LP withdrawal paths against the original address, subject to liquidity/policy constraints
-- reject a risk-policy form unless `liquidationThreshold * (1 + liquidationBonus) <= 100%`
+- allow zero maximum LTV in risk-policy forms. Require a liquidation threshold above maximum LTV
+  and `liquidationThreshold * (1 + liquidationBonus) <= 100%`
 - `absorbBadDebt(personId)` is permissionless but rejects while recoverable collateral can cover the rounded seizure
-  for the smallest repayment that actually reduces scaled debt. The active pool uses surplus stake. Retired-pool
-  health, liquidation and bad-debt calculations cap it at the remaining recorded lien. Newly unpledged stake must
-  not be displayed as additional retired-book collateral. Protected/retained floor stake is not recoverable
-  collateral
+  for the smallest repayment that actually reduces scaled debt. Current and retired pools both limit
+  collateral to the smaller of the remaining lien and stake above the higher of the two floors
 
 ## Authority continuity and signing requirements
 
@@ -708,9 +749,12 @@ For lending:
   including a receipt cast from a prior wallet. Read old receipts as historical records.
 - New ministry decisions use the current minister wallet after migration. Prepared decisions keep their exact
   original funding source. Prepare a fresh decision after migration.
-- Senate votes are direct and occupancy-bound. Read `SenateApp.requiredSupport()` for the live strict majority of
-  occupied seats, with a floor of two and any higher policy minimum. There are no President proxy votes or proxy
-  entry points. `PresidentRegistry.presidencyNonce()` still identifies presidential appointment lifecycles.
+- Use `SenateApp.requiredSupport()` for a new vote or disbursement suspension. For an open cancellation, veto
+  or sub-legal repeal, `requiredSupportSnapshot` holds the opening minimum. Show the higher of that minimum and
+  a strict majority of occupied seats. At and after the deadline, use
+  `SenateSeatRegistry.occupiedSeatCountBefore(deadline)` and the vote's support count. Once finalized, display
+  `supportSnapshot` and `requiredSupportSnapshot` as the final tally and threshold.
+- The President cannot cast proxy votes. `PresidentRegistry.presidencyNonce()` identifies presidential terms.
 - Senate repeal is sub-legal-only. The legislation registry rejects a Senate caller claiming another repeal
   origin. One person may control more than one seat.
 - The land transfer request and EIP-712 type include `expectedParcelVersionHash` after `expectedVersionHash`.

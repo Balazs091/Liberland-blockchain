@@ -11,23 +11,28 @@ officials. Adjudication of property rights remains outside both profiles.
 
 ## Who may decide
 
-Each appointed body has 3 to 15 distinct verified adult citizens. A majority means more than half of the
-appointed roster. Absence, abstention, conflicts and vacancies do not reduce that number. The subject cannot
-vote on their own case. A signer must hold the person's current active wallet. Removed membership and a current
-restriction on holding an appointment prevent service. Off-chain review handles other conflicts and recusal.
+Each body has 3 to 15 appointed members. A decision needs more than half of the full roster.
+Absences, abstentions, conflicts and vacancies leave the threshold unchanged. The subject cannot
+vote on their case. At execution each signer must be a verified adult citizen with an active
+wallet, no final suspension, intact membership and no current `Appointive` restriction. The bodies
+handle other conflicts and recusals privately.
 
-The public charter fixes the roster, term end, permitted rights and maximum duration per restriction.
-The appointing authority publishes the charter and binds its hash to the application. It can choose narrower
-limits. The application caps temporary restrictions at one year. Roster or charter replacement requires the
-constitutional module governance route. Change `JUSTICE_APP` and `IDENTITY_WRITER` together, retain the stable
-decision, membership and compensation records, and collect fresh signatures for unexecuted decisions.
+The charter sets the term end, permitted rights and maximum restriction duration, up to 365 days.
+Publish the charter and supply its hash and the five rosters when deploying the app. Each decision
+must execute **before** its signed deadline. The deadline cannot exceed the term end. Renew the
+rosters in time to handle pending cases, including those still in their notice period.
+
+To replace a roster or the charter, use constitutional module governance. Point `JUSTICE_APP` and
+`IDENTITY_WRITER` at the same new `JusticeApp`. Keep `IDENTITY_REGISTRY_AUTHORITY` pointed at the
+`JusticeIdentityWriter` used by that app. Preserve the decision, membership and compensation
+records and collect fresh signatures for pending decisions.
 
 | Effect | Required approval | Limit |
 | --- | --- | --- |
 | Citizenship acquisition | Admission Commission majority, sitting Interior Minister, sitting President and destination consent | Signed regular, descent or birth route. An existing applicant keeps their active wallet. The approved mandate is bound to the current President sequence and minister's term record. |
 | Fraud annulment | Two disjoint Commission review stages, each with its own majority | At least 21 days from service. No recorded original Commission approver may vote. Preserves the person's wallet and assets. |
 | Citizenship restoration | Both Commission review majorities | Reverses only the exact active annulment recorded by this system. |
-| Adulthood recognition | Admission Commission majority and active wallet consent | Updates a verified minor's age classification after evidence review. |
+| Adulthood recognition | Admission Commission majority and active wallet consent | Recognizes a verified minor who is a citizen or e-resident as an adult. |
 | Exceptional wallet recovery | Council majority, separate Panel majority and destination consent | At least 30 days from service. Current active link required. Changes one protocol wallet link for the same person. The case record includes any objections and their resolution. |
 | Temporary restriction | Council and Panel majorities | At least 21 days from service. Exact person, rights and exclusive end. Only charter rights may be affected. |
 | Membership removal | Council and Panel majorities | At least 21 days from service. Ends membership without a timer. Citizenship and property are separate. |
@@ -35,12 +40,25 @@ decision, membership and compensation records, and collect fresh signatures for 
 | Compensation | Council and Panel majorities on a separate financial decision | At least 21 days from service. A final award can use only the signed amount of an eligible voluntary LLM deposit. |
 | Funded restoration | Council and Panel majorities on a separate financial decision | Credit the original subject using funds allocated to the exact award, up to its unrestored amount. |
 
-The admission, annulment and annulment review rosters are disjoint. The Council and Panel rosters are also
-disjoint. Shortfalls require a valid appointment through governance. Expired terms stop new executions. The private
-conflict check covers earlier admissions whose signers are absent from the new public ledger.
-The contracts block restrictions, removal and annulment against protected office holders. Their
-cases require the appropriate constitutional procedure. Ordinary voluntary wallet changes use direct old and new wallet consent, and an
-active citizen can renounce citizenship through the typed identity writer.
+The three Commission rosters must be disjoint. The Council and Panel must also have separate
+members. Check that the President and Interior Minister are different people and that neither
+sits on the Admission Commission. Even if they abstain, that overlap blocks admissions. The
+deployment script checks the genesis President. Repeat the check before each new appointment.
+For admissions that predate the public ledger, check the original signers privately before
+appointing the annulment panels.
+
+Justice cannot annul a protected official's citizenship, recover their wallet, remove their
+membership or impose or resume a restriction. This protection covers the President and both
+Vice Presidents during the presidential term, serving Prime Minister and ministers, and active
+Senate and Congress members. Follow the relevant constitutional procedure. Voluntary wallet
+changes require the old and new wallets' consent. An active citizen can renounce citizenship
+through `JusticeIdentityWriter`. Check [address-based registry records](../Land-Cadastre.md#wallet-changes)
+separately. Recovery cannot transfer tokens held directly in a wallet.
+
+Neither the subject nor the beneficiary may sign a compensation decision as a Council or Panel member.
+A person who has lost citizenship can still have an order stayed or revoked, or a membership removal
+reversed. None of those remedies grants citizenship. Imposing or resuming a restriction requires
+current citizenship.
 
 ## Private cases and public decisions
 
@@ -49,12 +67,35 @@ authorised representatives and assigned decision makers receive access. Before s
 checks lawful service, the opportunity to answer, hearing and review where applicable, and any stay. A
 cryptographic commitment identifies the reviewed record. The signatures attest those procedural facts.
 
-Prepare a redacted public ruling that identifies the subject and explains the decision. Use a durable
-content-addressed URI and preserve copies. Sign the exact URI hash and a salted commitment to the private
-record. Submit only the public ruling URI, decision fields, typed effect and approvals to Ethereum. The
-execution event publishes the ruling URI and the two commitments. Transaction submission can expose the
-packet even if it reverts, so publish and relay only after the case has reached its disclosure point. Keep
-private documents, witness details and unneeded identifying information out of the public packet.
+### Starting the notice period
+
+For annulment, recovery, restriction, membership removal and compensation, choose a fresh random 32-byte
+decision ID. Keep it secret. Compute `effectHash` locally and send only the following commitment to
+`JusticeDecisions.recordNotice` through a neutral relayer.
+
+```solidity
+keccak256(abi.encode(decisionId, personId, uint8(action), effectHash))
+```
+
+Record the service evidence privately. Set `noticeAt` to the later of actual service and the confirmed
+`noticeRecordedAt(commitment)` time. A timestamp proves when the commitment existed. It cannot prove
+who received the papers. A missing commitment or an earlier signed date prevents execution. Changing
+the subject, action or effect requires fresh notice. Replacing the decision makers alone requires fresh
+signatures and preserves the original notice. Anyone can submit a hash, but this gives them no authority
+over the case. Avoid predictable IDs and public RPC calls containing case data.
+
+A temporary restriction expires no later than `noticeAt + 21 days + maxRestrictionDuration`.
+A delay in execution shortens the remaining restriction. A stay cannot extend it.
+
+### Public ruling
+
+Prepare a redacted public ruling that identifies the subject and explains the decision. Use a durable,
+content-addressed URI of at most 256 UTF-8 bytes and preserve copies. Sign the exact URI hash and
+a salted commitment to the private record. Submit only the public ruling URI, decision fields,
+typed effect and approvals to Ethereum. The execution event publishes the ruling URI and the
+two commitments. Submission can expose the packet even if the transaction reverts. Wait until
+disclosure is authorized before publishing or relaying. Keep private documents, witness details
+and unnecessary identifying information out of the public packet.
 
 Each certificate is signed under the `Liberland Justice` EIP-712 domain, version `1`, with the target chain ID
 and application address. The ABI exposes `decisionDigest` and `destinationConsentDigest`. Use the field order
@@ -68,8 +109,9 @@ and wallet changes. Exceptional recovery follows completed recoveries for the sa
 citizenship restoration and membership decisions follow changes of citizenship status. Membership relief
 also checks the specified order or membership revision. Financial rulings bind the exact lot or award.
 A person can change their active wallet while a person-directed ruling is pending. Admission also binds the
-presidency sequence and the ABI hash of the current Interior Minister record. A recipient signs the separate
-destination digest.
+presidency sequence and the ABI hash of the full current Interior Minister record, including
+`appointingSupport` and `appointingMandate`. If the mandate changes, collect fresh signatures.
+The destination wallet signs its own consent digest.
 
 Any relayer can execute the final signed decision once its notice window has elapsed. All checks, replay
 recording and the effect run in the same transaction. Reverted effects leave the decision available for
@@ -92,6 +134,7 @@ Prepare the unsigned packet with Python 3 and Foundry `cast`.
 python3 scripts/prepare-justice-decision.py public-decision.json > unsigned-decision.json
 ```
 
+For decisions requiring notice, compare the helper's `noticeCommitment` with the recorded hash before signing.
 The helper computes the effect, reason and decision hashes and outputs `authorityTypedData`, plus
 `destinationTypedData` when the action requires wallet consent. It rejects unknown fields and ruling URLs
 with credentials, queries or fragments. It runs offline and produces unsigned output. Check redaction, salting,
@@ -115,13 +158,23 @@ packet private until the approved submission point and simulate the complete cal
 
 ## Voting, stake and custody
 
-The Justice policy excludes people from the constitutional headcount and voting weight after
-membership removal, while their stake is below the minimum or during the waiting period after unstaking. Temporary political restrictions affect live participation.
-The electorate records completed-block snapshots. Existing ballots keep their original eligibility snapshot.
-A new ballot requires a certified current-epoch snapshot. Treat historical reads during an unprocessed expiry
-gap as diagnostic. Process due welfare expiries with bounded `syncExpired` calls, then let a block complete
-before relying on a new snapshot. Congress candidacy and Cabinet appointments also check appointment
-eligibility. Other institutions read their own restriction bits. Lending keeps its separate identity, stake and welfare checks.
+Membership removal, insufficient pooled stake and the waiting period after unstaking exclude
+a citizen from the Justice profile's constitutional headcount and voting weight. Temporary
+restrictions leave the headcount unchanged. Their effects depend on the action.
+
+| Right | Effect while restricted |
+| --- | --- |
+| `Political` | Blocks actions requiring current good standing. Also prevents voting in country representative elections and serving as a representative. |
+| `Community` | The registry records the order. No contract enforces this bit. Leave it out of the charter mask unless a community service will enforce it. |
+| `Appointive` | Blocks signing as a Justice decision maker, including the President and Interior Minister on admissions. |
+| `Representation` | Blocks standing and serving as a country representative. The person may still vote if otherwise eligible. |
+| `AppointmentEligibility` | Blocks actions that check appointment eligibility, including Congress candidacy and Cabinet appointments. |
+
+Existing ballots retain their original snapshots. Check live participation rules separately.
+A new snapshot ballot requires a certified completed block in the current electorate epoch.
+Process due welfare expiries with bounded `syncExpired` calls, then let a block complete
+before requesting a new snapshot. Treat historical reads during an unprocessed expiry gap as
+diagnostic. Lending applies separate identity, stake and welfare checks.
 
 Compensation runs in a separate LLM escrow. A person deposits a fixed lot with a terms hash and expiry.
 An award identifies one lot and an earlier completed-block cutoff. Later deposits are separate lots.
@@ -133,12 +186,12 @@ identifies its issuing escrow. The subject claims the restored LLM there using t
 A retired escrow accepts no new lots, awards or funding. Preserve the decision ledger and its award receipts
 when replacing the app or escrow. Existing pooled stake, loans and collateral remain in their original ledgers.
 
-## Fresh genesis and review
+## Fresh genesis and verification
 
-Supply the charter hash, term end,
-rights mask, duration limit and all five rosters of official genesis person IDs. The identity writer takes
-standing authority at completion, and the case app requires bootstrap retirement. Admission becomes
-available once the normal Cabinet process fills the Interior Ministry.
+Supply the charter hash, term end, rights mask, duration limit and five rosters of official
+genesis person IDs. The identity writer takes standing authority at completion. The case app
+requires bootstrap retirement. The Cabinet must fill the Interior Ministry before the first
+admission.
 
 Verify the complete genesis, canonical module bindings, private case operations and control of appointed
 wallets before public activation.

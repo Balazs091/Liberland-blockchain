@@ -8,6 +8,10 @@ Follow the [build instructions](Build.md) before running either stage. If you ha
 check the [storage changes](Gas-and-Storage.md) and plan a migration first. Verify the bytecode and
 writer address of the child contract returned by `CongressCandidateRegistry.rankingStore()`.
 
+Deploy Merit separately. For a fresh protocol deployment, run preparation once, then complete
+genesis against the confirmed kernel address. If any transaction has already been sent, follow
+[Interrupted broadcasts](#interrupted-broadcasts) before sending another one.
+
 ## Justice genesis option
 
 Set `JUSTICE_ENABLED` explicitly in both stages. Use the same profile and inputs for preparation and completion.
@@ -42,36 +46,30 @@ before the first payment. A Finance clerk can approve and route a sensitive admi
 multisig, the appointing authority must verify that its signers cannot also control the other officer’s wallet.
 See [Governance](Governance.md) for ruling deadlines and rotation.
 
-For both deployment profiles, link the Land Office administrator to a verified identity's active wallet and appoint
-a Land Office clerk from a different verified identity with an independently controlled active wallet. Use the
-normal clerk appointment workflow before accepting or resolving disputes. See [Land Cadastre](Land-Cadastre.md#office-workflow).
+In both profiles, set `LAND_ADMIN` and `COMPANY_REGISTRY_ADMIN` to active wallets on the verified
+genesis roll. Completion checks both administrators before sealing setup.
+Appoint an independently controlled clerk in each office through the ordinary appointment process.
+Each clerk and administrator needs a different verified identity and active wallet before the office
+can finalize decisions. See [Registry approvals](Land-Cadastre.md#office-workflow).
 
 ## Production Congress continuity
 
-Production has seven Congress seats and all seven must be populated at genesis. The recurring Congress cycle is 90 days.
+Preparation (`run()`) creates a new set of contracts and seeds citizens, stake, Senate, President
+and offices. The Congress and referendum registry writers remain on `InitialSetupAuthority`.
+The Justice profile also keeps the identity writer there. The manifest records `genesisComplete: false`.
+Keep clients offline and the operator available while bootstrap remains active.
 
-Because this deployment continues an existing Congress term, genesis creates two records:
-
-1. a finalized seed record that installs the seven incumbent office holders; and
-2. a live continuity election cycle ending at the imported pre-migration boundary.
-
-Deployment now requires two invocations. `run()` prepares contracts and seeds citizens, stake, Senate, President
-and offices. It leaves Congress and referendum registry authority parked on `InitialSetupAuthority` and outputs
-`genesisComplete: false`. This is **not a live deployment** and bootstrap is intentionally still present.
-
-After preparation transactions are confirmed, `completeGenesis(address)` creates the finalized seed term and live
-continuity election using the already-seeded citizen order. The live cycle requires a certified last-completed-block
-snapshot; completion must be in a block strictly after the last setup citizen mutation, so the snapshot may be that
-mutation block or a later completed block. Same-block completion reverts. Only the already-finalized
-seed term retains its setup block (it has no live vote). Completion activates the standing Congress/referendum
-writers, checks readiness, seals setup and retires bootstrap. Do not leave preparation unattended or launch a
-frontend against it.
+Completion (`completeGenesis(address)`) uses the citizen order already on chain. One transaction
+creates both Congress cycles. Cycle 1 installs the seven incumbents and is already final. Cycle 2
+opens the election for the remaining term. Its electorate snapshot uses the last completed block,
+so that transaction must land after the last citizen setup block. Completion then activates the
+standing writers, checks readiness, seals setup and retires bootstrap.
 
 Set `GENESIS_CONGRESS_CYCLE_END_TIMESTAMP` to the absolute Unix timestamp at which the remaining imported cycle should end. It must:
 
 - be in the future;
 - leave at least the full two-day nomination window and three-day voting window;
-- be no more than 90 days after deployment; and
+- be no more than 90 days after the transaction that creates the cycles; and
 - land exactly at `17:00 UTC`, which is `18:00` in fixed CET (`UTC+1`).
 
 This deliberately means CET, not daylight-saving CEST. Ethereum contracts do not have a reliable civil-time/DST oracle. If the intended requirement is always 18:00 in a European local timezone, seasonal boundary updates need a separately governed design.
@@ -83,17 +81,29 @@ to an arbitrary transaction hour.
 
 ## Required environment
 
-Copy `.env.example` to `.env`. Set the profile and its inputs as described above, then provide the following.
+Use `.env.example` as a list of input names. Both stages read the same operator's raw
+`PRIVATE_KEY` from the process environment. The operator controls bootstrap until completion.
+Use an isolated signing environment and a dedicated deployment key. Keep secrets out of source
+files, shell history, screenshots and shared logs. Independently verify the [signing checklist](Release-Readiness.md#signing-and-monitoring)
+before either stage. If custody policy requires hardware signing, adapt and rehearse that workflow first.
+
+Supply these inputs for the selected profile.
 
 - `MAINNET_RPC_URL`, `PRIVATE_KEY` and `ETHERSCAN_API_KEY`
-- The deployed `LLM_TOKEN` with 18 decimals and an immutable `cap()` of `70_000_000e18`. Include it in the treasury asset allowlist.
+- The confirmed `LLM_TOKEN` address from the [Merit deployment](#production-llm-deployment).
+  Include it in the treasury asset allowlist.
 - Canonical Ethereum L1 USDC at `0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48` (6 decimals). If supplied, the legacy `USDC_TOKEN` entry must match.
 - All other treasury assets and per-payout limits
 - A deployer LLM balance covering the sum of all `GENESIS_CITIZEN_*_ACTIVE_STAKE` values
-- At least seven eligible genesis citizens and the Senate seat assignments
-- Seven to nine ranked Congress candidates. The first seven take office.
+- At least seven distinct genesis citizens with at least 5,000 LLM of active stake each
+- Two to 100 Senate seats, each assigned to a different genesis citizen
+- Seven to nine distinct ranked Congress candidates with at least 6,000 LLM of active stake each.
+  The first seven take office.
 - `GENESIS_CONGRESS_CYCLE_END_TIMESTAMP`
-- The genesis President and mandate hash
+- Set `GENESIS_PRESIDENT_CITIZEN_INDEX` to one of the `GENESIS_SENATE_SEAT_*_CITIZEN_INDEX`
+  values and supply a nonzero `GENESIS_PRESIDENT_MANDATE_HASH`. The President must hold an active
+  Senate seat at appointment and at completion. In the Justice profile, exclude the President
+  from the Admission roster.
 - The four office administrators. Each must differ from the deployer.
 
 Do not commit secrets or real genesis personal metadata to the repository.
@@ -105,21 +115,17 @@ Deploy [Liberland Merit](../contracts/tokens/LiberlandMerit.sol) with the
 the entire supply once, up to 70 million LLM. Use the recipient and amount in the approved genesis allocation.
 Any unused capacity is permanently lost. The token has no owner, minter, proxy or pause function.
 
-Before running that script, supply `LLM_GENESIS_RECIPIENT`, `LLM_GENESIS_SUPPLY` in base units, and
-`LLM_GENESIS_MANIFEST_HASH` for the reviewed allocation record. It rejects other chains and invalid inputs before
-broadcast. The output `deployments/ethereum-mainnet-merit.json` records constructor arguments and runtime hash;
-simulation output alone is not evidence of a successful deployment. Verify the broadcast receipt and exact runtime,
-then use that token address as `LLM_TOKEN` for protocol genesis. If the recipient and deployer differ, transfer enough LLM to the deployer to cover all genesis stakes.
+Supply `LLM_GENESIS_RECIPIENT`, `LLM_GENESIS_SUPPLY` in base units and `LLM_GENESIS_MANIFEST_HASH`
+for the approved allocation. Use the same reviewed build for the token and both protocol stages.
+Compare the confirmed creation receipt, constructor arguments, supply and deployed runtime hash with
+`deployments/ethereum-mainnet-merit.json` and the allocation record. Set `LLM_TOKEN` to that exact
+address. The deployer needs enough LLM to cover every genesis stake.
 
-The `JUSTICE_ENABLED=true` profile wires the membership registry and its authorized writer at genesis. Use the
-Justice genesis option above when preparing that profile. See [Production assets](Production-Assets.md) and
-[Justice procedures](phase-a/JUSTICE.md).
-
-During genesis, the script temporarily approves `LLMStakingVault`, pulls each citizen's configured stake from the deployer, credits the matching person ID, and clears the approval. Deployment reverts if the token transfer is short or aggregate backing would be insufficient.
-
-The deployment also verifies `decimals() == 18`, `cap() == 70_000_000e18`, and `totalSupply() <= cap()` on the
-external LLM token. Verify separately that the deployed code cannot change or bypass the cap. `TreasuryVault` receives only pre-existing LLM through
-`receiveTokenDeposit`; it has no mint function or arbitrary token-call path.
+Preparation checks the runtime code of `LLM_TOKEN`. Completion repeats the check on the token
+returned by `LLMStakingVault.token()`. Both require the exact runtime hash of the locally compiled
+`LiberlandMerit`, 18 decimals, a cap of `70_000_000e18` and supply at or below the cap. The hash
+cannot identify a particular deployment or its initial allocation. Verify both independently as
+described in [Production assets](Production-Assets.md).
 
 ## Contribution-reward reserve
 
@@ -177,11 +183,27 @@ forge script scripts/Deploy.s.sol:Deploy \
   -vvvv
 ```
 
-The script writes the address manifest to `deployments/ethereum-mainnet.json`. Treat `deployments/` and `broadcast/` as environment-specific generated output.
+### Check preparation before completion
 
-The command above completes **preparation only**. Confirm its receipts and review the partial manifest, then set
-`GENESIS_KERNEL` to that manifest's exact `constitutionKernel`. Keep the same operator and genesis rank inputs.
-Simulate the second stage against that prepared chain, review it, and then broadcast:
+The command above completes **preparation only**. Wait for all preparation transactions to confirm.
+Archive the receipts, broadcast bundle and `deployments/ethereum-mainnet.json` before simulating
+completion. Simulations also write manifests.
+
+1. Compare the manifest's `constitutionKernel` with the confirmed contract creation and set
+   `GENESIS_KERNEL` to that address. Verify the operator still holds kernel bootstrap and owns
+   `InitialSetupAuthority`. Use the same build, operator, profile and approved inputs for both stages.
+2. Verify the citizen order, person IDs, wallets, stake and metadata against the approved roll.
+   The deployer temporarily approves the staking vault to pull backing before each citizen credit.
+   Check that the allowance returned to zero, the vault holds the approved token and its balance
+   covers the registry's total active stake.
+3. Check all Senate assignments and the President's person ID, wallet and mandate. Verify the four
+   office administrators, authority pointers and the roster for the selected profile.
+4. Simulate completion against the prepared chain. Review the expected transactions before
+   authorizing the second broadcast.
+
+The completion script checks the citizen IDs and wallets in order. Each active stake must still
+cover its approved amount. Additional stake is allowed. The script also checks the token address,
+Senate count and assignments, the seated President and the selected profile.
 
 ```bash
 forge script scripts/Deploy.s.sol:Deploy \
@@ -193,16 +215,42 @@ forge script scripts/Deploy.s.sol:Deploy \
   --rpc-url "$MAINNET_RPC_URL" --broadcast --slow --gas-estimate-multiplier 200 -vvvv
 ```
 
-Completion writes `ethereum-mainnet-activation.json` and, if the matching preparation manifest is present, updates
-its Congress fields and `genesisComplete`. Scripts also write files during simulation: **neither file proves a
-broadcast occurred**. Before enabling clients, independently verify confirmed receipts, exact module pointers,
-seven occupied seats, the continuity snapshot, setup sealing and all bootstrap-authority addresses equal to zero.
-Archive both stages' transaction bundles. For a partially broadcast stage use its reviewed Foundry `--resume`
-bundle; do not blindly rerun the non-idempotent preparation or reseed an existing continuity cycle.
-
 Use the shown gas-estimate margin and sequential broadcast. Source mutations reserve gas for the electorate
 callback. A same-block simulation can underestimate checkpoint allocation when transactions land in separate
 blocks. Check each prepared transaction against the target chain's gas cap.
+
+### Interrupted broadcasts
+
+Stop sending transactions. Preserve the original bundles and receipts. Check the operator's pending
+transactions, confirmed nonces and on-chain state before choosing how to continue.
+
+| Confirmed state | Operator action |
+| --- | --- |
+| Token creation or preparation only partly sent | Reconcile the original transactions and addresses. Use the original reviewed Foundry `--resume` bundle only if the remaining transactions and nonces still match. A fresh `run()` would create new contracts. Check for any outstanding vault allowance. |
+| Preparation confirmed and the original operator still holds kernel bootstrap | Simulate `completeGenesis(address)` again with the same kernel and inputs. Review the remaining actions against confirmed receipts before broadcasting them. |
+| Kernel bootstrap is zero | Completion cannot run again. Verify activation from confirmed receipts and contract state, even if a local manifest is missing or incomplete. |
+| Unexpected operator, writer, roll, cycle or contract address | Stop and reconcile the discrepancy with the approved deployment record. Keep clients offline. |
+
+On a completion retry, the script creates the two Congress cycles only if none exist. Otherwise
+it requires cycle 2 to be the latest, cycle 1 to be the current office term, the same ranked
+candidate list and the same future cycle end. It accepts a writer on setup or on its expected
+standing contract. It skips an existing setup seal and bootstrap roles already cleared on the
+office executor or router. The kernel loses bootstrap last. A retry cannot reopen setup, replace
+the slate or extend the election deadline.
+
+### Verify activation
+
+Completion writes `deployments/ethereum-mainnet-activation.json` and updates the Congress fields and
+`genesisComplete` in a matching preparation manifest if present. Neither file proves a broadcast.
+Before enabling clients, check the following at a confirmed block and archive both transaction bundles.
+
+- Match both manifests to the same kernel, mined code, module addresses, asset balances and approved roll.
+- Confirm seven incumbents in term 1, the ordered candidates and the end time of cycle 2. Its snapshot
+  must be the block immediately before the transaction that created both cycles.
+- Verify the standing Congress and referendum writers and, for Justice, its identity writer.
+  Confirm the President's person ID still holds a Senate seat.
+- Confirm `InitialSetupAuthority.isSealed()` is true. Read `bootstrapAuthority()` on
+  `OfficeExecutor`, `GovernanceRouter` and `ConstitutionKernel`. All three must return the zero address.
 
 ## Deployment scope
 
@@ -236,11 +284,21 @@ block; because creation selects the last completed block, it resumes in the next
 `snapshotAt`/`wasEligibleAt` reads and the policy/electorate already pinned by an active process are not changed by a
 later replacement.
 
-The initial lending configuration is fixed at 1 LLM = 2 USDC, 30% maximum LTV, 40% liquidation threshold, 15%
-liquidation bonus, 15% reserve factor, 1,000,000 USDC aggregate borrow cap, 100,000 USDC debt cap per person, 5%
-base APR, 13% APR at the 80% utilization kink, and 113% APR at full utilization. These are launch parameters, not
-immutable constitutional rules: the oracle, risk, and interest policies are governed replaceable modules. The pool
-contract and custody state still require an explicit migration plan if the pool app itself is ever replaced.
+**Mainnet borrowing starts disabled.** Verify that the kernel's `LENDING_RISK_PARAMETER_POLICY`
+returns zero from `maxLtvBps()`. An eligible borrower should see zero from `maxBorrowable` and
+`BorrowingDisabled()` when simulating a positive draw. Deposits and withdrawals remain available
+under the usual pool rules.
+
+The initial oracle always quotes 2 USDC per LLM. Before enabling loans, review the price source,
+quote units, handling of stale prices, available liquidity and exposure limits. Install and verify
+the approved oracle before governance activates a positive maximum LTV through a replacement risk
+policy. The contracts allow these changes independently. The pool checks the oracle's asset address
+but cannot tell whether its price reflects the market.
+
+The initial policy sets a 40% liquidation threshold, 15% liquidation bonus, 15% reserve factor and
+100,000 USDC debt cap per person. The pool caps total borrowing at 1,000,000 USDC. Rates run from
+5% base APR to 13% at 80% utilization and 113% at full utilization. Governance can replace the oracle,
+risk and interest policies. Replacing the pool itself requires a plan for custody and outstanding loans.
 
 APR is nominal and compounded per second, not an effective annual yield. The interest policy's combined maximum
 nominal rate must be at most 200%; the pool also rejects an incompatible RAY scale or out-of-range rate from a
@@ -252,8 +310,8 @@ nonzero numerical ceiling. Referendum and action timestamps must remain represen
 Debt uses one RAY-scaled global borrow index, and the effective rate/reserve inputs are checkpointed by elapsed
 interval. The risk policy rejects a threshold/bonus pair whose full-threshold liquidation could exceed all quoted
 collateral. A borrower's citizenship retained-stake floor is fixed when the lien begins and cleared only when the
-loan is explicitly closed after full debt repayment or bad-debt absorption, even if collateral/liquidation already
-reduced the lien to zero.
+loan closes, even if liquidation already reduced the lien to zero. Both current and retired pools
+count only pledged stake above the protected and retained floors. See [Lending and Treasury](Lending-And-Treasury.md).
 When total scaled debt reaches zero, a pool checkpoint may reset the borrow index to RAY, emitting
 `EmptyBookIndexReset`; cash, shares and reserves are unchanged, and outstanding debt cannot be reset this way.
 
@@ -266,7 +324,10 @@ not launch placeholders; add them only as reviewed modules once their law is def
 
 ## Module replacement release procedure
 
-Before proposing a replacement address, archive its deployed bytecode and compiler metadata, confirm it is not an independently upgradeable proxy or generic delegatecall executor, review every immutable dependency, and rehearse the migration on a fork with copied production state. A replacement app must preserve the interfaces needed during the transition or be deployed as part of an explicitly reviewed breaking migration. For a state-bearing module, prove how every required record and asset reaches the replacement before activating its canonical pointer; the kernel deliberately cannot infer or perform this migration.
+Archive the deployed bytecode and compiler metadata. Reject independently upgradeable proxies
+and generic delegatecall executors. Check each immutable dependency and the interfaces that must
+work during the transition. Rehearse on a fork with production state. Account for each record and
+asset before switching authority. The kernel cannot perform the migration.
 
 List every kernel pointer that must move. Many workflows have both an app pointer and registry-authority pointers.
 For related eligible pointers, use one `ModuleBundleUpdate` with the exact incumbent addresses and replacement
@@ -275,17 +336,20 @@ title counts and all dependent records. Separate queued actions passed to `Actio
 independently executable. Check the applicable governance delays and cancellation status before executing either
 path. Rehearse a rollback with records as well as addresses.
 
-Treat `ReferendumApp` replacement as a special release: it is the only current referendum-creation path. A defective approved replacement cannot be repaired without an already functioning governance origin or a new trust root. Its full create, vote, finalize, enact, veto-integration, and module-routing lifecycle must pass on a production-state fork before the address is proposed.
+Check every app that can originate governance actions. The router trusts those apps to limit
+which single-module updates they propose. Test both authorized and rejected actions.
+`ReferendumApp` is the only current path to create a referendum. A defective replacement can
+block its own repair. Rehearse creation, voting, finalization, enactment, vetoes and a second
+upgrade through the proposed app before submitting the first proposal.
 
 Optional Senate/review probes have a 100,000-gas budget and require exact canonical ABI responses. A genuine
 over-budget/reverting/malformed hook is ignored; deliberate caller underfunding reverts rather than bypassing a
 valid record. Replacement bytecode must fit that interface and budget.
 
-The incumbent Senate cannot cancel or hold open the active referendum proposing its exact `SENATE_APP` replacement,
-cannot cancel the resulting queued action, and its pending-cancellation hook is skipped only for that action. The
-constitutional-review pause hook is likewise skipped only for the exact `CONSTITUTIONAL_REVIEW` replacement. These
-liveness exceptions do not bypass the referendum vote, delay, pinned-target, or execution-window checks; release
-review remains mandatory.
+Verify that the Senate cannot veto or delay the exact replacement of `SENATE_APP` or a constitutional
+amendment. Both the referendum and its queued action skip the Senate's pending-vote checks. Treaties use
+the same path as amendments. The constitutional-review pause still applies except to the exact
+`CONSTITUTIONAL_REVIEW` replacement. Confirm the vote, delay, pinned target and execution window in each case.
 
 These are not complete recovery guarantees: the review module may block the Senate replacement while Senate
 blocks the review replacement, and broken referendum/policy/electorate dependencies can stop new replacement

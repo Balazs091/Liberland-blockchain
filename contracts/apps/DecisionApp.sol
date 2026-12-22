@@ -427,13 +427,25 @@ contract DecisionApp is IDecisionApp, ReentrancyGuardTransient {
     }
 
     /// @inheritdoc IDecisionApp
-    function executeMinistryDecision(bytes32 decisionId) external nonReentrant {
-        DecisionTypes.DecisionRecord storage record = _requirePreparedDecision(decisionId);
-        if (record.scope != DecisionTypes.DecisionScope.Ministry) {
-            revert InvalidDecisionAction(record.action);
-        }
+    function cancelMinistryDecision(bytes32 decisionId) external {
+        DecisionTypes.DecisionRecord storage record = _requirePreparedMinistryDecision(decisionId);
+        record.status = DecisionTypes.DecisionStatus.Canceled;
+        emit MinistryDecisionCanceled(decisionId, msg.sender);
+    }
 
+    function _requirePreparedMinistryDecision(bytes32 decisionId)
+        private
+        view
+        returns (DecisionTypes.DecisionRecord storage record)
+    {
+        record = _requirePreparedDecision(decisionId);
+        if (record.scope != DecisionTypes.DecisionScope.Ministry) revert InvalidDecisionAction(record.action);
         _requireCurrentMinister(record.officeId, msg.sender);
+    }
+
+    /// @inheritdoc IDecisionApp
+    function executeMinistryDecision(bytes32 decisionId) external nonReentrant {
+        DecisionTypes.DecisionRecord storage record = _requirePreparedMinistryDecision(decisionId);
         if (record.source != msg.sender) {
             revert NotMinistrySigner(record.officeId, msg.sender);
         }
@@ -442,9 +454,9 @@ contract DecisionApp is IDecisionApp, ReentrancyGuardTransient {
         _markExecuted(record, msg.sender);
 
         if (record.action == DecisionTypes.DecisionAction.ERC20Transfer) {
-            IERC20(record.token).safeTransferFrom(record.source, record.recipient, record.amount);
+            IERC20(record.token).safeTransferFrom(msg.sender, record.recipient, record.amount);
         } else if (record.action == DecisionTypes.DecisionAction.LLMTransferAndStake) {
-            _llmToken.safeTransferFrom(record.source, address(this), record.amount);
+            _llmToken.safeTransferFrom(msg.sender, address(this), record.amount);
             _llmToken.forceApprove(address(_stakingVault), record.amount);
             _stakingVault.stakeFor(record.recipientPersonId, record.amount);
         } else if (record.action == DecisionTypes.DecisionAction.ClerkStatus) {
@@ -724,7 +736,7 @@ contract DecisionApp is IDecisionApp, ReentrancyGuardTransient {
         if (_officeRegistry.officeExists(officeId)) {
             revert OfficeAlreadyRegistered(officeId);
         }
-        if (kind == OfficeTypes.OfficeKind.Undefined) {
+        if (kind == OfficeTypes.OfficeKind.Undefined || kind == OfficeTypes.OfficeKind.MinistryOfFinance) {
             revert InvalidOfficeKind(kind);
         }
         if (admin == address(0)) {

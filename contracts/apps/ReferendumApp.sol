@@ -437,9 +437,7 @@ contract ReferendumApp is IReferendumApp {
         if (
             referendumRecord.referendumId == bytes32(0)
                 || referendumRecord.status != ReferendumTypes.ReferendumStatus.Active
-                || block.timestamp < referendumRecord.startTime
-                || referendumRecord.referendumClass == ReferendumTypes.ReferendumClass.ConstitutionalAmendment
-                || _isSenateSelfReplacement(referendumRecord)
+                || block.timestamp < referendumRecord.startTime || _isSenateVetoExempt(referendumRecord)
         ) {
             revert InvalidReferendumCancellation(referendumId);
         }
@@ -1026,9 +1024,8 @@ contract ReferendumApp is IReferendumApp {
         private
         view
     {
-        // The Senate's negative power cannot make its own application pointer irrevocable. This check precedes the
-        // optional Senate hook so even an incompatible or malicious incumbent cannot fabricate a pending veto.
-        if (_isSenateSelfReplacement(referendumRecord)) {
+        // A pending vote cannot delay a referendum that the Senate has no power to veto.
+        if (_isSenateVetoExempt(referendumRecord)) {
             return;
         }
 
@@ -1051,13 +1048,14 @@ contract ReferendumApp is IReferendumApp {
         }
     }
 
-    function _isSenateSelfReplacement(ReferendumTypes.ReferendumRecord memory referendumRecord)
+    function _isSenateVetoExempt(ReferendumTypes.ReferendumRecord memory referendumRecord)
         private
         pure
-        returns (bool selfReplacement)
+        returns (bool exempt)
     {
-        return referendumRecord.referendumClass == ReferendumTypes.ReferendumClass.ModuleGovernance
-            && referendumRecord.targetModule == KernelModuleIds.SENATE_APP;
+        return referendumRecord.referendumClass == ReferendumTypes.ReferendumClass.ConstitutionalAmendment
+            || (referendumRecord.referendumClass == ReferendumTypes.ReferendumClass.ModuleGovernance
+                && referendumRecord.targetModule == KernelModuleIds.SENATE_APP);
     }
 
     function _isActiveModule(bytes32 moduleId) private view returns (bool active) {

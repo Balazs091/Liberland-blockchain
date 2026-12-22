@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.9.0;
 
+import {IRegistryApproval} from "./IRegistryApproval.sol";
 import {LandTypes} from "../types/LandTypes.sol";
 import {OfficeTypes} from "../types/OfficeTypes.sol";
 
 /// @title ILandRegistryApp
-/// @notice User-facing cadastral workflow interface with explicit preparation and finalization powers.
-interface ILandRegistryApp {
+/// @notice Handles parcels, titles, disputes and encumbrances.
+/// @dev A registrar needs a clerk's registry approval for parcel decisions, title creation, lease closure and
+///      encumbrance changes. Disputes use separate clerk approvals. Transfers require both parties' signatures.
+interface ILandRegistryApp is IRegistryApproval {
     enum DisputeAction {
         Accept,
         Uphold,

@@ -183,6 +183,11 @@ def prepare(source):
         "decisionDigest": decision_digest,
         "authorityTypedData": _typed_data("Decision", DECISION_FIELDS, domain, decision),
     }
+    if action in {"Annul", "Recover", "Restrict", "RemoveMembership", "Compensate"}:
+        result["noticeCommitment"] = _hash_abi(
+            ["bytes32", "bytes32", "uint8", "bytes32"],
+            [decision[name] for name in ("decisionId", "personId", "action", "effectHash")],
+        )
     if action in DESTINATION_ACTIONS:
         consent = {"decisionDigest": decision_digest}
         result["destinationConsentDigest"] = digest("DestinationConsent", CONSENT_FIELDS, consent)

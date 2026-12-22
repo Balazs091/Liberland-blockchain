@@ -7,7 +7,8 @@ import {ExecutiveTypes} from "../types/ExecutiveTypes.sol";
 /// @notice Congress appoints the Prime Minister by a strict majority of occupied seats (Constitution Art V §1-2).
 ///         Removal takes at least as many valid votes as the appointment received. The Prime Minister appoints
 ///         the ministers of Finance, Foreign Affairs, Interior and Justice. All five terms last five years.
-///         Only Congress may dismiss a minister, by a strict majority of occupied seats.
+///         Dismissal requires a majority of occupied Congress seats. It also requires at least as many votes
+///         as elected the appointing Prime Minister, unless that Prime Minister opened the motion this cycle.
 /// @dev Only active members' ballots from the current Congress term count. A separate nonce applies to
 ///      each appointment, removal and ministry dismissal vote. Mapped offices follow their ministers' terms.
 interface ICabinetApp {
@@ -32,6 +33,12 @@ interface ICabinetApp {
     error DismissalMajorityNotReached(
         ExecutiveTypes.MinistryKind ministry, uint256 voteCount, uint256 occupiedSeatCount
     );
+    error NotAppointingPrimeMinister();
+    error DismissalAlreadyStarted();
+    error AppointingSupportNotReached(uint256 votes, uint256 required);
+
+    event MinisterDismissalInitiated(ExecutiveTypes.MinistryKind indexed ministry, uint256 indexed cycleId);
+
     error NotMinister(ExecutiveTypes.MinistryKind ministry, address caller);
     error MinisterStillInTerm(ExecutiveTypes.MinistryKind ministry);
 
@@ -253,12 +260,18 @@ interface ICabinetApp {
     ///        other sitting minister.
     function appointMinister(ExecutiveTypes.MinistryKind ministry, address minister) external;
 
+    /// @notice The appointing Prime Minister may open a simple-majority motion for this Congress cycle.
+    /// @dev The original mandate must still be in force and no valid dismissal votes may be on record.
+    function initiateMinisterDismissal(ExecutiveTypes.MinistryKind ministry) external;
+
+    /// @notice Returns the votes needed to dismiss the minister, or zero if nobody is in term.
+    function requiredDismissalVotes(ExecutiveTypes.MinistryKind ministry) external view returns (uint256);
+
     /// @notice Casts or replaces the caller's Congress ballot to dismiss the sitting minister of a ministry.
     /// @param ministry The ministry whose minister the caller votes to dismiss.
     function voteToDismissMinister(ExecutiveTypes.MinistryKind ministry) external;
 
-    /// @notice Dismisses the sitting minister of a ministry when valid dismissal votes are a strict majority of
-    ///         occupied Congress seats, leaving the slot vacant for the Prime Minister to re-appoint.
+    /// @notice Dismisses the sitting minister of a ministry when the required threshold of current Congress votes is met.
     /// @param ministry The ministry whose minister is dismissed.
     function dismissMinister(ExecutiveTypes.MinistryKind ministry) external;
 

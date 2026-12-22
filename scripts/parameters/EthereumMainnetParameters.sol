@@ -51,7 +51,8 @@ library EthereumMainnetParameters {
     uint16 internal constant LENDING_SLOPE_TO_KINK_BPS = 800;
     uint16 internal constant LENDING_SLOPE_AFTER_KINK_BPS = 10_000;
     uint256 internal constant LENDING_KINK_UTILIZATION_RAY = 8e26;
-    uint16 internal constant LENDING_MAX_LTV_BPS = 3_000;
+    // New borrowing needs an approved risk policy after genesis.
+    uint16 internal constant LENDING_MAX_LTV_BPS = 0;
     uint16 internal constant LENDING_LIQUIDATION_THRESHOLD_BPS = 4_000;
     uint16 internal constant LENDING_LIQUIDATION_BONUS_BPS = 1_500;
     uint16 internal constant LENDING_RESERVE_FACTOR_BPS = 1_500;

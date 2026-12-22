@@ -66,6 +66,8 @@ interface IDecisionApp {
         bytes32 indexed decisionId, address indexed source, bool authorized, uint64 updatedAt
     );
 
+    event MinistryDecisionCanceled(bytes32 indexed decisionId, address indexed canceledBy);
+
     event MinistryDecisionPrepared(
         bytes32 indexed decisionId,
         bytes32 indexed officeId,
@@ -233,6 +235,9 @@ interface IDecisionApp {
         bytes32 metadataHash,
         string calldata metadataURI
     ) external;
+
+    /// @notice The current office administrator can discard a prepared ministry decision, including a predecessor's.
+    function cancelMinistryDecision(bytes32 decisionId) external;
 
     /// @notice Executes a prepared ministry decision. The minister wallet must sign the execution transaction.
     function executeMinistryDecision(bytes32 decisionId) external;

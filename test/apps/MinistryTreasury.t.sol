@@ -96,6 +96,7 @@ contract MinistryTreasuryTest is Test {
         ids[3] = KernelModuleIds.MINISTRY_TREASURY_FUNDING_AUTHORITY;
         addrs[3] = address(fundingAuthority);
         kernel.bootstrapSetModules(ids, addrs);
+        kernel.bootstrapSetModule(KernelModuleIds.DECISION_APP, address(fundingAuthority));
         kernel.bootstrapSetModule(KernelModuleIds.MINISTRY_TREASURY, address(treasury));
 
         officeRegistry.registerOffice(
@@ -120,6 +121,54 @@ contract MinistryTreasuryTest is Test {
 
         _fund(FINANCE_OFFICE_ID, usdc, 1_000 * USDC_UNIT);
         assertEq(treasury.balanceOf(FINANCE_OFFICE_ID, address(usdc)), 1_000 * USDC_UNIT);
+    }
+
+    function test_FundingPausesUntilBothRolesPointToTheSuccessor() public {
+        address successor = address(new MockFundingAuthority());
+        usdc.mint(address(this), USDC_UNIT);
+        usdc.approve(address(treasury), USDC_UNIT);
+        kernel.bootstrapSetModule(KernelModuleIds.DECISION_APP, successor);
+
+        // The old authority has lost its app role. The new app lacks funding authority.
+        vm.expectRevert(
+            abi.encodeWithSelector(IMinistryTreasury.UnauthorizedFundingAuthority.selector, address(fundingAuthority))
+        );
+        vm.prank(address(fundingAuthority));
+        treasury.fund(FINANCE_OFFICE_ID, address(usdc), address(this), USDC_UNIT);
+        vm.expectRevert(abi.encodeWithSelector(IMinistryTreasury.UnauthorizedFundingAuthority.selector, successor));
+        vm.prank(successor);
+        treasury.fund(FINANCE_OFFICE_ID, address(usdc), address(this), USDC_UNIT);
+        assertEq(treasury.balanceOf(FINANCE_OFFICE_ID, address(usdc)), 0);
+        assertEq(usdc.allowance(address(this), address(treasury)), USDC_UNIT);
+
+        kernel.bootstrapSetModule(KernelModuleIds.MINISTRY_TREASURY_FUNDING_AUTHORITY, successor);
+        vm.prank(successor);
+        treasury.fund(FINANCE_OFFICE_ID, address(usdc), address(this), USDC_UNIT);
+        assertEq(treasury.balanceOf(FINANCE_OFFICE_ID, address(usdc)), USDC_UNIT);
+        assertEq(usdc.allowance(address(this), address(treasury)), 0);
+    }
+
+    function test_FundingRejectsInsufficientExcessAndUnlimitedAllowances() public {
+        usdc.mint(address(this), USDC_UNIT);
+        uint256[4] memory approvals = [uint256(0), USDC_UNIT - 1, USDC_UNIT + 1, type(uint256).max];
+        for (uint256 i; i < approvals.length; ++i) {
+            usdc.approve(address(treasury), approvals[i]);
+            vm.expectRevert(
+                abi.encodeWithSelector(IMinistryTreasury.InvalidFundingAllowance.selector, USDC_UNIT, approvals[i])
+            );
+            vm.prank(address(fundingAuthority));
+            treasury.fund(FINANCE_OFFICE_ID, address(usdc), address(this), USDC_UNIT);
+            assertEq(usdc.allowance(address(this), address(treasury)), approvals[i]);
+        }
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IMinistryTreasury.InvalidFundingAllowance.selector, type(uint256).max, type(uint256).max
+            )
+        );
+        vm.prank(address(fundingAuthority));
+        treasury.fund(FINANCE_OFFICE_ID, address(usdc), address(this), type(uint256).max);
+        assertEq(usdc.balanceOf(address(this)), USDC_UNIT);
+        assertEq(treasury.balanceOf(FINANCE_OFFICE_ID, address(usdc)), 0);
     }
 
     function test_MinisterSpendsFreely() public {

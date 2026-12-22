@@ -1,7 +1,7 @@
 # Solidity 0.9.0 build
 
 The release build targets Osaka with 200 optimizer runs and the standard code generator.
-See the [gas and storage guide](Gas-and-Storage.md) for gas comparisons, storage changes and release limits.
+See the [gas and storage guide](Gas-and-Storage.md) for execution costs, storage compatibility and release limits.
 
 ## Inputs
 
@@ -16,11 +16,20 @@ See the [gas and storage guide](Gas-and-Storage.md) for gas comparisons, storage
 
 The [Linux AMD64 compiler manifest](https://binaries.soliditylang.org/linux-amd64/list.json) gives SHA-256
 `6e88607e4b42b2bf5094d2e4722c2b0f00da68221887f2a65ceaec6e68e1e08c` for this compiler.
-All first-party contracts, tests and scripts use `pragma solidity 0.9.0;`. The project already used ABI coder v2,
-concrete modifiers and a supported EVM target. It needed no replacement for internal function pointer comparisons.
-The pinned forge-std version supports 0.9.0.
+All first-party contracts, tests and scripts use `pragma solidity 0.9.0;`. The pinned forge-std version supports 0.9.0.
 The compiler still warns about the upstream `Checkpoints.at` name. Review it again before the next
 breaking compiler update. This build retains the upstream function and its callers.
+
+## Compiler checks before release
+
+Check the [Solidity bug list](https://docs.soliditylang.org/en/latest/bugs.html) against the exact
+compiler settings. The default build enables the Yul optimizer. Its settings fall within the scope of
+`SOL-2026-10`, which can remove a necessary write. Using the standard code generator does not
+exclude this issue. The separate `SOL-2026-11` issue requires the IR pipeline, which this build disables.
+
+Before deploying, use a stable compiler with the fix or establish that the generated code is unaffected.
+Changing the compiler requires updating the exact pragmas, dependency preparation and build pins.
+Repeat the size, behavior and source verification checks and regenerate deployment hashes.
 
 ## Reproduce the build
 

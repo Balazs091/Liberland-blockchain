@@ -6,13 +6,13 @@ The registrar checks the geography in GIS.
 
 ## Contract split
 
-- `LandRegistry` is the stable source of truth for parcels, titles, disputes, and encumbrances.
-- `LandRegistryApp` is the replaceable, bounded workflow used by the Land Registry Office and title parties.
-- `LandPartyPolicy` is the replaceable rule layer that resolves stable legal-party IDs to current authorized
-  signers and decides whether a party may acquire land.
-- `OfficePermissionPolicy` separates preparation, finalization, and dispute-resolution permissions.
+- `LandRegistry` stores parcels, titles, disputes and encumbrances.
+- `LandRegistryApp` checks office approvals, dispute actions and transfer signatures.
+- `LandPartyPolicy` resolves party IDs to current signers and checks eligibility to acquire land.
+- `OfficePermissionPolicy` defines who may prepare records, finalize them and resolve disputes.
 
-The registry accepts writes only from the current kernel `LAND_REGISTRY_AUTHORITY`. The deployment scripts assign this role to the app. Frontends must use the app for writes and the registry for canonical reads and event indexing.
+The registry accepts writes only from the kernel's current `LAND_REGISTRY_AUTHORITY`. The deployment
+scripts assign this role to the app. Use the app for writes and the registry for reads and event indexing.
 
 ## Stable parties
 
@@ -22,38 +22,48 @@ Titles identify parties by `PartyRef(namespace, id)`. The policy supports three 
 | --- | --- | --- | --- |
 | `keccak256("party.person")` | Identity `personId` | `Verified` identity with active wallet | current active wallet |
 | `keccak256("party.company")` | `companyId` | `Active`/`ComplianceWarning` with director | any current active director |
-| `keccak256("party.office")` | `officeId` | active office with current administrator | current office administrator |
+| `keccak256("party.office")` | `officeId` | active office with current administrator | current administrator while the office is active |
 
-A director or office administrator may be an EIP-1271 contract wallet such as a Safe. A person's wallet migration
-changes authorization for their personal title without rewriting it. The Company Registry Office records changes to
-a director's registered wallet separately. The policy rejects unknown namespaces. A replacement
-`LandPartyPolicy` can recognize ownership groups, trusts, foreign entities, or another legal-party registry without
-changing existing title storage.
+A director or office administrator may use an EIP-1271 contract wallet such as a Safe. The party
+policy rejects unknown namespaces. A replacement policy can add ownership groups, trusts or
+foreign entities without changing title storage.
 
-Acquisition and sale have different requirements. A person/company/office must have a
-current signer to acquire, and a company must have at least one active director. An existing holder's authorized
-signer remains recognized if the party later becomes ineligible to acquire, so it can dispose of property.
+A verified person needs an active wallet to acquire land. A company needs an eligible status and
+an active director. An existing holder can sometimes sell after losing eligibility to acquire. For
+example, a suspended company's current director may sign a transfer. An inactive office cannot sign
+a transfer or acquire land. Its appointment may remain on record while the office is inactive.
 
 The Company Registry rejects removal of the last active director and final dissolution while a company holds an
 active title. The Land Registry tracks that count through registration, transfer, expiry closure, splits, and merges.
-An expired lease remains counted until the registrar closes it. During suspension or dissolution in progress, a
-current director may still sign a disposition with an eligible buyer. While the company is operating, the Company
+An expired lease remains counted until the registrar closes it. While the company is operating, the Company
 Registry Office can record a replacement director before removing the last one. Historical cases with no authorized
 signer still need an approved succession process before import.
 
 An applicant may propose a registration number. Only office approval assigns and reserves it.
-A public incorporation request grants no
-director or land-acquisition authority. Pending submissions cannot accumulate directors, share classes, shares or
-filings that survive rejection and resubmission. Compliance filings remain possible for previously approved
-suspended or dissolving companies. Company-office administrators and clerks can record directors under the current
-office permission policy. Land registrars rely on those appointments when checking signatures.
+A pending application gives the applicant no right to sign for the company. It cannot accumulate directors,
+share classes, shares or filings that survive rejection and resubmission. An authorized clerk or administrator
+can record a compliance filing for an approved company even while it is suspended or dissolving.
 
-Person acquisition checks read the fixed-size citizenship summary, identity existence and active-wallet link.
-They do not copy the person's unrelated dynamic metadata URI into a land-authorization call.
+For office actions, each app checks that its Office Registry matches the kernel's. Replacing that
+registry pauses these actions until governance installs a matching app or restores the registry.
+The land policy also checks the registry for the party whose signer it resolves.
 
-Ordinary land and company office actions require the office registry used by the app to match the kernel. A replacement pauses those actions until governance installs the matching app or restores the registry. Land signer checks also require the policy’s source for that party to be current.
+An active encumbrance locks the parcel geometry, coordinate system, spatial type and area. The office
+can correct the administrative record and its document references while preserving those four fields.
 
-An active encumbrance locks the parcel geometry, coordinate system, spatial type and area. Registrars may correct the administrative record and its document references while preserving those four fields.
+### Wallet changes
+
+Personal titles follow the person's active wallet. The following records still refer to the old
+address after migration or recovery.
+
+- **Directors and shares.** Check the company's director list and share ledger. The Company
+  Registry Office must record any authorized changes separately. An active director at the old
+  address can still sign for the company.
+- **Land and Company Registry officers.** Transfer the administrator role or revoke and replace
+  clerk appointments separately. Transferring administration invalidates all clerk appointments
+  in that office. The new administrator must appoint clerks again and obtain fresh approvals.
+
+Check these records before retiring a wallet and again after any exceptional recovery.
 
 ## Versioned records
 
@@ -74,26 +84,62 @@ For an imported/genesis record, `lineageHash` should commit to the source-system
 
 ## Office workflow
 
-- A Land Registry clerk may submit and update parcel drafts and approve exact dispute actions.
-- The Land Registry administrator acts as registrar and may activate/revise/retire parcels, register titles, close
-  expired leaseholds, finalize transfers, perform structural parcel operations and register/release encumbrances.
-- A party may file a dispute only through a signer currently authorized for that stable party.
-- Acceptance, dismissal and resolution each require a Land Office clerk's approval and the registrar's
-  finalization. Both must be current, verified identity holders using their active wallets, with distinct person IDs.
-- A filed dispute becomes a transfer and structural lock only on acceptance. Resolution releases only that dispute's
-  lock and records the outcome. A lock persists until resolution. Active encumbrances have their own release path.
+Genesis appoints the two office administrators. Before the first decision in either office, its
+administrator must appoint a clerk with `OfficeExecutor.assignClerk(officeId, clerk)`. The Land
+Registry administrator is the registrar.
 
-A registrar can close only an expired lease. Closing a live freehold, provisional, customary or
-communal title and recreating it for a new party would bypass dual consent. Court orders, surrender
-and compensation require separate legal procedures. An encumbrance's `validUntil` records evidence.
-The lock stays in place until the registrar records its release.
+For the decisions in the middle column, a clerk approves the exact call and the administrator
+executes it. Both must use active wallets linked to distinct verified people. The appointment
+process must check that different people control the wallets.
 
-The clerk approves a commitment to the action, case, evidence or ruling hash, and transaction ID. Use an
+| Office | Decisions requiring both officers | Separate workflows |
+| --- | --- | --- |
+| Land | Parcel activation, revision, retirement, subdivision, merge, boundary adjustment, title registration, expired lease closure, encumbrance registration and release | Drafts, signed transfers and disputes |
+| Company | Incorporation approval or rejection, status, metadata, director appointments and removals, share classes, share issues, transfers and burns | Public applications and office filings |
+
+Use the app's `IRegistryApproval` methods for these decisions.
+
+1. Prepare the exact call the administrator will send. Show the method, arguments, source documents
+   and current records to the clerk. Compute `actionHash = keccak256(calldata)` including the four-byte selector.
+2. Read `registryStateHash(recordIds)` at the same block as the reviewed records. Use the company ID
+   or parcel ID. Use the parent parcel for subdivision, both parcels in argument order for a boundary
+   adjustment and all source parcels in call order for a merge. For encumbrances, use the affected parcel.
+3. The clerk calls `approveRegistryAction(actionHash, recordIds, stateHash, expiresAt)`. Choose a future
+   timestamp at most 14 days away. Wait for a later block timestamp after a module activation.
+4. Check `getRegistryApproval(actionHash, stateHash)`. The administrator sends the original typed call
+   to the same app before expiry. Success consumes the approval. A reverted transaction leaves it intact.
+   The approving clerk can call `withdrawRegistryApproval(actionHash, stateHash)`. There is one approval per
+   call and state. A second clerk can replace a matching approval. If that clerk withdraws, obtain fresh approval.
+
+The state hash covers each ID and its `reviewRevision`. Review again if a company decision, new
+application, parcel revision, title change, dispute lock or encumbrance changes the record. A
+company filing leaves the revision unchanged. Check recent filings separately. The app rechecks
+the clerk's appointment, identity and the relevant module activations at execution.
+
+The contracts check the two officers and the recorded hashes. The office must check any required owner,
+beneficiary or shareholder consent against the underlying documents. Ordinary title transfers require the
+two parties' signatures and registrar submission as described below.
+
+A clerk or registrar can prepare or update drafts. Only an expired lease can be closed. An
+encumbrance's `validUntil` records evidence of its term. The lock stays in place until the clerk
+approves release and the registrar records it.
+
+### Disputes
+
+A current party signer can file a dispute. Filing creates no lock. Acceptance locks
+transfers and structural changes. The office may resolve or dismiss a filed or accepted dispute.
+Closing an accepted dispute releases only that dispute's lock. A ruling never transfers title.
+Court orders, surrender and compensation need separate procedures.
+
+For a dispute, the clerk approves the action, case, evidence or ruling hash, and transaction ID. Use an
 unpredictable transaction ID and keep the underlying documents in the case file. The app also binds approval to
-the current dispute, parcel and title state. Record a fresh approval if that state changes, the clerk's mandate or
-wallet changes, a relevant module changes, or the approval is withdrawn or expires. After a module change, wait
-until a later block to approve. An approval expires at the chosen deadline, at most 14 days after it was recorded.
-Office appointment procedures must ensure that the two wallets have independent controllers.
+the dispute record, parcel and title versions and active dispute count. Each clerk has one approval
+per dispute. Use `approveDisputeAction` for the chosen action. The registrar must name the approving
+clerk in `acceptDispute` or `resolveDispute`. A clerk may withdraw their own approval.
+
+Obtain fresh approval if the state changes, the clerk changes wallets or appointments, or governance
+replaces a relevant module. In the last case, wait for a later block timestamp before approving.
+The deadline is exclusive and no more than 14 days after approval.
 
 ## Title transfers
 
@@ -121,15 +167,17 @@ TitleTransfer(
 
 Use `hashTitleTransferAuthorization(request)` to reproduce the digest and
 `titleTransferNonce(titleId)` immediately before signing. The app reads the seller from
-the current title. The registrar submits both signer addresses and
-signatures. EOAs and EIP-1271 wallets are supported. `getTransferContext(titleId)` returns the parcel ID,
-current holder and `expectedParcelVersionHash`. Read `getTitle(titleId).versionHash` for the title version. Any parcel revision, including boundary adjustment, invalidates
-existing transfer intent even if the title itself is unchanged. Refresh both versions and obtain both signatures again.
+the current title. The registrar supplies both signer addresses and signatures. The app accepts
+EOA and EIP-1271 signatures through the deadline, including the deadline timestamp itself.
 
-Removing a signer blocks execution while the signer lacks authority. If the same director or office administrator is reappointed before the deadline, an old consent can
-become usable again when its versions and nonce are still current. There is no appointment epoch in the signed
-payload. Use short consent deadlines and review outstanding signatures before reappointment. Permanent cancellation
-would require changing the authorization rules.
+`getTransferContext(titleId)` returns the parcel ID, current holder and `expectedParcelVersionHash`.
+Read `getTitle(titleId).versionHash` for the title version. Any parcel revision, including boundary
+adjustment, invalidates the signed request. Refresh both versions and obtain both signatures again.
+
+Removing a signer blocks execution while that signer lacks authority. Reappointing the same director
+or administrator can make an unexpired signature usable again if the versions and nonce remain
+current. The signed request omits the appointment period. Use short deadlines and check outstanding
+consents before reappointment. Permanent cancellation would require changing the authorization rules.
 
 `sellerPartyKey` and `newHolderPartyKey` are `keccak256(abi.encode(namespace, id))`. `anchorHash` is
 `keccak256(abi.encode(schemaId, schemaVersion, contentHash, sourceDocumentHash, lineageHash))`. Frontends should call
@@ -149,27 +197,24 @@ transformations in GIS before recording the result.
 
 ## Deferred extensions
 
-Fees, insurance, compensation, court remedies and co-ownership need legal and operational rules.
-A future app could require a fee receipt, escrow settlement, insurance proof or court order before
-writing a record. A party policy could recognize ownership groups. New registries could track fee
-schedules, claims, judgments and additional rights or restrictions. An OGC-compatible backend could
-serve the geometry and documents identified by `RecordAnchor`.
-
-Titles are not NFTs. The contracts have no generic executor, administrator override or fee and insurance
-custody. New modules require independent review and normal kernel registration or replacement. Changes
-to storage also require a plan to move and verify the records.
+The registry records title rights directly. It issues no NFTs, holds no fees or insurance funds
+and provides no general executor or administrator override. Fees, insurance, compensation, court
+remedies and co-ownership need legal and operational rules. New modules require independent
+review and registration through kernel governance. Changes to storage also require a plan to move
+and verify the records.
 
 ## Deployment compatibility
 
-Fresh deployments wire `LandRegistry`, `LandPartyPolicy` and `LandRegistryApp` together. A compatible app-only
-replacement can keep stable registry facts, but app-domain signatures, pending transfer nonces and every authority
-pointer still need review. The company title count and final-director safeguard require the new versions of both
-stable registries. An existing deployment needs reconciled title counts and a reviewed record migration before it
-can adopt those safeguards. Both registries reject writes after their canonical address changes. Removing the last
-director or finalizing dissolution also requires the current Land Registry writer to point to the canonical land
-ledger. This keeps an incomplete cutover from treating an empty replacement as evidence of zero titles.
+Fresh deployments connect `LandRegistry`, `LandPartyPolicy` and `LandRegistryApp`. A compatible
+app replacement can retain the ledger. Verify the writer addresses, regenerate client ABIs and
+obtain fresh approvals. A new land app has its own signature domain and title transfer nonces.
+Check outstanding consents before restoring an earlier app.
 
-Replacing the Company Registry also requires a LandPartyPolicy built against the new registry. Reconcile records,
-then activate the affected registries, policy, apps and writers together through a reviewed atomic module upgrade
-plan. A matching set of addresses does not prove that the records were migrated. See
-[Upgrade and liveness](Upgrade-And-Liveness.md).
+Both registries must expose `reviewRevision`. Both reject writes after their canonical address
+changes. Removing the last company director or completing dissolution also requires the current
+land writer to point to the canonical land ledger. Before cutover, reconcile company title counts
+against the migrated records. Matching addresses alone cannot establish that the counts are correct.
+
+A replacement Company Registry needs a `LandPartyPolicy` that uses the new address. Verify the
+migration and activate the affected registries, policy, apps and writers in one atomic module
+upgrade. See [Upgrade and liveness](Upgrade-And-Liveness.md).

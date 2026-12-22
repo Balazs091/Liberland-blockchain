@@ -15,6 +15,9 @@ contract ExecutiveRegistry is IExecutiveRegistry, KernelModule {
     ExecutiveTypes.PrimeMinisterRecord private _primeMinister;
     mapping(ExecutiveTypes.MinistryKind ministry => ExecutiveTypes.MinisterRecord record) private _ministers;
 
+    /// @inheritdoc IExecutiveRegistry
+    uint64 public primeMinisterMandate;
+
     /// @param kernelAddress The canonical kernel registry address.
     constructor(address kernelAddress) KernelModule(kernelAddress) {}
 
@@ -70,6 +73,7 @@ contract ExecutiveRegistry is IExecutiveRegistry, KernelModule {
         }
 
         address previousPrimeMinister = _primeMinister.primeMinister;
+        ++primeMinisterMandate;
         _primeMinister = ExecutiveTypes.PrimeMinisterRecord({
             primeMinister: pm,
             personId: personId,
@@ -131,7 +135,9 @@ contract ExecutiveRegistry is IExecutiveRegistry, KernelModule {
             ministry: ministry,
             termStart: termStart,
             termEnd: termEnd,
-            active: true
+            active: true,
+            appointingSupport: _primeMinister.appointmentSupport,
+            appointingMandate: primeMinisterMandate
         });
 
         emit MinisterUpdated(

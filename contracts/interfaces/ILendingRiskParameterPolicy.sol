@@ -4,7 +4,7 @@ pragma solidity 0.9.0;
 /// @title ILendingRiskParameterPolicy
 /// @notice Governance may replace the pool's risk policy while keeping deposits, loans and interest history.
 interface ILendingRiskParameterPolicy {
-    /// @param maxLtvBps Maximum loan-to-value at borrow time, in basis points.
+    /// @param maxLtvBps Maximum loan-to-value in basis points. Zero disables new draws.
     /// @param liquidationThresholdBps Collateral value fraction that must cover debt before liquidation, in bps.
     /// @param liquidationBonusBps Bonus paid to a liquidator on the repaid amount, in bps.
     /// @param reserveFactorBps Share of accrued borrow interest routed to protocol reserves, in bps.
@@ -22,7 +22,7 @@ interface ILendingRiskParameterPolicy {
     function riskParameters() external view returns (RiskParameters memory parameters);
 
     /// @notice Returns the maximum borrow-time loan-to-value, in basis points.
-    /// @return bps The max LTV.
+    /// @return bps Zero disables new draws. Existing loans retain their settlement paths.
     function maxLtvBps() external view returns (uint16 bps);
 
     /// @notice Returns the liquidation threshold, in basis points.

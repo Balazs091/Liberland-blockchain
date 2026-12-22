@@ -13,9 +13,6 @@ interface IStakeLienRegistry is IKernelModule {
     error LoanBookConflict(bytes32 personId, address owner, address caller);
     error InvalidLiquidationSettlement(bytes32 personId);
     error LienExceedsActiveStake(bytes32 personId, uint256 requiredStake, uint256 activeStake);
-    error RetiredLoanCollateralExceeded(
-        bytes32 personId, uint256 priorLien, uint256 seizedStake, uint256 remainingLien
-    );
 
     event StakeLienIncreased(
         bytes32 indexed personId, uint256 amount, uint256 newLienedStake, uint64 updatedAt, address indexed updatedBy
@@ -73,9 +70,8 @@ interface IStakeLienRegistry is IKernelModule {
     function closeLoan(bytes32 personId) external;
 
     /// @notice Atomically reduces an owned lien and transfers the exact seized active stake to a liquidator.
-    /// @dev Only the recorded pool may settle its borrower. A retired pool cannot seize plus retain more than its
-    ///      prior numerical lien, so later stake is not newly pledged to historical code. The protected
-    ///      and captured retained floors are checked even when final settlement clears ownership before transfer.
+    /// @dev Only the recorded pool may settle its borrower. Seized stake plus the remaining lien must fit
+    ///      within the prior lien, even before retirement. Both stake floors apply to the final settlement.
     function settleLiquidation(
         bytes32 personId,
         bytes32 recipientPersonId,

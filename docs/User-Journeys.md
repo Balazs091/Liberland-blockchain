@@ -14,8 +14,10 @@ identity and recovery procedures depend on the selected profile.
    current wallet. The destination accepts the exact request with `acceptWalletMigration(personId, requestId)`
    before expiry. The source wallet can cancel a pending request.
 3. For a lost key, the Council and Panel each approve recovery after private proceedings. The destination
-   consents. Execution requires at least 30 days from service. See [Justice procedures](phase-a/JUSTICE.md)
-   for the notice, approval and public disclosure rules.
+   consents. Allow at least 30 days after both service and the on-chain commitment. The contract
+   checks the recorded dates. Officers must verify delivery. See [Justice procedures](phase-a/JUSTICE.md).
+   Separately check [company roles, shares and office appointments](Land-Cadastre.md) that
+   still use the old address.
 4. A citizen can call `JusticeIdentityWriter.renounceCitizenship()` directly. They keep the wallet link
    needed to manage their stake.
 
@@ -99,15 +101,18 @@ See [election rules](Governance.md#country-representatives) for terms and eligib
   is the later removal threshold. Runner-ups ordinarily restore vacancies, but if too few eligible replacements
   exist and Congress shrinks below that tally, the ordinary removal route cannot meet it. Removal then depends on filling
   seats before the term expires.
-- The Prime Minister appoints the four political ministers. Congress can dismiss them. A minister can resign.
+- The Prime Minister appoints the four ministers. A minister can resign. Congress can dismiss a minister
+  by reaching both a majority of occupied seats and the appointing Prime Minister's election tally.
+  If that Prime Minister opens the [dismissal motion](Governance.md#minister-dismissal), a majority suffices.
 - The Finance ministry is the only ministry with an operational office. Appointing the Finance
   Minister transfers that office's admin role to the minister and activates it. Dismissal or resignation
   deactivates it.
-- The Finance Minister can appoint/revoke office clerks, operate ministry funds, configure each clerk's per-asset
-  daily limit, and supply to or withdraw from the lending pool.
+- The Finance Minister can appoint or revoke clerks, spend the ministry balance directly,
+  set one daily limit per asset that applies separately to each clerk, and supply to or withdraw
+  from the lending pool.
 - Finance clerks can prepare and route policy-permitted treasury payouts and spend ministry balances only within
   the minister's daily limit. A clerk may prepare a ministry decision, but only the current minister can
-  execute it.
+  execute it. The current administrator can cancel a pending decision left by a predecessor.
 - The Foreign Minister manages the [country election roster](Country-Representatives.md) from their active
   wallet. Removing a country leaves current races and terms intact. This authority ends with the appointment.
   Foreign Affairs, Interior and Justice have no general operational office or clerk permissions.
@@ -119,18 +124,18 @@ See [election rules](Governance.md#country-representatives) for terms and eligib
 
 - An office admin controls clerks, admin transfer, metadata, and active status according to the live office policy.
   The Finance Ministry admin cannot self-transfer that political office. Cabinet succession controls it.
-- A Land Registry clerk prepares and revises parcel drafts. Only the Land Registry admin/registrar can make a parcel
-  live, revise/retire it, register a title, close an expired lease, finalize a signed transfer, perform a
-  subdivision/merge/boundary adjustment, or manage encumbrances. A clerk and the registrar must separately authorize
-  each dispute acceptance or resolution from their current verified identity wallets.
+- A Land Registry clerk prepares and revises parcel drafts. For parcel changes, new titles, expired
+  lease closures and encumbrances, a clerk approves the exact change and the registrar finalizes it.
+  Dispute decisions also require two officers. Each needs a different verified identity and active wallet.
 - Structural parcel operations reject expired leaseholds. `EncumbranceRegistered` emits the supplied transaction ID
   so indexers can match the record to the underlying documents.
 - Titles use person, company or office IDs. Transfers require EIP-712 or EIP-1271 signatures from both
   parties, the current title and parcel versions, a nonce, a deadline and registrar approval.
   A currently authorized party signer may file a dispute. An accepted dispute or active encumbrance locks transfer
   and structural parcel changes. See [Land cadastre](Land-Cadastre.md).
-- Anyone can submit an incorporation request. Company Registry admins and clerks handle approvals,
-  rejections, company status, shares, directors and filings through the company app.
+- Anyone can submit an incorporation request. A Company Registry clerk approves the exact call and
+  a different administrator finalizes each incorporation decision, status change, metadata update,
+  director appointment or removal, and share change. Both officers must be verified. Either can record a filing.
 - A pending company cannot receive directors, share classes, shares, or filings, preventing rejected/resubmitted
   applications from inheriting hidden pre-approval state. Director and share-ledger changes require `Active` or
   `ComplianceWarning` status. Approved companies may also file compliance records while `Suspended` or
@@ -169,38 +174,44 @@ and set the amount. The contract records the evidence hash and URI.
   suspend treasury payments. Creating or renewing a suspension requires its
   publisher to hold a currently supporting seat and supply the hash of a published reasoned objection. Clients should
   display the referenced document with the deadline.
-- Senators elect the President. The President appoints two Vice Presidents from eligible Senate seat holders.
-  Resignation follows the recorded succession order. A Senate seat cannot cast a new presidential ballot while the
-  incumbent remains in term. Voting starts only after vacancy or term expiry.
+- Senators elect the President upon vacancy or term expiry. The President appoints two Vice Presidents
+  from Senate seat holders. On resignation, the longest-serving deputy serves the rest of the term if
+  they still hold a seat and have an active wallet. Otherwise the Senate can elect a new President.
+  See [presidential elections and succession](Governance.md#presidential-elections-and-succession).
 - A citizen may add or remove person-keyed Public Veto support for active Law-tier legislation. Before submission,
   support reads count only currently eligible people. The next cast prunes stale receipts and emits
   `PublicVetoEligibilityExpired`. Two signatures initiate a typed ordinary repeal referendum. They do not cast
   referendum votes or repeal the law. After passage and the normal delay, execute the queued repeal. Failed or
   canceled rounds can be reset for fresh petition signatures.
-  The ordinary vote has a 10,000-LLM turnout quorum and no separate headcount quorum. Two eligible 5,000-LLM voters
-  can pass it if everyone else abstains. This low-turnout possibility exists on both mainnet and Sepolia, subject
-  to the normal passage, delay and negative-power checks.
+  The ordinary vote needs 10,000 LLM of turnout and has no minimum number of voters. On mainnet
+  and Sepolia, one eligible voter with that weight can pass the vote if everyone else abstains.
 - The current Senate and Congress apps expose no unrestricted execution function. Core routing authenticates the
   current module and the type of action.
 
 ## Lending users
 
-- Any account may deposit USDC and receive pool shares. Share owners may withdraw available liquidity.
-- A currently eligible citizen with surplus active LLM may borrow within the live oracle/risk limits. The pool
-  records a lien on stake. Partial repayments leave the lien in place. The original pool retains
+- Mainnet starts with borrowing disabled. Any account may still deposit USDC and receive pool shares.
+  Share owners may withdraw available liquidity. Use `depositWithMinShares` to set the fewest
+  shares you will accept and `withdrawWithMaxShares` to cap the shares you will give up.
+- When borrowing is enabled, each draw by an eligible citizen locks all active LLM above the higher
+  of the protected and retained floors. Staking more LLM alone leaves the loan's health unchanged.
+  The borrower can call `pledgeStake(amount)` to lock more stake without increasing debt, even while
+  borrowing is disabled, as long as the original pool is still current.
+- Partial repayments leave the lien in place. The original pool retains
   responsibility for the loan and its citizenship floor until it closes the debt after full repayment,
   liquidation or bad-debt absorption. A zero lien alone does not prove that the loan has closed.
-- Anyone may repay for a person ID, which preserves recovery if the borrower's wallet is revoked or lost.
+- Anyone may repay for a person ID, even after the borrower loses their wallet. A broken rate
+  or risk policy can still block repayment while other borrowers owe money. See the
+  [recovery procedure](Recovery-Plan.md#select-a-supported-route).
 - Another person with an active wallet can liquidate an unhealthy position within the policy limits. Irrecoverable collateral dust follows the
   explicit bad-debt path, with reserves acting as first-loss capital.
 - Debt compounds through one RAY-scaled global borrow index. `currentDebtOf` previews pending interest. Displayed
   `totalBorrows` and `borrowIndex` are stored checkpoints until someone calls `accrueInterest` or performs another
   state-changing pool operation.
 - Read `StakeLienRegistry.loanBookOf(personId)` before switching pool UI. Existing debt remains with its originating
-  pool until closure. Retired pools cannot add borrowing, and their health/liquidation/bad-debt collateral is capped
-  at the remaining recorded lien and current surplus. Later unpledged stake stays outside that limit.
-  They settle only their own borrowers through the lien registry, with seized plus remaining collateral bounded
-  by the prior lien. The successor cannot take over that open position or import the debt or pool shares.
+  pool until closure. Both current and retired pools count only pledged stake above both floors toward
+  loan health, liquidation and bad debt. After retirement, borrowers can still repay to improve health.
+  The successor cannot take over that open position or import the debt or pool shares.
 - A minister's pool position is keyed by both office and pool. After governance replaces the live lending pool, the
   admin uses `poolSharesAt` and `withdrawFromPoolAt` to recover that office's shares from the retired pool.
 

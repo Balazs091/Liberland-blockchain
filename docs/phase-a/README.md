@@ -1,7 +1,9 @@
 # Phase A design records
 
-For the implemented rules, start with [Justice procedures](JUSTICE.md), [Governance](../Governance.md)
-and [Architecture](../Architecture.md). The remaining files record the October design at
+For the current rules, see [Justice procedures](JUSTICE.md), [Governance](../Governance.md),
+[Architecture](../Architecture.md) and [land and company approvals](../Land-Cadastre.md#office-workflow).
+
+The design records cover the October proposal at
 `dd0005c15d20754c50a0495cf6d48298b795e1a4` and the 3 November 2026 decisions. They include proposed
 interfaces, authorities and scenarios that differ from the implementation. Source line numbers and
 CSV status labels refer to those revisions.
@@ -19,7 +21,7 @@ CSV status labels refer to those revisions.
 | [Manifest template](MIGRATION-MANIFEST.template.json) and [schema](MIGRATION-MANIFEST.schema.json) | Review structure for a genesis or migration manifest |
 | [Legal decisions](LEGAL-DECISIONS.md) | Accepted L01–L14 principles and concrete rule/evidence inputs still needed |
 | [Accepted implementation decisions](IMPLEMENTATION-DECISIONS.md) | Development approval, mainnet, production assets and release requirements |
-| [Financial and land design](FINANCIAL-AND-LAND-DESIGN.md) | Canonical mutation coverage, provenance, loan compatibility and supported remedies |
+| [Financial and land design](FINANCIAL-AND-LAND-DESIGN.md) | Proposed rules for tracing stake and handling land remedies, with their limits |
 | [Deployment inventory](DEPLOYMENT-INVENTORY.csv) | Source declarations and historical demo observations at a fixed block |
 | [Separate demo verification](DEMO-VERIFICATION.md) | Block-pinned Sepolia observations and their limits |
 | [Acceptance](ACCEPTANCE.md) | Worked scenarios, proof obligations and implementation/activation gates |
@@ -27,8 +29,8 @@ CSV status labels refer to those revisions.
 | [Foundation contracts](ENGINEERING-PROGRESS.md) | Foundation contracts, reference models and integration limits |
 | [Decision-maker questions](DECISION-MAKER-QUESTIONS.md) | Rule choices and genesis inputs requested on 3 November 2026 |
 
-The original implementation guide and presentation supplied design requirements. The legal review still needs
-the controlling texts and their effective dates. See [System scope](../System-Scope.md) for the current contract list.
+Confirm the controlling legal texts and effective dates before deployment. See
+[System scope](../System-Scope.md) for the current contract list.
 
 Production starts with fresh genesis on Ethereum mainnet, chain ID 1. Verify the existing demo separately.
 Liberland Merit uses 18 decimals and the existing 70 million cap. Canonical Ethereum USDC uses 6 decimals.

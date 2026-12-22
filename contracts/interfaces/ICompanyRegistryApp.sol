@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.9.0;
 
+import {IRegistryApproval} from "./IRegistryApproval.sol";
 import {CompanyTypes} from "../types/CompanyTypes.sol";
 import {OfficeTypes} from "../types/OfficeTypes.sol";
 
 /// @title ICompanyRegistryApp
-/// @notice User-facing workflow interface for company incorporation and company registry office actions.
-interface ICompanyRegistryApp {
+/// @notice Handles incorporation, company records, directors, shares and filings.
+/// @dev Except for submitIncorporation and recordFiling, each change consumes a clerk's approval of the
+///      administrator's exact call at the current company revision. Officers check supporting documents off-chain.
+interface ICompanyRegistryApp is IRegistryApproval {
     error InvalidCompanyRegistry(address registryAddress);
     error InvalidCompanyRegistryOffice(bytes32 officeId);
     error InvalidOfficePermissionPolicy(address policyAddress);

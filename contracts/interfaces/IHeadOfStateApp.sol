@@ -114,7 +114,7 @@ interface IHeadOfStateApp {
     /// @param vpPersonId The Vice President person identifier, which must match the wallet's seat record.
     function appointVicePresident(uint8 slot, address vp, bytes32 vpPersonId) external;
 
-    /// @notice On resignation, the Vice President in slot zero serves the rest of the term if they still
+    /// @notice On resignation, the first-appointed serving Vice President serves the rest of the term if they still
     ///         hold a Senate seat and have an active wallet. Otherwise the office becomes vacant.
     function resignPresident() external;
 }

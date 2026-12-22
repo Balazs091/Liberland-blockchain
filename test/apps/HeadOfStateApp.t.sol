@@ -291,6 +291,29 @@ contract HeadOfStateAppTest is Test {
         headOfStateApp.appointVicePresident(0, SENATOR_TWO, PID_TWO);
     }
 
+    function test_SuccessionUsesContinuousServiceAcrossSlotReplacements() public {
+        _electPresident(SENATOR_ONE);
+        vm.startPrank(SENATOR_ONE);
+        headOfStateApp.appointVicePresident(1, SENATOR_TWO, PID_TWO);
+        headOfStateApp.appointVicePresident(0, SENATOR_THREE, PID_THREE);
+        assertEq(presidentRegistry.seniorVicePresidentPersonId(), PID_TWO);
+        headOfStateApp.appointVicePresident(1, SENATOR_FOUR, PID_FOUR);
+        assertEq(presidentRegistry.seniorVicePresidentPersonId(), PID_THREE);
+        headOfStateApp.appointVicePresident(0, SENATOR_TWO, PID_TWO);
+        headOfStateApp.resignPresident();
+        vm.stopPrank();
+        assertEq(presidentRegistry.currentPresidentPersonId(), PID_FOUR);
+        assertEq(presidentRegistry.seniorVicePresidentPersonId(), bytes32(0));
+    }
+
+    function test_ExpiredPresidentCannotResign() public {
+        _electPresident(SENATOR_ONE);
+        vm.warp(presidentRegistry.termEnd());
+        vm.expectRevert(abi.encodeWithSelector(IHeadOfStateApp.NotPresident.selector, SENATOR_ONE));
+        vm.prank(SENATOR_ONE);
+        headOfStateApp.resignPresident();
+    }
+
     function test_ResignSuccession_FirstVicePresidentAssumesRemainderOfTerm() public {
         _electPresident(SENATOR_ONE);
         uint64 termStart = presidentRegistry.termStart();

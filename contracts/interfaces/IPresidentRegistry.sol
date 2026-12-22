@@ -6,6 +6,9 @@ import {IKernelModule} from "./IKernelModule.sol";
 /// @title IPresidentRegistry
 /// @notice Stores the President's appointment and term, plus two Vice President appointments.
 interface IPresidentRegistry is IKernelModule {
+    /// @notice The first appointed of the serving deputies, or zero when neither position is filled.
+    function seniorVicePresidentPersonId() external view returns (bytes32);
+
     error InvalidPresident(address president);
     error InvalidPresidentPersonId(bytes32 personId);
     error InvalidPresidentTerm(uint64 termStart, uint64 termEnd);

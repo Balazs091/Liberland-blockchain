@@ -8,6 +8,7 @@ genesis profile and contract version the wallet uses before relying on any rule 
 
 | Guide | What it explains |
 | --- | --- |
+| [Decisions before launch](Legal-Decisions.md) | Questions for decision makers and recommended rules |
 | [Governance](Governance.md) | Voting rights, elections, offices, legislation and appeals |
 | [Country representatives](Country-Representatives.md) | Which countries hold elections and who can vote, stand or manage the list |
 | [Justice](phase-a/JUSTICE.md) | Who signs each decision, what stays private and how a decision takes effect |
@@ -23,7 +24,7 @@ genesis profile and contract version the wallet uses before relying on any rule 
 | --- | --- |
 | [Architecture](Architecture.md) and [system scope](System-Scope.md) | Which contracts hold records, make decisions and authorize changes |
 | [Build](Build.md) and [gas and storage](Gas-and-Storage.md) | Exact compiler inputs, dependency preparation, runtime sizes and storage compatibility |
-| [Public functions](review/PUBLIC-API-INVENTORY.csv) | Contract names, function signatures and four-byte selectors |
+| [Frontend functions](Public-API.csv) | Signatures, selectors and mutability for the 64 exported contract interfaces |
 | [Release verification](Release-Verification.md) | How to reproduce a build and run the complete checks |
 | [Lifecycle checks](Lifecycle-Checks.md) and [static analysis](Static-Analysis.md) | Cases to exercise and how to interpret Slither reports |
 | [Upgrades](Upgrade-And-Liveness.md) | What a replacement can change and which dependencies can block it |

@@ -58,6 +58,9 @@ class PrepareJusticeDecisionTest(unittest.TestCase):
                 self.packet["effect"] = effect
                 unsigned = TOOL.prepare(self.packet)
                 self.assertEqual(unsigned["entrypoint"], method)
+                self.assertRegex(unsigned["noticeCommitment"], r"^0x[0-9a-f]{64}$")
+                self.packet["decision"]["noticeAt"] = "999"
+                self.assertEqual(TOOL.prepare(self.packet)["noticeCommitment"], unsigned["noticeCommitment"])
                 self.assertNotIn("destinationTypedData", unsigned)
                 self.assertNotIn("destinationConsentDigest", unsigned)
 

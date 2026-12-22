@@ -961,6 +961,11 @@
   },
   {
     "type": "error",
+    "name": "InvalidNotice",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "InvalidRoster",
     "inputs": [
       {

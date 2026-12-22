@@ -16,7 +16,6 @@ contract LendingRiskParameterPolicy is ILendingRiskParameterPolicy {
     uint16 internal constant MAX_LIQUIDATION_BONUS_BPS = 2_000;
     uint16 internal constant MAX_RESERVE_FACTOR_BPS = 5_000;
 
-    error InvalidMaxLtv(uint16 maxLtvBps);
     error InvalidLiquidationThreshold(uint16 maxLtvBps, uint16 liquidationThresholdBps);
     error InvalidLiquidationBonus(uint16 liquidationBonusBps);
     error InvalidReserveFactor(uint16 reserveFactorBps);
@@ -24,7 +23,7 @@ contract LendingRiskParameterPolicy is ILendingRiskParameterPolicy {
 
     RiskParameters private _parameters;
 
-    /// @param maxLtvBps_ Maximum borrow-time loan-to-value, in basis points.
+    /// @param maxLtvBps_ Maximum loan-to-value in basis points. Zero disables new draws.
     /// @param liquidationThresholdBps_ Liquidation threshold, in basis points; must exceed max LTV.
     /// @param liquidationBonusBps_ Liquidation bonus, in basis points.
     /// @param reserveFactorBps_ Protocol reserve factor, in basis points.
@@ -36,9 +35,6 @@ contract LendingRiskParameterPolicy is ILendingRiskParameterPolicy {
         uint16 reserveFactorBps_,
         uint256 maxDebtPerPerson_
     ) {
-        if (maxLtvBps_ == 0) {
-            revert InvalidMaxLtv(maxLtvBps_);
-        }
         // The liquidation threshold must exceed the maximum LTV for new loans.
         if (liquidationThresholdBps_ <= maxLtvBps_ || liquidationThresholdBps_ > MAX_LIQUIDATION_THRESHOLD_BPS) {
             revert InvalidLiquidationThreshold(maxLtvBps_, liquidationThresholdBps_);

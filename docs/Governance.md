@@ -38,6 +38,8 @@ network configurations use two days.
 
 ### Binding civic notice and appeal
 
+This procedure applies to the legacy Identity Office profile.
+
 1. An Identity admin proposes exact civic fields with a nonzero evidence hash. A distinct officer approves the
    unchanged request and starts seven days' notice. Approval pins the current `CIVIC_APPEAL_AUTHORITY` committee.
 2. The affected active wallet can call `appealCivicChange` once, with a nonzero evidence hash, strictly before the
@@ -67,24 +69,25 @@ its records and open cases. Bind the committee to the correct app.
 
 ## Public repeal
 
-Two currently eligible, distinct people initiate a Law-tier repeal referendum. They do not repeal the law or
-automatically cast referendum votes. The normal citizen-origin quorum/majority, seven-day voting duration, pinned
-policy/snapshot and standard adoption delay apply.
+Two eligible citizens can start a referendum to repeal a law. Both must vote separately if they want
+their support to count. The referendum lasts seven days and uses the policy and voting snapshot
+recorded when it opens. The standard adoption delay applies.
 
-The ordinary citizen quorum is 10,000 LLM of turnout and passage requires more voting weight for than against. There is no
-separate ordinary headcount quorum. Consequently, two eligible people with at least 5,000 LLM each at the snapshot
-can also pass the resulting referendum if everyone else abstains, subject to the usual delays and negative checks.
-This low-turnout rule applies on mainnet as well as Sepolia. Changing the turnout threshold requires a governance decision.
+The vote needs 10,000 LLM in turnout and more weight for repeal than against. There is no minimum
+number of voters. Two eligible voters with 5,000 LLM each at the snapshot can pass an unopposed
+repeal. One eligible voter with 10,000 LLM can also pass it after the two-person petition. The
+same rule applies on mainnet and Sepolia. Changing the threshold requires a governance decision.
 
-Passage queues the exact `(measureId, referendumId)` as a typed `LegislationRepeal` action. The timelock verifies
-the referendum and its reference. The Senate may cancel the queued action. It can execute only once. The
-legislation registry accepts this public-origin repeal only from the timelock and only for Law tier. Constitutional,
-Treaty and sub-legal exclusions remain. `PublicVetoApp` is an Authority-class module.
+Passage queues `(measureId, referendumId)` as a `LegislationRepeal` action. The timelock checks
+the referendum origin and matches the referendum ID to the action reference. The Senate may cancel
+the queued action. It can execute only once. The legislation registry accepts this kind of repeal
+only from the timelock and only for laws. Constitutional amendments, treaties and sub-legal measures
+are excluded. `PublicVetoApp` is an Authority-class module.
 
-Only one petition can be live for a measure. Before submission, eligibility is rechecked and stale signatures are
-pruned. Submitted signatures are historical. After defeat/cancellation, or cancellation/expiry of an unexecuted
-successful action, `resetPublicPetition` clears the bounded two-signature collection, advances its nonce and requires
-fresh signatures. An active vote or executable successful action cannot be reset.
+Only one petition can be open for a measure. Before submission the app rechecks eligibility and
+removes stale support. Submitted signatures remain on record. If the referendum fails or is
+canceled, or if the queued repeal expires or is canceled, `resetPublicPetition` advances the nonce
+and requires two fresh signatures. An active vote or executable repeal cannot be reset.
 
 ## Country representatives
 
@@ -99,8 +102,9 @@ The serving Minister of Foreign Affairs can enable or disable new elections in a
 Removing a country leaves existing mandates and open elections intact. A citizen may nominate themselves
 in one country at a time and may stand for re-election there as often as they wish.
 
-- The first nomination opens a seven-day window. A sole eligible nominee wins when it closes. Anyone can
-  record the result. No vote, quorum or official approval is required.
+- The first nomination opens a seven-day window. A sole eligible nominee wins without a vote, quorum
+  or official approval. Anyone can record the result after nominations close, subject to the term
+  dates below.
 - With multiple nominees, citizens have seven days to cast one public vote each. The candidate with the
   most votes wins. Tied leaders alone enter another seven-day round with fresh votes. If nobody votes,
   all remaining candidates tie.
@@ -108,9 +112,11 @@ in one country at a time and may stand for re-election there as often as they wi
   14 days. The successor cannot take office before the previous term ends.
 - Resignation leaves the seat vacant. If more than 14 days remain when nominations open, the winner serves
   only the remainder. Otherwise the election fills the next term. A late result cannot extend a partial term.
-- Anyone may finalize a round. A race lapses if the winner is no longer eligible, a full runoff no longer
-  fits before the deadline, or the deadline has passed. The deadline is the original term end for a replacement
-  and 365 days after nominations close for a regular race. A new nomination can then start a fresh election.
+- Anyone may finalize a round. If the leader is ineligible, the election lapses and the runner-up
+  does not take office. A tie requires enough time to finish a runoff strictly before the deadline.
+  Finalization at or after the deadline closes the race without a winner. The deadline is the original
+  term end for a replacement and 365 days after nominations close for a regular race. A new election
+  can start if the country is still enabled.
 
 Wallet changes preserve candidacy, votes and seats. Standing and serving require verified citizenship
 without final suspension, membership removal, a political restriction or a representation restriction.
@@ -156,14 +162,44 @@ Congress and unstaking policy constructors reject periods above `uint32.max` sec
 90-day Congress cycle and 30 days of welfare after unstaking. Changing those periods requires replacing
 the relevant policy.
 
-An incumbent keeps their seat after unstaking or falling below the candidate minimum. Eligibility is
-checked again for the next term and for runner-up succession.
+Unstaking, falling below the candidate minimum or a citizenship suspension does not end a Congress
+mandate. Anyone may call `recallMember` when the holder's citizenship status is `None`, `EResident`
+or `Revoked`. A separate call to `recallUnrepresentedSeat` can vacate a seat with no active wallet.
+The next eligible runner-up may fill the seat. The next election checks candidacy eligibility again.
 
 Removing a Prime Minister requires the number of votes recorded at appointment. If vacancies leave
 fewer members than that and no eligible runner-up can fill them, removal may be impossible until
 representation recovers or the term ends. A Congress decision also retains its original threshold for
 that term. Execution counts only current supporters. Congress can prepare a new decision under its
 current membership, but a new term cannot reuse the old approval.
+
+## Minister dismissal
+
+Only Congress can dismiss a minister. It normally needs both a majority of occupied seats and at least
+as many votes as the appointing Prime Minister received. A later change of Prime Minister leaves that
+number intact.
+
+The Prime Minister who made the appointment may open a dismissal motion during the same mandate,
+while no valid dismissal votes count. A majority of occupied seats then suffices. For example, if
+six of seven members elected the Prime Minister, Congress normally needs six votes to dismiss that
+minister. The appointing Prime Minister's motion lowers the requirement to four.
+
+The motion stays with that minister for the current Congress cycle, even if the Prime Minister leaves
+office. A new minister or a new Congress starts with no motion or votes. A new Prime Minister cannot
+open a motion on a predecessor's appointment. Reappointing the same person also starts a new mandate.
+
+## Presidential elections and succession
+
+Senators can vote for a President when the office is vacant or the term has ended. A candidate must
+hold a Senate seat and win a majority of occupied seats. If only one seat remains occupied, its vote
+is enough to elect the President. Anyone can finalize the election once a majority exists. The new
+1,825-day term starts on election.
+
+Only a sitting President may resign. The longest-serving current Vice President succeeds for the
+remaining term if they have an active wallet and a Senate seat. Appointment order determines seniority,
+including within one block. Relinking the same person preserves seniority. If the senior deputy is
+ineligible or neither position is filled, the office becomes vacant and the Senate can elect a new
+President. The other deputy has no automatic claim. Both deputy appointments end on succession or vacancy.
 
 ## Office appointments, Finance and Senate
 
@@ -188,12 +224,32 @@ through the timelock. Revoking an officer leaves previously queued actions in pl
 The office delay starts at proposal. The timelock starts at routing. The vault still checks the exact
 budget commitment before transferring funds.
 
-All Senate negative powers require `max(2, configuredMinimum, floor(occupiedSeats / 2) + 1)` direct seat approvals.
-The current implementation counts each occupied seat once and has no President proxy substitution entry points.
-At 100 occupied seats, 51 direct approvals are required. At two occupied seats, both are required. Transfers and
-vacancies invalidate the previous occupancy's receipt. Thresholds and occupancy are rechecked at finalization
-or when a suspension starts or renews. Records and events preserve the tally and threshold. The registry
-limits counting to 100 seats.
+### Senate votes
+
+The mainnet script assigns 2 to 100 seats to distinct citizens at genesis. After setup, a holder can
+transfer an occupied seat or nominate a successor who can claim it after it becomes vacant. There is
+no routine way to fill a seat left empty at genesis or vacated without a nominee. Confirm the full
+starting roster before sealing setup.
+
+Each occupied seat has one vote. The President cannot vote by proxy. Cancellation, veto, repeal and
+suspension require a majority of occupied seats and at least two seat votes. One person can hold
+multiple seats. The policy can set a higher minimum. Under the default policy, 51 approvals suffice
+when all 100 seats are occupied. If only two are occupied, both must approve.
+
+A cancellation, referendum veto or sub-legal repeal vote keeps the policy minimum in force when it opens.
+A transfer or vacancy before the deadline clears that seat's vote. A new holder can vote while voting
+remains open. Changes at or after the deadline affect neither the tally nor the occupied-seat count,
+even if someone finalizes much later. A disbursement suspension uses current seats and the current
+minimum each time it starts or renews.
+
+An action cancellation vote closes at the action's earliest execution time. A referendum veto vote
+closes when the referendum ends. Anyone can finalize either Senate vote. Until then, an open
+cancellation blocks execution and an open veto blocks referendum finalization. The action's expiry
+clock keeps running.
+
+The Senate cannot veto a constitutional amendment referendum or cancel its approved enactment.
+International treaties use the same legislation tier and follow the same rule. Ordinary laws and
+[public repeals](#public-repeal) remain subject to Senate veto and cancellation.
 
 ## Compatibility and release
 

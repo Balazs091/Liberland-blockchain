@@ -5,6 +5,10 @@ enabling writes.
 
 ## Configuration and authority
 
+- Display the decoded call and each item in a batch before signing. Show the chain, verifying
+  contract, recipient, amount, spender and expiry where applicable. Provide the data required
+  for [independent verification](../docs/Release-Readiness.md#signing-and-monitoring).
+
 - Check `chainId` against the connected wallet (mainnet 1 or Sepolia 11155111).
   Use a confirmed deployment manifest. Example JSON files show the schema only. Production requires `genesisComplete == true` and on-chain bootstrap retirement.
 - For the legacy identity profile, verify `civicAppealReview`, its five reviewer addresses and its IdentityApp
@@ -14,7 +18,8 @@ enabling writes.
 - Match every ABI to the deployed bytecode/source. Read module classes and live addresses from the kernel. Every
   policy, authority, state or extension replacement needs the constitutional threshold, including election policies.
 - Keep a process's pinned policy and completed-block snapshot. Do not replace them with the latest policy when
-  displaying a live vote. Senate negative-control processes intentionally use their current policy.
+  displaying a live vote. For timed Senate votes, use the policy minimum at opening and the seats held
+  immediately before the deadline. Disbursement suspensions and renewals use current seats and policy.
 - Use one typed module bundle for paired app and authority changes after reviewing the migration.
   Append-only enum values are referendum class `ModuleBundle = 7` and action type `ModuleBundleUpdate = 13`.
   Publish an immutable `ModuleUpgradePlanRegistry` plan, then call the citizen/Congress bundle proposal method with
@@ -69,8 +74,8 @@ enabling writes.
   revert. Valid active records cannot be bypassed by lowering transaction gas.
 - Two public signatures initiate a repeal referendum. Signing does not cast a vote. Show the
   vote, queue delay, action execution and registry result. Failed/canceled rounds need fresh petition signatures.
-  The ordinary absolute-stake quorum has no headcount condition. On both networks, two voters with 5,000 LLM each
-  can pass an ordinary repeal if everyone else abstains.
+  Show the 10,000-LLM turnout requirement separately from the two petition signatures.
+  One eligible voter can supply all the required voting power.
 - Senate suspensions/renewals require a supporting seat index and published reason hash. Read `requiredSupport()`.
   Every negative power needs a strict occupied-seat majority and at least two direct votes. No President proxy
   functions exist. Seats need not belong to distinct people. Acquiring a Senate seat requires current citizenship.
@@ -78,6 +83,10 @@ enabling writes.
 - Congress decisions use their stored `supportRequired` and same-cycle lock.
   PM removal uses the historical appointment tally. Show unavailable removal when vacancies leave too few members.
   A runner-up must still qualify to fill a vacancy. PM and President are distinct offices.
+- Use `CabinetApp.requiredDismissalVotes(ministry)` for minister dismissal and the complete eight-field
+  Interior Minister record for Justice admission signatures.
+- Check presidential term expiry before enabling election ballots. Read the senior deputy by appointment
+  order and verify their wallet and Senate seat before displaying an expected successor.
 - Use loss of citizenship for `recallMember`. Low stake and unstaking affect candidacy and voting eligibility
   under their respective rules. A sitting member keeps their seat.
 - Handle `InvalidAdoptionSchedule` / `InvalidActionSchedule` by correcting timestamp inputs.
@@ -98,9 +107,22 @@ enabling writes.
   The pinned old vault receipt remains the synchronization evidence. Preserve consumed IDs across any budget-ledger
   migration and do not treat a replacement vault's false local receipt as proof that an old request was unpaid.
   `cancelPayout` in the current source also reconciles an already Senate-canceled action without canceling it twice.
+- Show the distinction between central budget payouts and ministry spending. An administrator
+  can spend the ministry's balance directly. Each clerk has a separate daily allowance per asset.
+- For ministry funding, check both authority pointers and the exact finite allowance to
+  `MinistryTreasury`. For Congress token transfers the spender is `DecisionApp`. Show the
+  payer's decision consent separately from the token allowance.
+- For direct pool transactions, use `depositWithMinShares` and `withdrawWithMaxShares` with
+  user-approved limits. Simulate the call again before signing. The shorter methods set no
+  meaningful limit on the share price.
+- Check the current risk policy. Zero `maxLtvBps` disables borrowing at mainnet genesis.
+  The pool still accepts deposits. Do not present this as a freeze on all activity.
+  Zero `maxDebtPerPerson` removes the individual cap on the Sepolia demo. Keep these settings distinct.
 - Pool positions are keyed by office and pool. Support `poolSharesAt`/`withdrawFromPoolAt` for retired pools. Read `loanBookOf(personId)` and keep old
-  loans tied to their originating pool until explicit closure, even if its lien reaches zero. Retired health,
-  liquidation and bad-debt collateral are capped at the remaining lien. Do not count later unpledged stake.
+  loans tied to their originating pool until explicit closure, even if the lien reaches zero. Health,
+  liquidation and bad debt use only pledged stake above both floors in every pool.
+- A stake deposit alone leaves collateral unchanged. Offer `pledgeStake(amount)` to the active borrower
+  in the current pool even when borrowing is disabled. A new draw pledges all eligible surplus.
   New origination requires matching canonical identity/stake/lien registries and all three authority pointers.
   There is no debt/LP import.
 - `currentDebtOf` previews interest. `totalBorrows` and `borrowIndex` return stored checkpoints.
@@ -112,6 +134,9 @@ enabling writes.
   `EmptyBookIndexReset` returns the index to RAY only at zero scaled debt without changing cash, shares or reserves.
 - Land transfers bind both title and parcel version hashes, parties, nonce, deadline, chain and app. Follow the
   exact [cadastre signing schema](../docs/Land-Cadastre.md), with current EOA/EIP-1271 signers and registrar execution.
+- Check [registry decisions](../docs/Land-Cadastre.md#office-workflow) against the ordered record IDs,
+  state hash and exact encoded call. Show the clerk approval, withdrawal option and expiry. Require a
+  different verified administrator for finalization. Refresh client ABIs for the record review counters.
 - Land dispute acceptance and resolution require an exact approval from a verified clerk and finalization by a
   verified registrar with a different person ID. Refresh the case state before requesting approval.
 - Director and share changes require `Active` or `ComplianceWarning`. Approved companies can record compliance

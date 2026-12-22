@@ -394,6 +394,12 @@ contract ActionLifecycleTest is Test {
 
         vm.warp(actionRecord.expiresAt + 1);
         timelock.expireAction(actionId);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IActionTimelock.ActionAlreadyFinalized.selector, actionId, GovernanceTypes.ActionState.Expired
+            )
+        );
+        timelock.expireAction(actionId);
 
         assertEq(uint256(timelock.getActionState(actionId)), uint256(GovernanceTypes.ActionState.Expired));
     }

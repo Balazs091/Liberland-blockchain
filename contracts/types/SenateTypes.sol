@@ -27,7 +27,7 @@ library SenateTypes {
     struct ActionCancellationRecord {
         bytes32 actionId;
         uint32 supportSnapshot;
-        uint32 requiredSupportSnapshot;
+        uint32 requiredSupportSnapshot; // Policy minimum at opening, then the full threshold at finalization.
         uint64 createdAt;
         uint64 deadline;
         uint64 finalizedAt;
@@ -44,7 +44,7 @@ library SenateTypes {
         uint64 finalizedAt;
         uint64 vetoedAt;
         uint32 supportSnapshot;
-        uint32 requiredSupportSnapshot;
+        uint32 requiredSupportSnapshot; // Policy minimum at opening, then the full threshold at finalization.
         bool exists;
         bool finalized;
         bool vetoed;
@@ -59,7 +59,7 @@ library SenateTypes {
         uint64 finalizedAt;
         uint64 repealedAt;
         uint32 supportSnapshot;
-        uint32 requiredSupportSnapshot;
+        uint32 requiredSupportSnapshot; // Policy minimum at opening, then the full threshold at finalization.
         bool exists;
         bool finalized;
         bool repealed;

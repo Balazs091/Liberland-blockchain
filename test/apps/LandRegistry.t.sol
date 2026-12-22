@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.9.0;
 
-import {Test} from "forge-std/Test.sol";
+import {RegistryApprovalFixture} from "../helpers/RegistryApprovalFixture.sol";
+import {IRegistryApproval} from "../../contracts/interfaces/IRegistryApproval.sol";
 import {IERC1271} from "@openzeppelin/contracts/interfaces/IERC1271.sol";
 import {ERC1271WalletMock} from "@openzeppelin/contracts/mocks/ERC1271WalletMock.sol";
 
@@ -49,7 +50,7 @@ contract StrictERC1271DirectorWalletMock is IERC1271 {
 
 /// @title LandRegistryTest
 /// @notice Covers stable parties, signed transfers, version lineage, split powers, and atomic parcel operations.
-contract LandRegistryTest is Test {
+contract LandRegistryTest is RegistryApprovalFixture {
     event EncumbranceRegistered(
         bytes32 indexed encumbranceId,
         bytes32 indexed parcelId,
@@ -143,6 +144,77 @@ contract LandRegistryTest is Test {
         skip(1);
     }
 
+    function test_InactiveOfficeCannotSignOrAcquire() public {
+        LandTypes.PartyRef memory office = LandTypes.PartyRef(landPartyPolicy.officeNamespace(), LAND_OFFICE_ID);
+        assertTrue(landPartyPolicy.isAuthorizedSigner(office, LAND_ADMIN));
+        officeRegistry.setOfficeActive(LAND_OFFICE_ID, false);
+        assertTrue(officeRegistry.isOfficeAdminAppointment(LAND_OFFICE_ID, LAND_ADMIN));
+        assertFalse(landPartyPolicy.isAuthorizedSigner(office, LAND_ADMIN));
+        assertFalse(landPartyPolicy.canAcquireLand(office));
+        officeRegistry.setOfficeActive(LAND_OFFICE_ID, true);
+        assertTrue(landPartyPolicy.isAuthorizedSigner(office, LAND_ADMIN));
+    }
+
+    function test_ParcelFinalizationRequiresVerifiedIndependentPeople() public {
+        LandTypes.ParcelInput memory draft = _parcelInput("parcel", "draft", keccak256("survey"));
+        vm.prank(LAND_CLERK);
+        landRegistryApp.submitParcelDraft(PARCEL_ID, draft, keccak256("draft"));
+        LandTypes.RecordAnchor memory anchor = _anchor("activation", landRegistry.getParcel(PARCEL_ID).versionHash);
+        bytes32 transaction = keccak256("activate");
+        bytes memory action = abi.encodeCall(landRegistryApp.activateParcel, (PARCEL_ID, 1, anchor, transaction));
+        vm.prank(LAND_ADMIN);
+        vm.expectPartialRevert(IRegistryApproval.MissingRegistryApproval.selector);
+        landRegistryApp.activateParcel(PARCEL_ID, 1, anchor, transaction);
+
+        officeRegistry.setClerkStatus(LAND_OFFICE_ID, OTHER_CLERK, true);
+        bytes32[] memory ids = _recordIds(PARCEL_ID);
+        bytes32 state = landRegistryApp.registryStateHash(ids);
+        vm.prank(OTHER_CLERK);
+        vm.expectPartialRevert(IRegistryApproval.InvalidRegistryOfficer.selector);
+        landRegistryApp.approveRegistryAction(keccak256(action), ids, state, uint64(block.timestamp + 1 days));
+        _approveLandAction(PARCEL_ID, action);
+        IdentityTypes.WalletLink memory admin = identityRegistry.getWalletLink(LAND_ADMIN);
+        admin.personId = LAND_CLERK_PERSON_ID;
+        vm.mockCall(
+            address(identityRegistry), abi.encodeCall(identityRegistry.getWalletLink, (LAND_ADMIN)), abi.encode(admin)
+        );
+        vm.prank(LAND_ADMIN);
+        vm.expectPartialRevert(IRegistryApproval.InvalidRegistryOfficer.selector);
+        landRegistryApp.activateParcel(PARCEL_ID, 1, anchor, transaction);
+        vm.clearMockedCalls();
+        vm.prank(LAND_ADMIN);
+        landRegistryApp.activateParcel(PARCEL_ID, 1, anchor, transaction);
+        assertEq(landRegistry.getParcel(PARCEL_ID).revision, 2);
+    }
+
+    function test_EncumbranceChangeInvalidatesApprovalEvenWithUnchangedParcelAndTitleHashes() public {
+        _activateParcelWithTitle(PARCEL_ID, TITLE_ID, "parcel.one", _personParty(SELLER_PERSON_ID));
+        LandTypes.EncumbranceInput memory lien = LandTypes.EncumbranceInput({
+            titleId: TITLE_ID,
+            typeCode: keccak256("mortgage"),
+            beneficiary: _personParty(BUYER_PERSON_ID),
+            anchor: _anchor("mortgage", landRegistry.getTitle(TITLE_ID).versionHash),
+            validUntil: 0
+        });
+        bytes32 transaction = keccak256("register");
+        bytes memory first = abi.encodeCall(landRegistryApp.registerEncumbrance, (ENCUMBRANCE_ID, lien, transaction));
+        _approveLandAction(PARCEL_ID, first);
+        _executeLandAction(
+            PARCEL_ID,
+            abi.encodeCall(landRegistryApp.registerEncumbrance, (keccak256("other"), lien, keccak256("other.tx")))
+        );
+        vm.prank(LAND_ADMIN);
+        vm.expectPartialRevert(IRegistryApproval.MissingRegistryApproval.selector);
+        landRegistryApp.registerEncumbrance(ENCUMBRANCE_ID, lien, transaction);
+        _executeLandAction(PARCEL_ID, first);
+        vm.prank(LAND_ADMIN);
+        vm.expectPartialRevert(IRegistryApproval.MissingRegistryApproval.selector);
+        landRegistryApp.releaseEncumbrance(
+            ENCUMBRANCE_ID, _anchor("release", lien.anchor.contentHash), keccak256("release")
+        );
+        assertEq(landRegistry.activeEncumbranceCountOf(PARCEL_ID), 2);
+    }
+
     function test_InterfacesExposeCleanDesignSelectors() public pure {
         assertTrue(ILandRegistry.createParcelDraft.selector != bytes4(0));
         assertTrue(ILandRegistry.subdivideParcel.selector != bytes4(0));
@@ -197,9 +269,12 @@ contract LandRegistryTest is Test {
             PARCEL_ID, draft.revision, _anchor("parcel.activation", draft.versionHash), keccak256("tx.activate")
         );
 
-        vm.prank(LAND_ADMIN);
-        landRegistryApp.activateParcel(
-            PARCEL_ID, draft.revision, _anchor("parcel.activation", draft.versionHash), keccak256("tx.activate")
+        _executeLandAction(
+            PARCEL_ID,
+            abi.encodeCall(
+                landRegistryApp.activateParcel,
+                (PARCEL_ID, draft.revision, _anchor("parcel.activation", draft.versionHash), keccak256("tx.activate"))
+            )
         );
 
         LandTypes.ParcelRecord memory active = landRegistry.getParcel(PARCEL_ID);
@@ -209,11 +284,16 @@ contract LandRegistryTest is Test {
         assertEq(uint256(active.status), uint256(LandTypes.ParcelStatus.Active));
 
         LandTypes.PartyRef memory sellerParty = _personParty(SELLER_PERSON_ID);
-        vm.prank(LAND_ADMIN);
-        landRegistryApp.registerTitle(
-            TITLE_ID,
-            _titleInput(PARCEL_ID, sellerParty, active.versionHash, "title.register"),
-            keccak256("tx.title.register")
+        _executeLandAction(
+            PARCEL_ID,
+            abi.encodeCall(
+                landRegistryApp.registerTitle,
+                (
+                    TITLE_ID,
+                    _titleInput(PARCEL_ID, sellerParty, active.versionHash, "title.register"),
+                    keccak256("tx.title.register")
+                )
+            )
         );
 
         LandTypes.TitleRecord memory title = landRegistry.getTitle(TITLE_ID);
@@ -230,8 +310,12 @@ contract LandRegistryTest is Test {
         LandTypes.ParcelRecord memory parcel = landRegistry.getParcel(PARCEL_ID);
         LandTypes.ParcelInput memory revised = _parcelInput("parcel.one", "title.revised", parcel.versionHash);
         revised.areaSquareMeters = parcel.areaSquareMeters + 100;
-        vm.prank(LAND_ADMIN);
-        landRegistryApp.reviseParcel(PARCEL_ID, parcel.revision, revised, keccak256("title.revise"));
+        _executeLandAction(
+            PARCEL_ID,
+            abi.encodeCall(
+                landRegistryApp.reviseParcel, (PARCEL_ID, parcel.revision, revised, keccak256("title.revise"))
+            )
+        );
         assertEq(landRegistry.getTitle(TITLE_ID).versionHash, request.expectedVersionHash);
         bytes32 revisedVersionHash = landRegistry.getParcel(PARCEL_ID).versionHash;
         vm.prank(LAND_ADMIN);
@@ -465,9 +549,17 @@ contract LandRegistryTest is Test {
             PARCEL_ID, _parcelInput("lease", "lease.draft", keccak256("lease.genesis")), keccak256("tx.lease.draft")
         );
         LandTypes.ParcelRecord memory draft = landRegistry.getParcel(PARCEL_ID);
-        vm.prank(LAND_ADMIN);
-        landRegistryApp.activateParcel(
-            PARCEL_ID, draft.revision, _anchor("lease.activation", draft.versionHash), keccak256("tx.lease.activation")
+        _executeLandAction(
+            PARCEL_ID,
+            abi.encodeCall(
+                landRegistryApp.activateParcel,
+                (
+                    PARCEL_ID,
+                    draft.revision,
+                    _anchor("lease.activation", draft.versionHash),
+                    keccak256("tx.lease.activation")
+                )
+            )
         );
         LandTypes.ParcelRecord memory active = landRegistry.getParcel(PARCEL_ID);
         uint64 leaseExpiresAt = uint64(block.timestamp + 1 days);
@@ -478,10 +570,24 @@ contract LandRegistryTest is Test {
             tenureType: LandTypes.TenureType.Leasehold,
             leaseExpiresAt: leaseExpiresAt
         });
-        vm.prank(LAND_ADMIN);
-        landRegistryApp.registerTitle(TITLE_ID, input, keccak256("tx.lease.title"));
+        _executeLandAction(
+            PARCEL_ID, abi.encodeCall(landRegistryApp.registerTitle, (TITLE_ID, input, keccak256("tx.lease.title")))
+        );
         LandTypes.TitleRecord memory title = landRegistry.getTitle(TITLE_ID);
 
+        _approveLandAction(
+            PARCEL_ID,
+            abi.encodeCall(
+                landRegistryApp.closeExpiredLease,
+                (
+                    PARCEL_ID,
+                    TITLE_ID,
+                    title.versionHash,
+                    _anchor("lease.close", title.versionHash),
+                    keccak256("tx.lease.close")
+                )
+            )
+        );
         vm.expectRevert(abi.encodeWithSelector(ILandRegistryApp.TitleNotExpiredLease.selector, TITLE_ID));
         vm.prank(LAND_ADMIN);
         landRegistryApp.closeExpiredLease(
@@ -493,13 +599,18 @@ contract LandRegistryTest is Test {
         );
 
         vm.warp(leaseExpiresAt);
-        vm.prank(LAND_ADMIN);
-        landRegistryApp.closeExpiredLease(
+        _executeLandAction(
             PARCEL_ID,
-            TITLE_ID,
-            title.versionHash,
-            _anchor("lease.close", title.versionHash),
-            keccak256("tx.lease.close")
+            abi.encodeCall(
+                landRegistryApp.closeExpiredLease,
+                (
+                    PARCEL_ID,
+                    TITLE_ID,
+                    title.versionHash,
+                    _anchor("lease.close", title.versionHash),
+                    keccak256("tx.lease.close")
+                )
+            )
         );
         assertFalse(landRegistry.getTitle(TITLE_ID).active);
     }
@@ -512,12 +623,17 @@ contract LandRegistryTest is Test {
             keccak256("tx.expired.split.draft")
         );
         LandTypes.ParcelRecord memory draft = landRegistry.getParcel(PARCEL_ID);
-        vm.prank(LAND_ADMIN);
-        landRegistryApp.activateParcel(
+        _executeLandAction(
             PARCEL_ID,
-            draft.revision,
-            _anchor("expired.split.activation", draft.versionHash),
-            keccak256("tx.expired.split.activation")
+            abi.encodeCall(
+                landRegistryApp.activateParcel,
+                (
+                    PARCEL_ID,
+                    draft.revision,
+                    _anchor("expired.split.activation", draft.versionHash),
+                    keccak256("tx.expired.split.activation")
+                )
+            )
         );
         LandTypes.ParcelRecord memory active = landRegistry.getParcel(PARCEL_ID);
         uint64 leaseExpiresAt = uint64(block.timestamp + 1 days);
@@ -528,8 +644,12 @@ contract LandRegistryTest is Test {
             tenureType: LandTypes.TenureType.Leasehold,
             leaseExpiresAt: leaseExpiresAt
         });
-        vm.prank(LAND_ADMIN);
-        landRegistryApp.registerTitle(TITLE_ID, leaseTitleInput, keccak256("tx.expired.split.title"));
+        _executeLandAction(
+            PARCEL_ID,
+            abi.encodeCall(
+                landRegistryApp.registerTitle, (TITLE_ID, leaseTitleInput, keccak256("tx.expired.split.title"))
+            )
+        );
 
         LandTypes.TitleRecord memory parentTitle = landRegistry.getTitle(TITLE_ID);
         LandTypes.SubdivisionChild[] memory children = new LandTypes.SubdivisionChild[](2);
@@ -547,6 +667,13 @@ contract LandRegistryTest is Test {
         });
 
         vm.warp(leaseExpiresAt);
+        _approveLandAction(
+            PARCEL_ID,
+            abi.encodeCall(
+                landRegistryApp.subdivideParcel,
+                (PARCEL_ID, active.revision, children, keccak256("tx.expired.split.subdivide"))
+            )
+        );
         vm.expectRevert(abi.encodeWithSelector(ILandRegistry.InvalidTitlePayload.selector, TITLE_ID));
         vm.prank(LAND_ADMIN);
         landRegistryApp.subdivideParcel(PARCEL_ID, active.revision, children, keccak256("tx.expired.split.subdivide"));
@@ -572,6 +699,12 @@ contract LandRegistryTest is Test {
             validUntil: 0
         });
 
+        _approveLandAction(
+            PARCEL_ID,
+            abi.encodeCall(
+                landRegistryApp.registerEncumbrance, (ENCUMBRANCE_ID, input, keccak256("tx.encumbrance.notice"))
+            )
+        );
         vm.expectRevert(abi.encodeWithSelector(ILandRegistryApp.InvalidParty.selector, incompleteBeneficiary));
         vm.prank(LAND_ADMIN);
         landRegistryApp.registerEncumbrance(ENCUMBRANCE_ID, input, keccak256("tx.encumbrance.notice"));
@@ -606,6 +739,10 @@ contract LandRegistryTest is Test {
             validUntil: 0
         });
         bytes32 encumbranceTransactionId = keccak256("tx.encumbrance.register");
+        _approveLandAction(
+            PARCEL_ID,
+            abi.encodeCall(landRegistryApp.registerEncumbrance, (ENCUMBRANCE_ID, encumbrance, encumbranceTransactionId))
+        );
         vm.expectEmit(true, true, true, true, address(landRegistry));
         emit EncumbranceRegistered(
             ENCUMBRANCE_ID,
@@ -627,11 +764,16 @@ contract LandRegistryTest is Test {
         assertEq(landRegistryApp.titleTransferNonce(TITLE_ID), 0);
 
         LandTypes.EncumbranceRecord memory stored = landRegistry.getEncumbrance(ENCUMBRANCE_ID);
-        vm.prank(LAND_ADMIN);
-        landRegistryApp.releaseEncumbrance(
-            ENCUMBRANCE_ID,
-            _anchor("encumbrance.release", stored.anchor.contentHash),
-            keccak256("tx.encumbrance.release")
+        _executeLandAction(
+            PARCEL_ID,
+            abi.encodeCall(
+                landRegistryApp.releaseEncumbrance,
+                (
+                    ENCUMBRANCE_ID,
+                    _anchor("encumbrance.release", stored.anchor.contentHash),
+                    keccak256("tx.encumbrance.release")
+                )
+            )
         );
 
         vm.prank(LAND_ADMIN);
@@ -663,8 +805,12 @@ contract LandRegistryTest is Test {
             titleAnchor: _anchor("child.title.two", parentTitle.versionHash)
         });
 
-        vm.prank(LAND_ADMIN);
-        landRegistryApp.subdivideParcel(PARCEL_ID, parent.revision, children, keccak256("tx.subdivide"));
+        _executeLandAction(
+            PARCEL_ID,
+            abi.encodeCall(
+                landRegistryApp.subdivideParcel, (PARCEL_ID, parent.revision, children, keccak256("tx.subdivide"))
+            )
+        );
 
         assertEq(uint256(landRegistry.getParcel(PARCEL_ID).status), uint256(LandTypes.ParcelStatus.Retired));
         assertFalse(landRegistry.getTitle(TITLE_ID).active);
@@ -696,6 +842,12 @@ contract LandRegistryTest is Test {
             titleAnchor: _anchor("title.merged", keccak256(abi.encode(titleVersions)))
         });
 
+        _approveRecords(
+            landRegistryApp,
+            LAND_CLERK,
+            sourceIds,
+            abi.encodeCall(landRegistryApp.mergeParcels, (sourceIds, revisions, result, keccak256("tx.merge")))
+        );
         vm.prank(LAND_ADMIN);
         landRegistryApp.mergeParcels(sourceIds, revisions, result, keccak256("tx.merge"));
 
@@ -723,7 +875,16 @@ contract LandRegistryTest is Test {
             parcel: _parcelInput("parcel.two", "boundary.two", secondBefore.versionHash)
         });
 
+        bytes32[] memory boundaryIds = new bytes32[](2);
+        boundaryIds[0] = first.parcelId;
+        boundaryIds[1] = second.parcelId;
         second.expectedRevision += 1;
+        _approveRecords(
+            landRegistryApp,
+            LAND_CLERK,
+            boundaryIds,
+            abi.encodeCall(landRegistryApp.adjustBoundary, (first, second, keccak256("tx.boundary.invalid")))
+        );
         vm.expectRevert(
             abi.encodeWithSelector(
                 ILandRegistry.StaleParcelRevision.selector,
@@ -737,10 +898,24 @@ contract LandRegistryTest is Test {
         assertEq(landRegistry.getParcel(PARCEL_ID).revision, firstBefore.revision);
 
         second.expectedRevision = secondBefore.revision;
+        _approveRecords(
+            landRegistryApp,
+            LAND_CLERK,
+            boundaryIds,
+            abi.encodeCall(landRegistryApp.adjustBoundary, (first, second, keccak256("tx.boundary")))
+        );
         vm.prank(LAND_ADMIN);
         landRegistryApp.adjustBoundary(first, second, keccak256("tx.boundary"));
         assertEq(landRegistry.getParcel(PARCEL_ID).revision, firstBefore.revision + 1);
         assertEq(landRegistry.getParcel(PARCEL_TWO_ID).revision, secondBefore.revision + 1);
+    }
+
+    function _executeLandAction(bytes32 parcelId, bytes memory action) private {
+        _executeRecord(landRegistryApp, LAND_CLERK, LAND_ADMIN, parcelId, action);
+    }
+
+    function _approveLandAction(bytes32 parcelId, bytes memory action) private {
+        _approveRecord(landRegistryApp, LAND_CLERK, parcelId, action);
     }
 
     function _approveCompany() private {
@@ -798,20 +973,30 @@ contract LandRegistryTest is Test {
         );
         LandTypes.ParcelRecord memory draft = landRegistry.getParcel(parcelId);
 
-        vm.prank(LAND_ADMIN);
-        landRegistryApp.activateParcel(
+        _executeLandAction(
             parcelId,
-            draft.revision,
-            _anchor(string.concat(salt, ".activation"), draft.versionHash),
-            keccak256(abi.encodePacked(salt, ".activation.tx"))
+            abi.encodeCall(
+                landRegistryApp.activateParcel,
+                (
+                    parcelId,
+                    draft.revision,
+                    _anchor(string.concat(salt, ".activation"), draft.versionHash),
+                    keccak256(abi.encodePacked(salt, ".activation.tx"))
+                )
+            )
         );
         LandTypes.ParcelRecord memory active = landRegistry.getParcel(parcelId);
 
-        vm.prank(LAND_ADMIN);
-        landRegistryApp.registerTitle(
-            titleId,
-            _titleInput(parcelId, holder, active.versionHash, string.concat(salt, ".title")),
-            keccak256(abi.encodePacked(salt, ".title.tx"))
+        _executeLandAction(
+            parcelId,
+            abi.encodeCall(
+                landRegistryApp.registerTitle,
+                (
+                    titleId,
+                    _titleInput(parcelId, holder, active.versionHash, string.concat(salt, ".title")),
+                    keccak256(abi.encodePacked(salt, ".title.tx"))
+                )
+            )
         );
     }
 
@@ -1019,34 +1204,65 @@ contract LandRegistryTest is Test {
             anchor: _anchor("mortgage", landRegistry.getTitle(TITLE_ID).versionHash),
             validUntil: 0
         });
-        vm.startPrank(LAND_ADMIN);
-        landRegistryApp.registerEncumbrance(ENCUMBRANCE_ID, lien, keccak256("register"));
+        _executeLandAction(
+            PARCEL_ID,
+            abi.encodeCall(landRegistryApp.registerEncumbrance, (ENCUMBRANCE_ID, lien, keccak256("register")))
+        );
         LandTypes.ParcelRecord memory record = landRegistry.getParcel(PARCEL_ID);
         LandTypes.ParcelInput memory revised = _parcelInput("parcel.one", "correction", record.versionHash);
         revised.spatialDataHash = record.spatialDataHash;
-        landRegistryApp.reviseParcel(PARCEL_ID, record.revision, revised, keccak256("metadata"));
+        _executeLandAction(
+            PARCEL_ID,
+            abi.encodeCall(landRegistryApp.reviseParcel, (PARCEL_ID, record.revision, revised, keccak256("metadata")))
+        );
         record = landRegistry.getParcel(PARCEL_ID);
         revised.anchor.lineageHash = record.versionHash;
         revised.areaSquareMeters++;
+        _approveLandAction(
+            PARCEL_ID,
+            abi.encodeCall(landRegistryApp.reviseParcel, (PARCEL_ID, record.revision, revised, keccak256("area")))
+        );
         vm.expectPartialRevert(ILandRegistry.ParcelTransferLocked.selector);
+        vm.prank(LAND_ADMIN);
         landRegistryApp.reviseParcel(PARCEL_ID, record.revision, revised, keccak256("area"));
         revised.areaSquareMeters = record.areaSquareMeters;
         revised.coordinateReferenceSystemHash = keccak256("other CRS");
+        _approveLandAction(
+            PARCEL_ID,
+            abi.encodeCall(landRegistryApp.reviseParcel, (PARCEL_ID, record.revision, revised, keccak256("CRS")))
+        );
         vm.expectPartialRevert(ILandRegistry.ParcelTransferLocked.selector);
+        vm.prank(LAND_ADMIN);
         landRegistryApp.reviseParcel(PARCEL_ID, record.revision, revised, keccak256("CRS"));
         revised.coordinateReferenceSystemHash = record.coordinateReferenceSystemHash;
         revised.spatialType = LandTypes.SpatialType.PointRadius;
+        _approveLandAction(
+            PARCEL_ID,
+            abi.encodeCall(landRegistryApp.reviseParcel, (PARCEL_ID, record.revision, revised, keccak256("type")))
+        );
         vm.expectPartialRevert(ILandRegistry.ParcelTransferLocked.selector);
+        vm.prank(LAND_ADMIN);
         landRegistryApp.reviseParcel(PARCEL_ID, record.revision, revised, keccak256("type"));
         revised.spatialType = record.spatialType;
         revised.spatialDataHash = keccak256("new footprint");
-        vm.expectPartialRevert(ILandRegistry.ParcelTransferLocked.selector);
-        landRegistryApp.reviseParcel(PARCEL_ID, record.revision, revised, keccak256("geometry"));
-        landRegistryApp.releaseEncumbrance(
-            ENCUMBRANCE_ID, _anchor("release", lien.anchor.contentHash), keccak256("release")
+        _approveLandAction(
+            PARCEL_ID,
+            abi.encodeCall(landRegistryApp.reviseParcel, (PARCEL_ID, record.revision, revised, keccak256("geometry")))
         );
+        vm.expectPartialRevert(ILandRegistry.ParcelTransferLocked.selector);
+        vm.prank(LAND_ADMIN);
         landRegistryApp.reviseParcel(PARCEL_ID, record.revision, revised, keccak256("geometry"));
-        vm.stopPrank();
+        _executeLandAction(
+            PARCEL_ID,
+            abi.encodeCall(
+                landRegistryApp.releaseEncumbrance,
+                (ENCUMBRANCE_ID, _anchor("release", lien.anchor.contentHash), keccak256("release"))
+            )
+        );
+        _executeLandAction(
+            PARCEL_ID,
+            abi.encodeCall(landRegistryApp.reviseParcel, (PARCEL_ID, record.revision, revised, keccak256("geometry")))
+        );
         assertEq(landRegistry.getParcel(PARCEL_ID).spatialDataHash, revised.spatialDataHash);
     }
 

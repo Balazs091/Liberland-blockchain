@@ -107,7 +107,7 @@ See [Governance](Governance.md) for ruling deadlines and rotation.
 - deployed land and company registries plus their office-authorized app workflows
 - deployed `DecisionApp` for Congress and ministry ERC20 decisions, clerk decisions, LLM transfer-and-stake decisions, and Congress-approved creation of new offices and ministries
 
-> **Adding offices after genesis.** The four offices above are seeded at bootstrap, but the office set is not frozen. Congress can create additional offices through `DecisionApp.createCongressRegisterOfficeDecision(...)`. The decision records the preparing majority threshold and Congress cycle; current-member support must still meet that threshold at execution. No redeploy or bootstrap re-enable is needed. Vacancies can make an old decision's recorded threshold unreachable; a fresh decision needs fresh support.
+> **Adding offices after genesis.** The four offices above are seeded at bootstrap, but the office set is not frozen. Congress can create additional offices, except a second Ministry of Finance, through `DecisionApp.createCongressRegisterOfficeDecision(...)`. The decision records the preparing majority threshold and Congress cycle; current-member support must still meet that threshold at execution. No redeploy or bootstrap re-enable is needed. Vacancies can make an old decision's recorded threshold unreachable; a fresh decision needs fresh support.
 
 - 1 `LLM` demo merit token with public `mint(address,uint256)`, standard `decimals() == 18`, and the same
   `70_000_000e18` hard cap as production (amounts are base units: 1 whole LLM = `1e18`)
@@ -283,14 +283,15 @@ The production election contracts do not need to change to seed demo state. A ne
 The demo script deploys and wires `LandRegistry`, `LandPartyPolicy`, `LandRegistryApp`, `CompanyRegistry`, and
 `CompanyRegistryApp`, but it does not seed parcel or company records.
 
-The Land Registry clerk may prepare parcel drafts; the office admin/registrar finalizes live parcel/title changes.
-Titles reference a registered person, active company, or active office, and a transfer requires current seller and
-buyer EIP-712 signatures plus registrar submission. Only a current authorized signer for a registered party may
-file a dispute. The recorded historical deployment permits the registrar to accept or resolve alone. A fresh run
-with the current source requires an approval from a distinct verified Land Office clerk, plus registrar finalization.
-Incorporation submissions remain public through
-`CompanyRegistryApp.submitIncorporation(...)`, with approval/rejection handled by the Company Registry Office. See
-`docs/Land-Cadastre.md` before constructing demo land data or signatures.
+Before exercising the current workflows, appoint an independently controlled clerk in each registry
+office. Link the clerk and administrator to different verified people using their active wallets.
+The clerk approves each [registry decision](Land-Cadastre.md#office-workflow) and the administrator
+finalizes it. This includes incorporation decisions and changes to directors and shares.
+
+The registrar submits transfers signed by the current seller and buyer. A party's authorized signer
+can file a dispute. The historical deployment allowed a registrar to decide disputes alone. Fresh
+deployments require a separate clerk's approval. Incorporation applications remain public through
+`CompanyRegistryApp.submitIncorporation(...)`.
 
 ## How to change recurring election cadence
 

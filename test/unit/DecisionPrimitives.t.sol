@@ -5,9 +5,9 @@ import {Test} from "forge-std/Test.sol";
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 
-import {DecisionThresholds} from "../../contracts/libraries/DecisionThresholds.sol";
-import {DeterminationHash} from "../../contracts/libraries/DeterminationHash.sol";
-import {ReceiptConsumption} from "../../contracts/libraries/ReceiptConsumption.sol";
+import {DecisionThresholds} from "../helpers/DecisionThresholds.sol";
+import {DeterminationHash} from "../helpers/DeterminationHash.sol";
+import {ReceiptConsumption} from "../helpers/ReceiptConsumption.sol";
 
 /// @dev Tests threshold arithmetic with a caller-supplied denominator.
 contract DecisionMathHarness {

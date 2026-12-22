@@ -14,7 +14,9 @@ had no representative listed. The [government overview](https://liberland.org/go
 larger network of offices. The starting roster uses only entries that identify a representative.
 
 The contract enables elections in these 75 places. Every seat starts vacant. No names or wallet
-addresses are imported. The regions below follow the public directory.
+addresses are imported. An eligible voter can vote in any of these elections, regardless of nationality
+or residence. Voting currently requires 5,000 actively staked Merits. Each person has one vote per
+country per round. See [eligibility and term rules](Governance.md#country-representatives).
 
 ### Africa (14)
 
@@ -50,14 +52,15 @@ Argentina (AR), Chile (CL), Colombia (CO), Ecuador (EC), Uruguay (UY).
 
 ## Updating the list
 
-Only the serving Minister of Foreign Affairs can enable or disable a country through
-`setCountryEnabled(country, enabled)`. Changes affect future elections. An election that has already
-opened continues, including remaining nominations, voting and any runoffs. The original term rules still apply. Enabling or disabling a country cannot appoint or dismiss a representative.
+Only the serving Minister of Foreign Affairs can call `setCountryEnabled(country, enabled)`.
+The minister must use their active wallet and a code from `isoCountryCodes()`. Removing a country
+prevents the next election from opening. Current mandates continue, as do nominations, voting and
+runoffs for elections already open.
 
-Read the current list from the contract. The website does not update the contract automatically.
+Use `supportsCountry(code)` to check whether a new election can open there and `representativeOf(code)`
+to check who currently serves. The website does not update the contract automatically.
 Each change emits `CountryStatusChanged` with the country code, new status and minister's person ID.
-See the [election rules](Governance.md#country-representatives) and
-[frontend guide](../frontend-export/FRONTEND-HOWTO.md#country-representatives).
+See the [frontend guide](../frontend-export/FRONTEND-HOWTO.md#country-representatives).
 
 ## Checking the starting roster
 

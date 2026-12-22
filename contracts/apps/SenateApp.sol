@@ -171,7 +171,7 @@ contract SenateApp is ISenateApp {
         returns (SenateTypes.VoteSupport memory support)
     {
         support = _actionCancellationSupports[actionId][seatIndex];
-        if (!_isSupportActive(seatIndex, support, 0)) {
+        if (!_isSupportActive(seatIndex, support, 0, _actionCancellationRecords[actionId].deadline)) {
             support.supported = false;
             support.option = SenateTypes.VoteOption.Undefined;
         }
@@ -179,7 +179,7 @@ contract SenateApp is ISenateApp {
 
     /// @inheritdoc ISenateApp
     function actionCancellationSupportCount(bytes32 actionId) external view returns (uint256 count) {
-        return _supportCount(_actionCancellationSupports[actionId], 0);
+        return _supportCount(_actionCancellationSupports[actionId], 0, _actionCancellationRecords[actionId].deadline);
     }
 
     /// @inheritdoc ISenateApp
@@ -198,7 +198,7 @@ contract SenateApp is ISenateApp {
         returns (SenateTypes.VoteSupport memory support)
     {
         support = _referendumVetoSupports[referendumId][seatIndex];
-        if (!_isSupportActive(seatIndex, support, 0)) {
+        if (!_isSupportActive(seatIndex, support, 0, _referendumVetoRecords[referendumId].deadline)) {
             support.supported = false;
             support.option = SenateTypes.VoteOption.Undefined;
         }
@@ -206,7 +206,7 @@ contract SenateApp is ISenateApp {
 
     /// @inheritdoc ISenateApp
     function referendumVetoSupportCount(bytes32 referendumId) external view returns (uint256 count) {
-        return _supportCount(_referendumVetoSupports[referendumId], 0);
+        return _supportCount(_referendumVetoSupports[referendumId], 0, _referendumVetoRecords[referendumId].deadline);
     }
 
     /// @inheritdoc ISenateApp
@@ -228,7 +228,7 @@ contract SenateApp is ISenateApp {
         support = _subLegalMeasureRepealSupports[measureId][seatIndex];
         if (
             !repealRecord.exists || repealRecord.finalized
-                || !_isSupportActive(seatIndex, support, repealRecord.attemptNonce)
+                || !_isSupportActive(seatIndex, support, repealRecord.attemptNonce, repealRecord.deadline)
         ) {
             support.supported = false;
             support.option = SenateTypes.VoteOption.Undefined;
@@ -242,7 +242,8 @@ contract SenateApp is ISenateApp {
             return 0;
         }
 
-        return _supportCount(_subLegalMeasureRepealSupports[measureId], repealRecord.attemptNonce);
+        return
+            _supportCount(_subLegalMeasureRepealSupports[measureId], repealRecord.attemptNonce, repealRecord.deadline);
     }
 
     /// @inheritdoc ISenateApp
@@ -324,7 +325,8 @@ contract SenateApp is ISenateApp {
         support.option = SenateTypes.VoteOption.Undefined;
         support.updatedAt = currentTimestamp;
 
-        uint256 supportCount = _supportCount(_actionCancellationSupports[actionId], 0);
+        uint256 supportCount =
+            _supportCount(_actionCancellationSupports[actionId], 0, actionCancellationRecord.deadline);
         emit SenateActionSupportRemoved(actionId, seatIndex, msg.sender, supportCount, currentTimestamp);
     }
 
@@ -336,16 +338,19 @@ contract SenateApp is ISenateApp {
         }
         _requireVoteFinalizable(actionCancellationRecord.deadline);
 
-        uint256 supportCount = _supportCount(_actionCancellationSupports[actionId], 0);
-        uint256 threshold = requiredSupport();
+        uint256 supportCount =
+            _supportCount(_actionCancellationSupports[actionId], 0, actionCancellationRecord.deadline);
+        uint32 threshold = _threshold(
+            _senateSeatRegistry.occupiedSeatCountBefore(actionCancellationRecord.deadline),
+            actionCancellationRecord.requiredSupportSnapshot
+        );
         uint64 currentTimestamp = uint64(block.timestamp);
 
         actionCancellationRecord.finalized = true;
         actionCancellationRecord.finalizedAt = currentTimestamp;
         // forge-lint: disable-next-line(unsafe-typecast)
         actionCancellationRecord.supportSnapshot = uint32(supportCount);
-        // forge-lint: disable-next-line(unsafe-typecast)
-        actionCancellationRecord.requiredSupportSnapshot = uint32(threshold);
+        actionCancellationRecord.requiredSupportSnapshot = threshold;
 
         // Close the vote even if the action expired or left the queue before cancellation.
         if (supportCount >= threshold && _isActionCancelable(actionId)) {
@@ -389,7 +394,7 @@ contract SenateApp is ISenateApp {
         support.option = SenateTypes.VoteOption.Undefined;
         support.updatedAt = currentTimestamp;
 
-        uint256 supportCount = _supportCount(_referendumVetoSupports[referendumId], 0);
+        uint256 supportCount = _supportCount(_referendumVetoSupports[referendumId], 0, referendumVetoRecord.deadline);
         emit SenateReferendumSupportRemoved(referendumId, seatIndex, msg.sender, supportCount, currentTimestamp);
     }
 
@@ -401,16 +406,18 @@ contract SenateApp is ISenateApp {
         }
         _requireVoteFinalizable(referendumVetoRecord.deadline);
 
-        uint256 supportCount = _supportCount(_referendumVetoSupports[referendumId], 0);
-        uint256 threshold = requiredSupport();
+        uint256 supportCount = _supportCount(_referendumVetoSupports[referendumId], 0, referendumVetoRecord.deadline);
+        uint32 threshold = _threshold(
+            _senateSeatRegistry.occupiedSeatCountBefore(referendumVetoRecord.deadline),
+            referendumVetoRecord.requiredSupportSnapshot
+        );
         uint64 currentTimestamp = uint64(block.timestamp);
 
         referendumVetoRecord.finalized = true;
         referendumVetoRecord.finalizedAt = currentTimestamp;
         // forge-lint: disable-next-line(unsafe-typecast)
         referendumVetoRecord.supportSnapshot = uint32(supportCount);
-        // forge-lint: disable-next-line(unsafe-typecast)
-        referendumVetoRecord.requiredSupportSnapshot = uint32(threshold);
+        referendumVetoRecord.requiredSupportSnapshot = threshold;
 
         if (supportCount >= threshold) {
             referendumVetoRecord.vetoed = true;
@@ -456,7 +463,8 @@ contract SenateApp is ISenateApp {
         support.option = SenateTypes.VoteOption.Undefined;
         support.updatedAt = currentTimestamp;
 
-        uint256 supportCount = _supportCount(_subLegalMeasureRepealSupports[measureId], repealRecord.attemptNonce);
+        uint256 supportCount =
+            _supportCount(_subLegalMeasureRepealSupports[measureId], repealRecord.attemptNonce, repealRecord.deadline);
         emit SenateSubLegalMeasureRepealSupportRemoved(measureId, seatIndex, msg.sender, supportCount, currentTimestamp);
     }
 
@@ -468,16 +476,18 @@ contract SenateApp is ISenateApp {
         }
         _requireVoteFinalizable(repealRecord.deadline);
 
-        uint256 supportCount = _supportCount(_subLegalMeasureRepealSupports[measureId], repealRecord.attemptNonce);
-        uint256 threshold = requiredSupport();
+        uint256 supportCount =
+            _supportCount(_subLegalMeasureRepealSupports[measureId], repealRecord.attemptNonce, repealRecord.deadline);
+        uint32 threshold = _threshold(
+            _senateSeatRegistry.occupiedSeatCountBefore(repealRecord.deadline), repealRecord.requiredSupportSnapshot
+        );
         uint64 currentTimestamp = uint64(block.timestamp);
 
         repealRecord.finalized = true;
         repealRecord.finalizedAt = currentTimestamp;
         // forge-lint: disable-next-line(unsafe-typecast)
         repealRecord.supportSnapshot = uint32(supportCount);
-        // forge-lint: disable-next-line(unsafe-typecast)
-        repealRecord.requiredSupportSnapshot = uint32(threshold);
+        repealRecord.requiredSupportSnapshot = threshold;
 
         // Close the vote even if the measure became inactive or another vote already repealed it.
         if (supportCount >= threshold && _isSubLegalMeasureRepealable(measureId)) {
@@ -559,7 +569,7 @@ contract SenateApp is ISenateApp {
             revert DisbursementAlreadySuspended(actionId, suspension.suspendedUntil);
         }
 
-        uint256 supportCount = _supportCount(_disbursementSuspensionSupports[actionId], 0);
+        uint256 supportCount = _supportCount(_disbursementSuspensionSupports[actionId], 0, 0);
         uint256 threshold = requiredSupport();
         if (supportCount < threshold) revert SenateSupportNotReached(actionId, supportCount, threshold);
 
@@ -588,7 +598,7 @@ contract SenateApp is ISenateApp {
             revert DisbursementSuspensionNotRenewable(actionId, suspension.suspendedUntil);
         }
 
-        uint256 supportCount = _supportCount(_disbursementSuspensionSupports[actionId], 0);
+        uint256 supportCount = _supportCount(_disbursementSuspensionSupports[actionId], 0, 0);
         uint256 threshold = requiredSupport();
         if (supportCount < threshold) revert SenateSupportNotReached(actionId, supportCount, threshold);
 
@@ -662,7 +672,8 @@ contract SenateApp is ISenateApp {
             emit SenateActionCancellationOpened(actionId, seatIndex, msg.sender, currentTimestamp);
         }
 
-        uint256 supportCount = _supportCount(_actionCancellationSupports[actionId], 0);
+        uint256 supportCount =
+            _supportCount(_actionCancellationSupports[actionId], 0, actionCancellationRecord.deadline);
         emit SenateActionSupportRecorded(actionId, seatIndex, msg.sender, supportCount, currentTimestamp);
     }
 
@@ -694,7 +705,7 @@ contract SenateApp is ISenateApp {
             emit SenateReferendumVetoOpened(referendumId, seatIndex, msg.sender, currentTimestamp);
         }
 
-        uint256 supportCount = _supportCount(_referendumVetoSupports[referendumId], 0);
+        uint256 supportCount = _supportCount(_referendumVetoSupports[referendumId], 0, referendumVetoRecord.deadline);
         emit SenateReferendumSupportRecorded(referendumId, seatIndex, msg.sender, supportCount, currentTimestamp);
     }
 
@@ -729,7 +740,8 @@ contract SenateApp is ISenateApp {
             );
         }
 
-        uint256 supportCount = _supportCount(_subLegalMeasureRepealSupports[measureId], repealRecord.attemptNonce);
+        uint256 supportCount =
+            _supportCount(_subLegalMeasureRepealSupports[measureId], repealRecord.attemptNonce, repealRecord.deadline);
         emit SenateSubLegalMeasureRepealSupportRecorded(
             measureId, seatIndex, msg.sender, supportCount, currentTimestamp
         );
@@ -747,6 +759,7 @@ contract SenateApp is ISenateApp {
         actionCancellationRecord.actionId = actionRecord.actionId;
         actionCancellationRecord.createdAt = currentTimestamp;
         actionCancellationRecord.deadline = actionRecord.earliestExecutionTime;
+        actionCancellationRecord.requiredSupportSnapshot = _minimumSupport();
         actionCancellationRecord.exists = true;
     }
 
@@ -762,6 +775,7 @@ contract SenateApp is ISenateApp {
         referendumVetoRecord.referendumId = referendumRecord.referendumId;
         referendumVetoRecord.createdAt = currentTimestamp;
         referendumVetoRecord.deadline = referendumRecord.endTime;
+        referendumVetoRecord.requiredSupportSnapshot = _minimumSupport();
         referendumVetoRecord.exists = true;
     }
 
@@ -783,7 +797,7 @@ contract SenateApp is ISenateApp {
         repealRecord.finalizedAt = 0;
         repealRecord.repealedAt = 0;
         repealRecord.supportSnapshot = 0;
-        repealRecord.requiredSupportSnapshot = 0;
+        repealRecord.requiredSupportSnapshot = _minimumSupport();
         repealRecord.exists = true;
         repealRecord.finalized = false;
         repealRecord.repealed = false;
@@ -891,50 +905,57 @@ contract SenateApp is ISenateApp {
         view
     {
         _requireSeatHolder(seatIndex, caller);
-        if (!_isSupportActive(seatIndex, _disbursementSuspensionSupports[actionId][seatIndex], 0)) {
+        if (!_isSupportActive(seatIndex, _disbursementSuspensionSupports[actionId][seatIndex], 0, 0)) {
             revert SenateSupportNotActive(actionId, seatIndex);
         }
     }
 
     /// @inheritdoc ISenateApp
     function requiredSupport() public view returns (uint256 count) {
-        ISenatePowersPolicy policy = _currentSenatePowersPolicy();
-        uint256 occupied = _senateSeatRegistry.occupiedSeatCount();
-        count = occupied / 2 + 1;
-        uint256 floor = policy.minimumActionCancellationSupport();
+        return _threshold(_senateSeatRegistry.occupiedSeatCount(), _minimumSupport());
+    }
+
+    function _minimumSupport() private view returns (uint32 floor) {
+        floor = _currentSenatePowersPolicy().minimumActionCancellationSupport();
         if (floor < 2) floor = 2;
+    }
+
+    function _threshold(uint32 occupied, uint32 floor) private pure returns (uint32 count) {
+        count = occupied / 2 + 1;
         if (count < floor) count = floor;
     }
 
-    /// @dev Counts current seat approvals. Only sub-legal repeal votes use a nonzero attemptNonce.
-    function _supportCount(mapping(uint32 => SenateTypes.VoteSupport) storage seatSupports, uint64 attemptNonce)
-        private
-        view
-        returns (uint256 count)
-    {
+    /// @dev Only repeatable sub-legal votes use an attempt nonce. Suspensions have no voting deadline.
+    function _supportCount(
+        mapping(uint32 => SenateTypes.VoteSupport) storage seatSupports,
+        uint64 attemptNonce,
+        uint64 deadline
+    ) private view returns (uint256 count) {
         // Read the seat count from the registry so a replacement policy cannot hide seats or extend the loop.
         uint32 seatCount = _senateSeatRegistry.totalSeats();
         for (uint32 seatIndex = 0; seatIndex < seatCount; ++seatIndex) {
-            if (_isSupportActive(seatIndex, seatSupports[seatIndex], attemptNonce)) {
+            if (
+                seatSupports[seatIndex].supported
+                    && _isSupportActive(seatIndex, seatSupports[seatIndex], attemptNonce, deadline)
+            ) {
                 count += 1;
             }
         }
     }
 
-    /// @dev Only an affirmative vote from the current occupant for the same attempt counts.
-    function _isSupportActive(uint32 seatIndex, SenateTypes.VoteSupport memory support, uint64 attemptNonce)
-        private
-        view
-        returns (bool active)
-    {
+    /// @dev A change of holder invalidates a vote only while voting is open.
+    function _isSupportActive(
+        uint32 seatIndex,
+        SenateTypes.VoteSupport memory support,
+        uint64 attemptNonce,
+        uint64 deadline
+    ) private view returns (bool active) {
         if (!support.supported || support.option != SenateTypes.VoteOption.For || support.attemptNonce != attemptNonce)
         {
             return false;
         }
 
-        SenateTypes.SenateSeatRecord memory seatRecord = _senateSeatRegistry.getSeatRecord(seatIndex);
-        return !seatRecord.vacant && seatRecord.holder != address(0)
-            && seatRecord.occupancyNonce == support.seatOccupancyNonce;
+        return _senateSeatRegistry.occupancyContinued(seatIndex, support.seatOccupancyNonce, deadline);
     }
 
     function _subLegalMeasureRepealId(bytes32 measureId, uint64 attemptNonce) private view returns (bytes32 repealId) {

@@ -47,6 +47,7 @@ CabinetApp,PRODUCTION_OR_GENESIS_SOURCE,getMinister(uint8),4b017dff,view
 CabinetApp,PRODUCTION_OR_GENESIS_SOURCE,getPrimeMinister(),dc4892f0,view
 CabinetApp,PRODUCTION_OR_GENESIS_SOURCE,getRemovalBallot(address),54c22b27,view
 CabinetApp,PRODUCTION_OR_GENESIS_SOURCE,identityRegistry(),134e18f4,view
+CabinetApp,PRODUCTION_OR_GENESIS_SOURCE,initiateMinisterDismissal(uint8),bc95d58c,nonpayable
 CabinetApp,PRODUCTION_OR_GENESIS_SOURCE,isMinisterInTerm(uint8),fc345eab,view
 CabinetApp,PRODUCTION_OR_GENESIS_SOURCE,isPrimeMinisterInTerm(),864609e5,view
 CabinetApp,PRODUCTION_OR_GENESIS_SOURCE,kernel(),d4aae0c4,view
@@ -58,6 +59,7 @@ CabinetApp,PRODUCTION_OR_GENESIS_SOURCE,primeMinisterAppointmentSupport(),0027c0
 CabinetApp,PRODUCTION_OR_GENESIS_SOURCE,primeMinisterTerm(),858595da,pure
 CabinetApp,PRODUCTION_OR_GENESIS_SOURCE,removalVoteCount(),6cb64daf,view
 CabinetApp,PRODUCTION_OR_GENESIS_SOURCE,removePrimeMinister(),bae59077,nonpayable
+CabinetApp,PRODUCTION_OR_GENESIS_SOURCE,requiredDismissalVotes(uint8),c7d631f3,view
 CabinetApp,PRODUCTION_OR_GENESIS_SOURCE,resignMinister(uint8),568a9ceb,nonpayable
 CabinetApp,PRODUCTION_OR_GENESIS_SOURCE,resignPrimeMinister(),6fa5be6b,nonpayable
 CabinetApp,PRODUCTION_OR_GENESIS_SOURCE,retireExpiredMinister(uint8),3303ffa0,nonpayable
@@ -103,6 +105,7 @@ CompanyRegistry,PRODUCTION_OR_GENESIS_SOURCE,kernel(),d4aae0c4,view
 CompanyRegistry,PRODUCTION_OR_GENESIS_SOURCE,"recordFiling(bytes32,bytes32,uint8,bytes32,address)",7080d18c,nonpayable
 CompanyRegistry,PRODUCTION_OR_GENESIS_SOURCE,"registerShareClass(bytes32,bytes32,bytes32,uint256,uint16,bool)",ec6083cd,nonpayable
 CompanyRegistry,PRODUCTION_OR_GENESIS_SOURCE,"rejectCompany(bytes32,bytes32)",cca8d877,nonpayable
+CompanyRegistry,PRODUCTION_OR_GENESIS_SOURCE,reviewRevision(bytes32),81ef3f33,view
 CompanyRegistry,PRODUCTION_OR_GENESIS_SOURCE,"setCompanyStatus(bytes32,uint8,bytes32)",c21aa33b,nonpayable
 CompanyRegistry,PRODUCTION_OR_GENESIS_SOURCE,"setDirector(bytes32,address,bytes32,bool)",5987b6d3,nonpayable
 CompanyRegistry,PRODUCTION_OR_GENESIS_SOURCE,"setShareClassStatus(bytes32,bytes32,bool)",54c62f70,nonpayable
@@ -112,14 +115,17 @@ CompanyRegistry,PRODUCTION_OR_GENESIS_SOURCE,totalCompanyCount(),c35e88ef,view
 CompanyRegistry,PRODUCTION_OR_GENESIS_SOURCE,"transferShares(bytes32,bytes32,address,address,uint256,bytes32)",91f8973d,nonpayable
 CompanyRegistry,PRODUCTION_OR_GENESIS_SOURCE,"updateCompanyMetadata(bytes32,bytes32,bytes32)",da652fa0,nonpayable
 CompanyRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"approveCompany(bytes32,bytes32)",a04e58e8,nonpayable
+CompanyRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"approveRegistryAction(bytes32,bytes32[],bytes32,uint64)",4d238792,nonpayable
 CompanyRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"burnShares(bytes32,bytes32,address,uint256,bytes32)",37fdb891,nonpayable
 CompanyRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,companyRegistry(),c51aba2b,view
 CompanyRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,companyRegistryOfficeId(),e978014c,view
+CompanyRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"getRegistryApproval(bytes32,bytes32)",51e9323f,view
 CompanyRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"issueShares(bytes32,bytes32,address,uint256,bytes32)",e260354d,nonpayable
 CompanyRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,officePermissionPolicy(),12f44093,view
 CompanyRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,officeRegistry(),2bad5de6,view
 CompanyRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"recordFiling(bytes32,bytes32,uint8,bytes32)",e452baf0,nonpayable
 CompanyRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"registerShareClass(bytes32,bytes32,bytes32,uint256,uint16,bool)",ec6083cd,nonpayable
+CompanyRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,registryStateHash(bytes32[]),824614e3,view
 CompanyRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"rejectCompany(bytes32,bytes32)",cca8d877,nonpayable
 CompanyRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"setCompanyStatus(bytes32,uint8,bytes32)",c21aa33b,nonpayable
 CompanyRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"setDirector(bytes32,address,bytes32,bool)",5987b6d3,nonpayable
@@ -127,6 +133,7 @@ CompanyRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"setShareClassStatus(bytes32,byt
 CompanyRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"submitIncorporation(bytes32,(bytes32,bytes32,bytes32,bytes32,bytes32,bytes32,bytes32,uint256))",e37ce030,nonpayable
 CompanyRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"transferShares(bytes32,bytes32,address,address,uint256,bytes32)",91f8973d,nonpayable
 CompanyRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"updateCompanyMetadata(bytes32,bytes32,bytes32)",da652fa0,nonpayable
+CompanyRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"withdrawRegistryApproval(bytes32,bytes32)",253ac6d9,nonpayable
 CongressCandidateRegistry,PRODUCTION_OR_GENESIS_SOURCE,MAX_APPLICATION_URI_LENGTH(),875b71f2,view
 CongressCandidateRegistry,PRODUCTION_OR_GENESIS_SOURCE,"clearBallot(uint256,address)",26eac3ff,nonpayable
 CongressCandidateRegistry,PRODUCTION_OR_GENESIS_SOURCE,completeRankedCycle(uint256),0c2e7ab4,nonpayable
@@ -235,6 +242,7 @@ CountryRepresentativeElections,PRODUCTION_OR_GENESIS_SOURCE,"setCountryEnabled(b
 CountryRepresentativeElections,PRODUCTION_OR_GENESIS_SOURCE,supportsCountry(bytes2),cdffbfff,view
 CountryRepresentativeElections,PRODUCTION_OR_GENESIS_SOURCE,"vote(uint64,uint32,bytes32)",1574c7d7,nonpayable
 DecisionApp,PRODUCTION_OR_GENESIS_SOURCE,authorizeCongressDecisionSource(bytes32),ad735465,nonpayable
+DecisionApp,PRODUCTION_OR_GENESIS_SOURCE,cancelMinistryDecision(bytes32),8371d430,nonpayable
 DecisionApp,PRODUCTION_OR_GENESIS_SOURCE,congressCandidateRegistry(),21304128,view
 DecisionApp,PRODUCTION_OR_GENESIS_SOURCE,"createCongressFundMinistryDecision(bytes32,bytes32,address,address,uint256,bytes32,string)",8b259d39,nonpayable
 DecisionApp,PRODUCTION_OR_GENESIS_SOURCE,"createCongressRegisterOfficeDecision(bytes32,bytes32,uint8,string,address,bytes32,string)",05d76766,nonpayable
@@ -321,6 +329,7 @@ ExecutiveRegistry,PRODUCTION_OR_GENESIS_SOURCE,isPrimeMinisterInTerm(),864609e5,
 ExecutiveRegistry,PRODUCTION_OR_GENESIS_SOURCE,kernel(),d4aae0c4,view
 ExecutiveRegistry,PRODUCTION_OR_GENESIS_SOURCE,primeMinister(),5eee812c,view
 ExecutiveRegistry,PRODUCTION_OR_GENESIS_SOURCE,primeMinisterAppointmentSupport(),0027c0c9,view
+ExecutiveRegistry,PRODUCTION_OR_GENESIS_SOURCE,primeMinisterMandate(),99e4134e,view
 ExecutiveRegistry,PRODUCTION_OR_GENESIS_SOURCE,"setMinister(uint8,address,bytes32,uint64,uint64)",561146e2,nonpayable
 ExecutiveRegistry,PRODUCTION_OR_GENESIS_SOURCE,"setPrimeMinister(address,bytes32,uint64,uint64,uint32)",3c569f83,nonpayable
 FixedLlmUsdcPriceOraclePolicy,PRODUCTION_OR_GENESIS_SOURCE,asset(),38d52e0f,view
@@ -463,8 +472,10 @@ JusticeDecisions,PRODUCTION_OR_GENESIS_SOURCE,"clearAnnulment(bytes32,bytes32)",
 JusticeDecisions,PRODUCTION_OR_GENESIS_SOURCE,consume(bytes32),af6f8c1b,nonpayable
 JusticeDecisions,PRODUCTION_OR_GENESIS_SOURCE,consumeAward(bytes32),98507911,nonpayable
 JusticeDecisions,PRODUCTION_OR_GENESIS_SOURCE,kernel(),d4aae0c4,view
+JusticeDecisions,PRODUCTION_OR_GENESIS_SOURCE,noticeRecordedAt(bytes32),292feafd,view
 JusticeDecisions,PRODUCTION_OR_GENESIS_SOURCE,"recordAdmission(bytes32,bytes32[])",051c4dcb,nonpayable
 JusticeDecisions,PRODUCTION_OR_GENESIS_SOURCE,"recordAnnulment(bytes32,bytes32)",d2e2a8f7,nonpayable
+JusticeDecisions,PRODUCTION_OR_GENESIS_SOURCE,recordNotice(bytes32),3b2202bb,nonpayable
 JusticeDecisions,PRODUCTION_OR_GENESIS_SOURCE,recoveryRevisionOf(bytes32),bb1a44b0,view
 JusticeDecisions,PRODUCTION_OR_GENESIS_SOURCE,used(bytes32),b07c411f,view
 JusticeIdentityWriter,PRODUCTION_OR_GENESIS_SOURCE,"acceptWalletMigration(bytes32,bytes32)",6c183054,nonpayable
@@ -541,6 +552,7 @@ LandRegistry,PRODUCTION_OR_GENESIS_SOURCE,"registerTitle(bytes32,(bytes32,(bytes
 LandRegistry,PRODUCTION_OR_GENESIS_SOURCE,"releaseEncumbrance(bytes32,(bytes32,bytes32,bytes32,bytes32,uint32),bytes32)",98a73c19,nonpayable
 LandRegistry,PRODUCTION_OR_GENESIS_SOURCE,"resolveDispute(bytes32,bytes32,bool,bytes32)",5bd76391,nonpayable
 LandRegistry,PRODUCTION_OR_GENESIS_SOURCE,"retireParcel(bytes32,uint64,(bytes32,bytes32,bytes32,bytes32,uint32),bytes32)",2646cb71,nonpayable
+LandRegistry,PRODUCTION_OR_GENESIS_SOURCE,reviewRevision(bytes32),81ef3f33,view
 LandRegistry,PRODUCTION_OR_GENESIS_SOURCE,"reviseParcel(bytes32,uint64,(bytes32,bytes32,(bytes32,bytes32,bytes32,bytes32,uint32),bytes32,bytes32,uint8,uint64),bytes32)",7db34a20,nonpayable
 LandRegistry,PRODUCTION_OR_GENESIS_SOURCE,"subdivideParcel(bytes32,uint64,(bytes32,bytes32,(bytes32,bytes32,(bytes32,bytes32,bytes32,bytes32,uint32),bytes32,bytes32,uint8,uint64),(bytes32,bytes32,bytes32,bytes32,uint32))[],bytes32)",6841ab0a,nonpayable
 LandRegistry,PRODUCTION_OR_GENESIS_SOURCE,titleExists(bytes32),88ff075f,view
@@ -551,11 +563,13 @@ LandRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"acceptDispute(bytes32,bytes32,byte
 LandRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"activateParcel(bytes32,uint64,(bytes32,bytes32,bytes32,bytes32,uint32),bytes32)",7a64451b,nonpayable
 LandRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"adjustBoundary((bytes32,uint64,(bytes32,bytes32,(bytes32,bytes32,bytes32,bytes32,uint32),bytes32,bytes32,uint8,uint64)),(bytes32,uint64,(bytes32,bytes32,(bytes32,bytes32,bytes32,bytes32,uint32),bytes32,bytes32,uint8,uint64)),bytes32)",a181c9d0,nonpayable
 LandRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"approveDisputeAction(bytes32,bytes32,bytes32,uint64)",478c1451,nonpayable
+LandRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"approveRegistryAction(bytes32,bytes32[],bytes32,uint64)",4d238792,nonpayable
 LandRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"closeExpiredLease(bytes32,bytes32,bytes32,(bytes32,bytes32,bytes32,bytes32,uint32),bytes32)",75ffda85,nonpayable
 LandRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,disputeStateHash(bytes32),2b8cd3d8,view
 LandRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,eip712Domain(),84b0196e,view
 LandRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"fileDispute(bytes32,bytes32,(bytes32,bytes32),bytes32,bytes32)",d35211cb,nonpayable
 LandRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"getDisputeApproval(bytes32,address)",92a972bb,view
+LandRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"getRegistryApproval(bytes32,bytes32)",51e9323f,view
 LandRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"hashDisputeAction(uint8,bytes32,bytes32,bytes32)",21f6b52a,pure
 LandRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"hashTitleTransferAuthorization((bytes32,bytes32,bytes32,(bytes32,bytes32),(bytes32,bytes32,bytes32,bytes32,uint32),bytes32,uint256,uint64))",baa350e4,view
 LandRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,landOfficeId(),26a93d58,view
@@ -566,6 +580,7 @@ LandRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,officePermissionPolicy(),12f44093,v
 LandRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,officeRegistry(),2bad5de6,view
 LandRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"registerEncumbrance(bytes32,(bytes32,bytes32,(bytes32,bytes32),(bytes32,bytes32,bytes32,bytes32,uint32),uint64),bytes32)",0f79e36f,nonpayable
 LandRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"registerTitle(bytes32,(bytes32,(bytes32,bytes32),(bytes32,bytes32,bytes32,bytes32,uint32),uint8,uint64),bytes32)",5f694a37,nonpayable
+LandRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,registryStateHash(bytes32[]),824614e3,view
 LandRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"releaseEncumbrance(bytes32,(bytes32,bytes32,bytes32,bytes32,uint32),bytes32)",98a73c19,nonpayable
 LandRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"resolveDispute(bytes32,bytes32,bool,bytes32,address)",7ec0699e,nonpayable
 LandRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"retireParcel(bytes32,uint64,(bytes32,bytes32,bytes32,bytes32,uint32),bytes32)",2646cb71,nonpayable
@@ -576,6 +591,7 @@ LandRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,titleTransferNonce(bytes32),d17ebf5
 LandRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"transferTitle((bytes32,bytes32,bytes32,(bytes32,bytes32),(bytes32,bytes32,bytes32,bytes32,uint32),bytes32,uint256,uint64),address,bytes,address,bytes)",18e00989,nonpayable
 LandRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"updateParcelDraft(bytes32,uint64,(bytes32,bytes32,(bytes32,bytes32,bytes32,bytes32,uint32),bytes32,bytes32,uint8,uint64),bytes32)",46d591f3,nonpayable
 LandRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"withdrawDisputeApproval(bytes32,bytes32)",34d375b8,nonpayable
+LandRegistryApp,PRODUCTION_OR_GENESIS_SOURCE,"withdrawRegistryApproval(bytes32,bytes32)",253ac6d9,nonpayable
 LegislationRegistry,PRODUCTION_OR_GENESIS_SOURCE,getLegislationRecord(bytes32),c5b6b5b2,view
 LegislationRegistry,PRODUCTION_OR_GENESIS_SOURCE,kernel(),d4aae0c4,view
 LegislationRegistry,PRODUCTION_OR_GENESIS_SOURCE,legislationExists(bytes32),3b9a05ee,view
@@ -690,6 +706,7 @@ PresidentRegistry,PRODUCTION_OR_GENESIS_SOURCE,currentPresidentPersonId(),39de0d
 PresidentRegistry,PRODUCTION_OR_GENESIS_SOURCE,isPresidentInTerm(),1921066a,view
 PresidentRegistry,PRODUCTION_OR_GENESIS_SOURCE,kernel(),d4aae0c4,view
 PresidentRegistry,PRODUCTION_OR_GENESIS_SOURCE,presidencyNonce(),266ba608,view
+PresidentRegistry,PRODUCTION_OR_GENESIS_SOURCE,seniorVicePresidentPersonId(),b1b58a58,view
 PresidentRegistry,PRODUCTION_OR_GENESIS_SOURCE,"setPresident(address,bytes32,bytes32,uint64,uint64)",b999c821,nonpayable
 PresidentRegistry,PRODUCTION_OR_GENESIS_SOURCE,"setVicePresident(uint8,address,bytes32)",972b3bff,nonpayable
 PresidentRegistry,PRODUCTION_OR_GENESIS_SOURCE,termEnd(),c3e730c4,view
@@ -820,7 +837,9 @@ SenateSeatRegistry,PRODUCTION_OR_GENESIS_SOURCE,isActiveSeatHolder(address),949e
 SenateSeatRegistry,PRODUCTION_OR_GENESIS_SOURCE,isActiveSeatHolderPerson(bytes32),544c48f8,view
 SenateSeatRegistry,PRODUCTION_OR_GENESIS_SOURCE,kernel(),d4aae0c4,view
 SenateSeatRegistry,PRODUCTION_OR_GENESIS_SOURCE,"nominateSuccessor(uint32,address,bytes32)",e777ca56,nonpayable
+SenateSeatRegistry,PRODUCTION_OR_GENESIS_SOURCE,"occupancyContinued(uint32,uint64,uint64)",dbc9e364,view
 SenateSeatRegistry,PRODUCTION_OR_GENESIS_SOURCE,occupiedSeatCount(),e949e75d,view
+SenateSeatRegistry,PRODUCTION_OR_GENESIS_SOURCE,occupiedSeatCountBefore(uint64),43c6f4f5,view
 SenateSeatRegistry,PRODUCTION_OR_GENESIS_SOURCE,totalSeats(),1ffc615e,pure
 SenateSeatRegistry,PRODUCTION_OR_GENESIS_SOURCE,"transferSeat(uint32,address,bytes32)",e3742667,nonpayable
 SenateSeatRegistry,PRODUCTION_OR_GENESIS_SOURCE,vacateSeat(uint32),454b4167,nonpayable
@@ -907,6 +926,7 @@ USDCLendingPoolApp,PRODUCTION_OR_GENESIS_SOURCE,interestRatePolicy(),1237027d,vi
 USDCLendingPoolApp,PRODUCTION_OR_GENESIS_SOURCE,"liquidate(bytes32,uint256)",709e8ca8,nonpayable
 USDCLendingPoolApp,PRODUCTION_OR_GENESIS_SOURCE,maxBorrowable(bytes32),f79b6707,view
 USDCLendingPoolApp,PRODUCTION_OR_GENESIS_SOURCE,name(),06fdde03,view
+USDCLendingPoolApp,PRODUCTION_OR_GENESIS_SOURCE,pledgeStake(uint256),bfc7403e,nonpayable
 USDCLendingPoolApp,PRODUCTION_OR_GENESIS_SOURCE,priceOraclePolicy(),9f7170ed,view
 USDCLendingPoolApp,PRODUCTION_OR_GENESIS_SOURCE,ratePreview(),5d1b0858,view
 USDCLendingPoolApp,PRODUCTION_OR_GENESIS_SOURCE,repay(uint256),371fd8e6,nonpayable

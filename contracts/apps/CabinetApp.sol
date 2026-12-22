@@ -15,7 +15,7 @@ import {ExecutiveTypes} from "../types/ExecutiveTypes.sol";
 /// @notice Congress appoints the Prime Minister by a strict majority of occupied seats (Constitution Art V §1-2).
 ///         Removal requires at least the original winning vote count, even if occupancy changes.
 ///         The Prime Minister fills vacant or expired Cabinet seats. Only Congress can dismiss a minister,
-///         by a strict majority of occupied seats. All five officials serve five-year terms.
+///         subject to the appointing vote count unless the appointing Prime Minister opens the motion.
 /// @dev Anyone may finalize a vote. Only active members' ballots from the current Congress term count.
 ///      Each appointment, removal or dismissal has a separate nonce to prevent ballot reuse.
 ///      CabinetApp writes the Executive registry and manages office authority for mapped ministries.
@@ -52,6 +52,7 @@ contract CabinetApp is ICabinetApp {
     uint64 private _appointmentNonce;
     uint64 private _removalNonce;
     mapping(ExecutiveTypes.MinistryKind ministry => uint64 nonce) private _dismissalNonce;
+    mapping(ExecutiveTypes.MinistryKind ministry => uint256 congressCycle) private _pmMotionCycle;
 
     /// @param executiveRegistryAddress The Executive registry mutated as the standing authority.
     /// @param congressCandidateRegistryAddress The Congress candidate registry used to resolve members and cycles.
@@ -268,16 +269,48 @@ contract CabinetApp is ICabinetApp {
 
     /// @inheritdoc ICabinetApp
     function canDismissMinister(ExecutiveTypes.MinistryKind ministry) external view returns (bool dismissable) {
-        if (ministry == ExecutiveTypes.MinistryKind.Undefined) {
-            return false;
-        }
-        if (!_executiveRegistry.isMinisterInTerm(ministry)) {
-            return false;
-        }
+        uint256 required = requiredDismissalVotes(ministry);
+        return required != 0
+            && _countCurrentCongressBallots(_dismissalBallots[ministry], _dismissalNonce[ministry]) >= required;
+    }
 
-        return
-            _countCurrentCongressBallots(_dismissalBallots[ministry], _dismissalNonce[ministry]) * 2
-                > _occupiedSeatCount();
+    /// @inheritdoc ICabinetApp
+    function requiredDismissalVotes(ExecutiveTypes.MinistryKind ministry) public view returns (uint256) {
+        if (ministry == ExecutiveTypes.MinistryKind.Undefined || !_executiveRegistry.isMinisterInTerm(ministry)) {
+            return 0;
+        }
+        return _dismissalThreshold(_executiveRegistry.getMinister(ministry), _occupiedSeatCount());
+    }
+
+    function _dismissalThreshold(ExecutiveTypes.MinisterRecord memory record, uint256 seats)
+        private
+        view
+        returns (uint256)
+    {
+        uint256 majority = seats / 2 + 1;
+        if (record.appointingSupport <= majority) return majority;
+        uint256 motion = _pmMotionCycle[record.ministry];
+        return motion != 0 && motion == _currentCongressCycleId() ? majority : record.appointingSupport;
+    }
+
+    /// @inheritdoc ICabinetApp
+    function initiateMinisterDismissal(ExecutiveTypes.MinistryKind ministry) external {
+        _requireSittingPrimeMinister(msg.sender);
+        if (!_executiveRegistry.isMinisterInTerm(ministry)) revert MinisterNotInTerm(ministry);
+        ExecutiveTypes.MinisterRecord memory record = _executiveRegistry.getMinister(ministry);
+        if (record.appointingMandate == 0 || record.appointingMandate != _executiveRegistry.primeMinisterMandate()) {
+            revert NotAppointingPrimeMinister();
+        }
+        uint256 cycleId = _currentCongressCycleId();
+        // An endorsement cannot retroactively lower the threshold of a Congress motion.
+        if (
+            _pmMotionCycle[ministry] == cycleId
+                || _countCurrentCongressBallots(_dismissalBallots[ministry], _dismissalNonce[ministry]) != 0
+        ) {
+            revert DismissalAlreadyStarted();
+        }
+        _pmMotionCycle[ministry] = cycleId;
+        emit MinisterDismissalInitiated(ministry, cycleId);
     }
 
     /// @inheritdoc ICabinetApp
@@ -427,6 +460,7 @@ contract CabinetApp is ICabinetApp {
         // Reset this ministry's dismissal book for the fresh minister tenure.
         _dismissalNonce[ministry] += 1;
 
+        delete _pmMotionCycle[ministry];
         _executiveRegistry.setMinister(ministry, minister, personId, termStart, termEnd);
 
         emit MinisterAppointed(ministry, minister, personId, msg.sender, termStart, termEnd, uint64(block.timestamp));
@@ -471,12 +505,16 @@ contract CabinetApp is ICabinetApp {
             revert MinisterNotInTerm(ministry);
         }
 
-        address sittingMinister = _executiveRegistry.getMinister(ministry).minister;
+        ExecutiveTypes.MinisterRecord memory record = _executiveRegistry.getMinister(ministry);
+        address sittingMinister = record.minister;
         uint256 dismissalVotes = _countCurrentCongressBallots(_dismissalBallots[ministry], _dismissalNonce[ministry]);
         uint256 occupiedSeats = _occupiedSeatCount();
         if (dismissalVotes * 2 <= occupiedSeats) {
             revert DismissalMajorityNotReached(ministry, dismissalVotes, occupiedSeats);
         }
+
+        uint256 required = _dismissalThreshold(record, occupiedSeats);
+        if (dismissalVotes < required) revert AppointingSupportNotReached(dismissalVotes, required);
 
         // Void this ministry's dismissal book; the slot is left vacant for the Prime Minister to re-appoint.
         _dismissalNonce[ministry] += 1;

@@ -88,6 +88,13 @@ contract GovernanceRouter is IGovernanceRouter {
         ) {
             revert SelfReplacementCancellationForbidden(actionId, actionRecord.targetModule);
         }
+        if (
+            actionRecord.actionType == GovernanceTypes.ActionType.LegislationEnactment
+                && GovernanceTypes.isProtectedEnactment(actionRecord.origin, actionRecord.payload)
+                && msg.sender == _originAuthority(GovernanceTypes.ActionOrigin.Senate)
+        ) {
+            revert UnauthorizedGovernanceOrigin(msg.sender);
+        }
         GovernanceTypes.ActionOrigin cancellationOrigin = _resolveCancellationOrigin(actionRecord.origin, msg.sender);
 
         emit GovernanceActionCancellationRouted(actionId, cancellationOrigin, msg.sender);

@@ -60,7 +60,10 @@ contract MinistryTreasury is KernelModule, ReentrancyGuardTransient, IMinistryTr
 
     /// @inheritdoc IMinistryTreasury
     function fund(bytes32 officeId, address asset, address from, uint256 amount) external nonReentrant {
-        if (msg.sender != _kernel.getModule(KernelModuleIds.MINISTRY_TREASURY_FUNDING_AUTHORITY)) {
+        if (
+            msg.sender != _kernel.getModule(KernelModuleIds.MINISTRY_TREASURY_FUNDING_AUTHORITY)
+                || msg.sender != _kernel.getModule(KernelModuleIds.DECISION_APP)
+        ) {
             revert UnauthorizedFundingAuthority(msg.sender);
         }
         _requireAsset(asset);
@@ -70,10 +73,14 @@ contract MinistryTreasury is KernelModule, ReentrancyGuardTransient, IMinistryTr
         }
         _requireActiveOffice(officeId);
 
-        // Only the funding authority can draw on the source wallet's allowance.
-        uint256 balanceBefore = IERC20(asset).balanceOf(address(this));
-        IERC20(asset).safeTransferFrom(from, address(this), amount);
-        uint256 received = IERC20(asset).balanceOf(address(this)) - balanceBefore;
+        // DecisionApp checks consent for the decision. The treasury accepts only a matching finite allowance.
+        IERC20 token = IERC20(asset);
+        uint256 approved = token.allowance(from, address(this));
+        if (approved != amount || approved == type(uint256).max) revert InvalidFundingAllowance(amount, approved);
+
+        uint256 balanceBefore = token.balanceOf(address(this));
+        token.safeTransferFrom(from, address(this), amount);
+        uint256 received = token.balanceOf(address(this)) - balanceBefore;
         if (received != amount) {
             revert UnexpectedAssetAmount(amount, received);
         }

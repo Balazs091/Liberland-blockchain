@@ -378,6 +378,51 @@ contract CabinetAppTest is Test {
         cabinetApp.appointMinister(ExecutiveTypes.MinistryKind.Finance, MIN_E);
     }
 
+    function test_DismissalRetainsAppointmentSupportEvenWhenPrimeMinisterChanges() public {
+        ExecutiveTypes.MinistryKind role = ExecutiveTypes.MinistryKind.Finance;
+        _appointPmWithVotes(PM_CANDIDATE, 6);
+        _appointMinister(role, MIN_A);
+        vm.prank(PM_CANDIDATE);
+        cabinetApp.resignPrimeMinister();
+        _appointPmWithVotes(PM_CANDIDATE_TWO, 4);
+        vm.expectRevert(ICabinetApp.NotAppointingPrimeMinister.selector);
+        vm.prank(PM_CANDIDATE_TWO);
+        cabinetApp.initiateMinisterDismissal(role);
+        assertEq(cabinetApp.requiredDismissalVotes(role), 6);
+        _voteDismiss(CM1, role);
+        _voteDismiss(CM2, role);
+        _voteDismiss(CM3, role);
+        _voteDismiss(CM4, role);
+        assertFalse(cabinetApp.canDismissMinister(role));
+        vm.expectRevert(abi.encodeWithSelector(ICabinetApp.AppointingSupportNotReached.selector, 4, 6));
+        cabinetApp.dismissMinister(role);
+        _voteDismiss(CM5, role);
+        _voteDismiss(CM6, role);
+        assertTrue(cabinetApp.canDismissMinister(role));
+        cabinetApp.dismissMinister(role);
+        assertEq(cabinetApp.requiredDismissalVotes(role), 0);
+    }
+
+    function test_AppointingMotionUsesCurrentMajorityAndCannotCarryToNextAppointment() public {
+        ExecutiveTypes.MinistryKind role = ExecutiveTypes.MinistryKind.Finance;
+        _appointPmWithVotes(PM_CANDIDATE, 6);
+        _appointMinister(role, MIN_A);
+        vm.prank(PM_CANDIDATE);
+        cabinetApp.initiateMinisterDismissal(role);
+        assertEq(cabinetApp.requiredDismissalVotes(role), 4);
+        _voteDismiss(CM1, role);
+        _voteDismiss(CM2, role);
+        _voteDismiss(CM3, role);
+        _voteDismiss(CM4, role);
+        cabinetApp.dismissMinister(role);
+        _appointMinister(role, MIN_B);
+        assertEq(cabinetApp.requiredDismissalVotes(role), 6);
+        _voteDismiss(CM1, role);
+        vm.expectRevert(ICabinetApp.DismissalAlreadyStarted.selector);
+        vm.prank(PM_CANDIDATE);
+        cabinetApp.initiateMinisterDismissal(role);
+    }
+
     function test_OnlyCongressDismissesMinister_ThenPmReappoints_Resignations() public {
         _appointPmWithVotes(PM_CANDIDATE, 4);
         _appointMinister(ExecutiveTypes.MinistryKind.Finance, MIN_A);

@@ -5,9 +5,18 @@ import {IKernelModule} from "./IKernelModule.sol";
 
 /// @notice Stable replay protection and original-admission participation across justice roster changes.
 interface IJusticeDecisions is IKernelModule {
+    error InvalidNoticeCommitment(bytes32 commitment);
     error UnauthorizedJusticeApp();
     error DecisionAlreadyUsed(bytes32 decisionId);
     error AnnulmentMismatch(bytes32 expected, bytes32 actual);
+
+    event NoticeRecorded(bytes32 indexed commitment, uint64 recordedAt);
+
+    /// @notice Timestamps an opaque commitment once. Keep the case and random decision ID private until execution.
+    function recordNotice(bytes32 commitment) external;
+
+    /// @notice Returns zero until the commitment is recorded.
+    function noticeRecordedAt(bytes32 commitment) external view returns (uint64);
 
     /// @notice Reports whether a decision ID has already been executed.
     function used(bytes32 decisionId) external view returns (bool);

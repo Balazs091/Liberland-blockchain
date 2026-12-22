@@ -49,6 +49,9 @@ interface IExecutiveRegistry is IKernelModule {
         address indexed clearedBy
     );
 
+    /// @notice Increments with each appointment, including reappointment of the same person.
+    function primeMinisterMandate() external view returns (uint64);
+
     /// @notice Returns the current Prime Minister wallet, or zero if unset.
     /// @return primeMinisterAddress The current Prime Minister wallet.
     function primeMinister() external view returns (address primeMinisterAddress);

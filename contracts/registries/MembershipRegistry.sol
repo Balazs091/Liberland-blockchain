@@ -10,9 +10,9 @@ import {TimedRestrictionSet} from "../libraries/TimedRestrictionSet.sol";
 import {MembershipTypes} from "../types/MembershipTypes.sol";
 
 /// @title MembershipRegistry
-/// @notice Stable person-bound membership removal and independently stayed, revoked and expiring restriction orders.
+/// @notice Tracks membership removal and separate restriction orders for each person.
 /// @dev Membership effects do not change citizenship or authorize financial consequences.
-///      IdentityWriter alone records authenticated legal effects; bootstrap and offices have no bypass.
+///      Only the current identity writer can record a change.
 ///      Public order/subject facts need the approved disclosure policy before deployment.
 contract MembershipRegistry is IMembershipRegistry, KernelModule {
     using TimedRestrictionSet for TimedRestrictionSet.Set;

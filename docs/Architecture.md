@@ -9,10 +9,9 @@ and records until a valid transition replaces them.
 
 ## Solidity 0.9.0 compatibility
 
-The [interface table](Gas-and-Storage.md#integration-and-storage) lists six new read methods and their consumers. Deploy these
-modules as a compatible set. Four storage layouts changed in the identity, electorate, referendum and
-Congress ranking records. Each fresh genesis starts with empty registries. A pointer change cannot import old
-records. The custody and workflow guards require transaction-scoped storage on an EIP-1153 chain.
+Deploy matching apps, policies and registries together. A fresh genesis starts with empty registries.
+Changing an address cannot import old records. See [integration and storage](Gas-and-Storage.md#integration-and-storage)
+for the interfaces and data to reconcile. The custody and workflow guards require EIP-1153.
 
 ## Layers
 
@@ -60,11 +59,13 @@ Network parameters are intentionally separate:
 
 Both anchor Congress election ends to `17:00 UTC` (18:00 fixed CET, not daylight-saving CEST). Production imports a configurable shortened continuity cycle from the pre-migration system. Later cycles are a full 90 days. Late next-cycle creation advances to the next occurrence of the established UTC boundary and therefore cannot permanently drift to the transaction hour.
 
-Production genesis is two-stage. Preparation seeds citizens/stake, Senate, President and offices but parks Congress
-and referendum registry authority on setup. A separate `completeGenesis(address)` invocation after confirmed
-citizen-seeding blocks installs the seven incumbents and live continuity cycle, activates those standing writers,
-then seals setup and retires bootstrap. The live cycle uses a certified last-completed-block snapshot. Genesis
-active stake is pulled into `LLMStakingVault` before accounting is credited.
+Production genesis has two stages. Preparation funds the staking vault before each stake credit and
+seeds citizens, Senate seats, a President from the Senate and offices. Setup retains the Congress
+and referendum registry writers, plus the identity writer in the Justice profile. Both stages check
+the exact Merit runtime code. After citizen records are confirmed, `completeGenesis(address)`
+installs the seven incumbents and the live continuity cycle in one transaction. The live cycle
+uses the last completed block for its snapshot. The remaining transactions activate standing
+writers, seal setup and retire bootstrap. See [interrupted completion](Ethereum-Mainnet-Deployment.md#interrupted-broadcasts).
 
 ## Stake custody and electorate invariants
 
@@ -139,11 +140,15 @@ The permanent timelock rejects zero or greater-than-`uint32.max` configured dura
 its execution window. Schedules use widened arithmetic and reject unrepresentable timestamps. These are technical
 configuration bounds, not recommended political delays; both manifests retain their documented day-scale values.
 
-`ConstitutionKernel` assigns known IDs a module class:
+`ConstitutionKernel` assigns each known ID a module class. The following thresholds describe
+the referendum path. The router authenticates the originating app. For a single pointer update,
+the core relies on that app to enforce its proposal rules. Check every origin's permissions when
+replacing it, even if its ordinary job has nothing to do with upgrades.
 
 - `Core`: router and timelock; never repointable
-- `State`: registries and value/state-bearing apps; replaceable only through the constitutional double-threshold path and an externally reviewed state/custody migration
-- `Policy` and `Authority`: replaceable only through the constitutional double-threshold path; `Authority` includes
+- `State` covers registries and apps that hold records or funds. The vote requires both constitutional thresholds.
+  Operators must plan and verify the migration separately.
+- `Policy` and `Authority` require both constitutional thresholds. `Authority` includes
   every router origin, the constitutional-review hook, and `DecisionApp`/`CabinetApp`, whose module pointers
   directly authorize OfficeRegistry writes
 - `Application`: bounded workflow pointers without direct registry authority, routing power, or review hooks; ordinary
@@ -186,11 +191,12 @@ created, it stores the exact policy bundle and voting-power snapshot block used 
 replacement cannot change an active vote's rules. Immutable references are reserved for stable registries, custody
 assets, or the internally consistent dependencies of one immutable policy bundle.
 
-Senate tally iteration uses the stable registry's fixed 100-seat capacity, not a replaceable policy's self-reported
-seat count. Negative-control thresholds and durations intentionally read the current `SenatePowersPolicy`, so a properly approved policy
-replacement has immediate effect on their thresholds and durations. This keeps the negative-control implementation
-stateless with respect to policy versions, but replacement proposals and frontends must disclose the impact on open
-Senate processes.
+The Senate counts at most 100 seats. The seat registry records the time each occupancy ends and
+checkpoints the total occupied seats on assignments and vacancies. A cancellation, referendum veto
+or sub-legal repeal uses the policy minimum at opening and the seats and votes immediately before
+the deadline. Later seat changes cannot alter the result. The current policy and action state still
+determine whether cancellation is allowed. Disbursement suspensions and renewals use current seats,
+threshold and duration. See [Senate votes](Governance.md#senate-votes).
 
 Political authority is person-bound where continuity matters. Congress membership, Senate-seat authority, the
 President, Prime Minister, ministers, and term-bound ministry-office administration follow the identity registry's
@@ -198,11 +204,28 @@ single active wallet after an approved migration. Historical records identify th
 Clients use `activeWalletOf(personId)` for the current signer. Generic office appointments remain
 wallet-bound unless the appointing app explicitly supplies a person ID.
 
+`ExecutiveRegistry.primeMinisterMandate()` advances on every appointment. Each minister record keeps
+that mandate number and its winning Congress vote count. A registry migration must preserve both,
+along with deputy appointment order in `PresidentRegistry`. A Cabinet app migration must account for
+open dismissal motions and ballots. See [minister dismissal](Governance.md#minister-dismissal).
+
+Justice admission binds `ministerMandateHash` to `keccak256(abi.encode(minister))` using the entire
+Interior `MinisterRecord` returned by `ExecutiveRegistry.getMinister`. Its final two fields are
+`uint32 appointingSupport` and `uint64 appointingMandate`. Keep the recorded wallet in the hash even
+when the active signing wallet changes. The six-field encoding gives a different hash. Rebuild any
+admission prepared with that encoding and collect fresh signatures. Verify the registry ABI with
+Cabinet, Justice and country elections before switching registry versions.
+
 The registry permits the same wallet or known person to administer multiple offices. Each office retains its own
 roles, appointment identifiers, clerk epoch, activity and term; changing one office does not alter the others.
 Shared control does not satisfy distinct-officer approval or independent-review requirements. Production genesis
 separately requires distinct office-admin addresses in its deployment script; ongoing controller separation is an
 operational requirement, not a registry-wide reservation.
+
+The land and company apps share `RegistryApproval`. A verified clerk approves the exact call and
+record versions. A different verified administrator finalizes it within 14 days. The ledgers keep
+review counters alongside parcel and company timestamps. Drafts, applications, filings, signed land
+transfers and dispute decisions follow separate procedures.
 
 A land title identifies the legal party by type and permanent ID. The live `LandPartyPolicy` resolves current person, company, and office signers; `LandRegistryApp` requires
 seller and buyer EIP-712 consent plus registrar finalization. Parcel/title versions chain content and source-document
@@ -287,9 +310,9 @@ spending and loans. Native ETH pays for gas. The contracts reject payments in ET
 
 Deploy `LiberlandMerit` before protocol genesis. Its constructor mints the approved supply once to the
 specified recipient. The token uses 18 decimals and caps supply at 70 million LLM. No administrator
-can mint the unused balance. The production script checks decimals, cap and supply and sets the
-lending asset to canonical Ethereum L1 USDC. Verify the deployed code separately. A different token
-can report the same values. The treasury pays rewards from existing reserves and cannot mint tokens or
+can mint the unused balance. The production script checks the token's runtime code hash, decimals,
+cap and supply. It selects canonical Ethereum L1 USDC as the lending asset. Confirm both addresses
+and the USDC proxy implementation before funding. The treasury pays rewards from existing reserves and cannot mint tokens or
 make arbitrary token calls. See [production assets](Production-Assets.md).
 
 Treasury spending uses an explicit per-asset policy allowlist. Budget approvals use Law-tier referenda but record
@@ -322,17 +345,21 @@ reasoned objection. The transaction sender must hold a seat that currently suppo
 sender identify the objection and who submitted it. The contract cannot establish what the document says
 or whether it remains available.
 
-`MinistryTreasury` keys balances, clerk limits, and daily spend by office ID, and pool shares by both office ID and
-pool address. `poolSharesOf` and ordinary supply/withdraw calls use the currently governed pool.
+`MinistryTreasury` keeps a separate balance for each office and asset. The administrator can spend
+that balance directly. Daily limits apply to each clerk separately for each office and asset.
+Pool shares belong to an office and a specific pool. `poolSharesOf` and ordinary supply and
+withdrawal calls use the currently governed pool.
 `poolSharesAt`/`withdrawFromPoolAt` preserve access to an office's shares in a retired pool after a reviewed pool
 replacement. A ministry cannot spend or redeem another office's accounting.
 
-The lending pool resolves risk, interest, and oracle policies through the kernel. It represents every account's debt
-as scaled debt under one RAY-denominated global borrow index, so elapsed interest compounds consistently across
-borrowers. The effective borrow rate and reserve factor are checkpointed for each elapsed interval; a cash donation
-or policy replacement cannot retroactively reprice time that already passed. `currentDebtOf` previews pending index
-growth, while `totalBorrows` and `borrowIndex` expose stored values until `accrueInterest` or another state-changing
-pool interaction checkpoints them.
+The lending pool resolves risk, interest and oracle policies through the kernel. Mainnet starts with
+a zero maximum loan-to-value ratio, so the pool accepts deposits but rejects new borrowing. The initial
+oracle quotes a fixed 2 USDC per LLM. Replacing the oracle leaves the borrowing limit unchanged.
+
+The pool tracks each borrower's scaled debt under a single RAY-denominated borrow index. It records
+the effective borrow rate and reserve factor for each interval. A cash donation or policy replacement
+cannot change interest already earned. `currentDebtOf` previews pending interest. `totalBorrows` and
+`borrowIndex` return stored values until `accrueInterest` or another pool operation updates them.
 
 Rate inputs are nominal APR compounded each second, not APY. The policy and pool enforce a shared 200% nominal
 annual rate ceiling and the pool requires the policy's RAY scale. The existing 113% maximum launch rate is unchanged.
@@ -346,14 +373,16 @@ if liquidation previously exhausted the lien. This prevents a later policy incre
 retroactively freezing liquidation. Risk-policy construction also enforces
 `liquidationThreshold * (1 + liquidationBonus) <= 100%`. Liquidation transfers active stake to the liquidator.
 `absorbBadDebt` rejects a write-off only while recoverable collateral can liquidate the smallest asset repayment that
-actually reduces scaled debt. The active pool uses surplus stake; retired books additionally cap collateral at their
-remaining recorded lien. Protected/retained floors are deliberately excluded from recoverable collateral.
-Eligible residual debt uses the explicit reserve/treasury backstop described in `docs/Lending-And-Treasury.md`. The
-fixed launch oracle is intentionally suitable only for the governed launch price model, not as a market-price feed.
+actually reduces scaled debt. Reserves cover losses first. Any shortfall reduces supplier share value.
+Treasury support requires separate approval.
+
+Each draw pledges all active stake above the higher of the protected and retained floors. Later deposits
+only secure the loan if the borrower calls `pledgeStake` or draws again. Health, liquidation and write-offs
+use the smaller of the remaining lien and stake above both floors, even after the pool retires.
 
 Loan ownership is pool-specific. Only the jointly selected current pool may increase liens; retired books can settle
 their own existing borrowers through bounded lien-registry operations, without general stake-transfer authority.
-Retired settlement cannot seize plus retain more than its prior lien. New origination also requires the pool's
+For every pool, seized stake plus the remaining lien cannot exceed the prior lien. New origination also requires the pool's
 immutable identity/stake/lien references to match canonical ledgers.
 A replacement pool cannot originate another loan for that person until the old loan closes. Debt and LP claims stay
 in the old pool. Budget commitments similarly retain their original accounting writer for bounded finalization or

@@ -6,7 +6,7 @@ move to another deployment.
 
 This plan records the 3 November 2026 design at `dd0005c15d20754c50a0495cf6d48298b795e1a4`.
 For the release sequence, use [mainnet deployment](../Ethereum-Mainnet-Deployment.md) and
-[Justice genesis](JUSTICE.md#fresh-genesis-and-review). Activation requires a verified
+[Justice genesis](JUSTICE.md#fresh-genesis-and-verification). Activation requires a verified
 [inventory](DEPLOYMENT-INVENTORY.csv), L09/L10 records and separate release approval.
 
 ## Preconditions and branch selection

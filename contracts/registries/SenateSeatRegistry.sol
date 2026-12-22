@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.9.0;
 
+import {Checkpoints} from "@openzeppelin/contracts/utils/structs/Checkpoints.sol";
+import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
+
 import {ISenateSeatRegistry} from "../interfaces/ISenateSeatRegistry.sol";
 import {KernelModule} from "../base/KernelModule.sol";
 import {KernelModuleIds} from "../libraries/KernelModuleIds.sol";
@@ -9,6 +12,8 @@ import {SenateTypes} from "../types/SenateTypes.sol";
 /// @title SenateSeatRegistry
 /// @notice Stable fact registry for the fixed 100-seat v1 Senate and nominated successor metadata.
 contract SenateSeatRegistry is ISenateSeatRegistry, KernelModule {
+    using Checkpoints for Checkpoints.Trace208;
+
     uint32 internal constant TOTAL_SEATS = 100;
 
     mapping(uint32 seatIndex => SenateTypes.SenateSeatRecord seatRecord) private _seatRecords;
@@ -16,7 +21,8 @@ contract SenateSeatRegistry is ISenateSeatRegistry, KernelModule {
     mapping(address wallet => bytes32 personId) private _activeSeatHolderPersonIds;
     mapping(bytes32 personId => uint256 count) private _activeSeatCountsByPerson;
 
-    uint32 private _occupiedSeatCount;
+    Checkpoints.Trace208 private _occupiedSeats;
+    mapping(uint32 seatIndex => mapping(uint64 occupancyNonce => uint64 endedAt)) private _occupancyEndedAt;
 
     /// @param kernelAddress The canonical kernel registry address.
     constructor(address kernelAddress) KernelModule(kernelAddress) {}
@@ -28,7 +34,23 @@ contract SenateSeatRegistry is ISenateSeatRegistry, KernelModule {
 
     /// @inheritdoc ISenateSeatRegistry
     function occupiedSeatCount() external view returns (uint32 count) {
-        return _occupiedSeatCount;
+        return SafeCast.toUint32(_occupiedSeats.latest());
+    }
+
+    /// @inheritdoc ISenateSeatRegistry
+    function occupiedSeatCountBefore(uint64 deadline) external view returns (uint32 count) {
+        if (deadline == 0) return 0;
+        return SafeCast.toUint32(_occupiedSeats.upperLookupRecent(SafeCast.toUint48(deadline - 1)));
+    }
+
+    /// @inheritdoc ISenateSeatRegistry
+    function occupancyContinued(uint32 seatIndex, uint64 nonce, uint64 deadline) external view returns (bool) {
+        SenateTypes.SenateSeatRecord storage current = _seatRecords[seatIndex];
+        if (nonce == 0) return false;
+        if (current.occupancyNonce == nonce) return !current.vacant;
+
+        // A change at the deadline is already outside the voting window.
+        return deadline != 0 && _occupancyEndedAt[seatIndex][nonce] >= deadline;
     }
 
     /// @inheritdoc ISenateSeatRegistry
@@ -98,7 +120,7 @@ contract SenateSeatRegistry is ISenateSeatRegistry, KernelModule {
         _activeSeatCounts[holder] += 1;
         _activeSeatHolderPersonIds[holder] = holderPersonId;
         _activeSeatCountsByPerson[holderPersonId] += 1;
-        _occupiedSeatCount += 1;
+        _occupiedSeats.push(SafeCast.toUint48(currentTimestamp), _occupiedSeats.latest() + 1);
 
         emit SenateSeatAssigned(
             seatIndex,
@@ -132,7 +154,8 @@ contract SenateSeatRegistry is ISenateSeatRegistry, KernelModule {
             delete _activeSeatHolderPersonIds[previousHolder];
         }
         _activeSeatCountsByPerson[previousHolderPersonId] -= 1;
-        _occupiedSeatCount -= 1;
+        _occupiedSeats.push(SafeCast.toUint48(currentTimestamp), _occupiedSeats.latest() - 1);
+        _occupancyEndedAt[seatIndex][seatRecord.occupancyNonce] = currentTimestamp;
 
         seatRecord.holder = address(0);
         seatRecord.holderPersonId = bytes32(0);
@@ -179,6 +202,7 @@ contract SenateSeatRegistry is ISenateSeatRegistry, KernelModule {
 
         uint64 currentTimestamp = uint64(block.timestamp);
         uint64 occupancyNonce = seatRecord.occupancyNonce + 1;
+        _occupancyEndedAt[seatIndex][seatRecord.occupancyNonce] = currentTimestamp;
         seatRecord.holder = newHolder;
         seatRecord.holderPersonId = newHolderPersonId;
         seatRecord.nominatedSuccessor = address(0);

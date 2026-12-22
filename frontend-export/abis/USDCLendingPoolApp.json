@@ -422,6 +422,19 @@
   },
   {
     "type": "function",
+    "name": "pledgeStake",
+    "inputs": [
+      {
+        "name": "amount",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "priceOraclePolicy",
     "inputs": [],
     "outputs": [
@@ -1149,6 +1162,11 @@
         "internalType": "bytes32"
       }
     ]
+  },
+  {
+    "type": "error",
+    "name": "BorrowingDisabled",
+    "inputs": []
   },
   {
     "type": "error",

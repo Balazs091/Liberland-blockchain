@@ -6,6 +6,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 
+import {VerifiedOfficer} from "../contracts/libraries/VerifiedOfficer.sol";
 import {CabinetApp} from "../contracts/apps/CabinetApp.sol";
 import {CountryRepresentativeElections} from "../contracts/registries/CountryRepresentativeElections.sol";
 import {CompanyRegistryApp} from "../contracts/apps/CompanyRegistryApp.sol";
@@ -31,6 +32,7 @@ import {ActionTimelock} from "../contracts/core/ActionTimelock.sol";
 import {ConstitutionKernel} from "../contracts/core/ConstitutionKernel.sol";
 import {GovernanceRouter} from "../contracts/core/GovernanceRouter.sol";
 import {ITreasurySpendingPolicy} from "../contracts/interfaces/ITreasurySpendingPolicy.sol";
+import {LiberlandMerit} from "../contracts/tokens/LiberlandMerit.sol";
 import {ILLMToken} from "../contracts/interfaces/ILLMToken.sol";
 import {KernelModuleIds} from "../contracts/libraries/KernelModuleIds.sol";
 import {CandidateEligibilityPolicy} from "../contracts/policies/CandidateEligibilityPolicy.sol";
@@ -74,6 +76,9 @@ import {EthereumMainnetParameters} from "./parameters/EthereumMainnetParameters.
 import {DeploymentScriptBase} from "./DeploymentScriptBase.sol";
 
 contract Deploy is DeploymentScriptBase {
+    // Constructed only in the local script VM, before broadcasting. The cap is the sole token immutable.
+    bytes32 private immutable _meritRuntimeHash = address(new LiberlandMerit(address(this), 1)).codehash;
+
     using SafeERC20 for IERC20;
     // Production and demo schedules use separate manifests so faster demo cycles cannot change production.
     uint256 internal constant ONE_LLM = EthereumMainnetParameters.ONE_LLM;
@@ -321,20 +326,15 @@ contract Deploy is DeploymentScriptBase {
         address deployer = vm.addr(deployerPrivateKey);
         _loadJusticeSettings();
         _loadGenesisCompletionState(kernelAddress);
+        require(_llmTokenAddress == vm.envAddress("LLM_TOKEN"), "genesis Merit address changed");
         require(
             _kernel.bootstrapAuthority() == deployer && _initialSetupAuthority.owner() == deployer,
             "wrong genesis operator"
         );
-        require(!_initialSetupAuthority.isSealed(), "genesis already sealed");
         if (_justiceEnabled) _assertJusticeGenesis();
         GenesisCitizen[] memory citizens = _readSeededCitizens();
         vm.startBroadcast(deployerPrivateKey);
-        _seedGenesisCongressTerm(citizens);
-        _activateStandingCongressAuthority();
-        _activateStandingReferendumAuthority();
-        if (_justiceEnabled) _activateStandingJusticeAuthority();
-        _assertReadyForBootstrapDisable();
-        _sealAndDisableBootstrap();
+        _finishGenesis(citizens);
         vm.stopBroadcast();
         // Record activation separately so a preparation manifest cannot be mistaken for a completed deployment.
         string memory key = "production-genesis-activation";
@@ -364,6 +364,8 @@ contract Deploy is DeploymentScriptBase {
     function _loadGenesisCompletionState(address kernelAddress) internal {
         _kernel = ConstitutionKernel(kernelAddress);
         _router = GovernanceRouter(_kernel.getModule(KernelModuleIds.GOVERNANCE_ROUTER));
+        _congressCandidateRegistry =
+            CongressCandidateRegistry(_kernel.getModule(KernelModuleIds.CONGRESS_CANDIDATE_REGISTRY));
         _initialSetupAuthority = InitialSetupAuthority(_kernel.getModule(KernelModuleIds.INITIAL_SETUP_AUTHORITY));
         _countryRepresentativeElections =
             CountryRepresentativeElections(_kernel.getModule(KernelModuleIds.COUNTRY_REPRESENTATIVE_ELECTIONS));
@@ -376,11 +378,16 @@ contract Deploy is DeploymentScriptBase {
         _moduleUpgradePlanRegistry =
             ModuleUpgradePlanRegistry(_kernel.getModule(KernelModuleIds.MODULE_UPGRADE_PLAN_REGISTRY));
         _officeExecutor = OfficeExecutor(_kernel.getModule(KernelModuleIds.OFFICE_EXECUTOR));
+        _officeRegistry = OfficeRegistry(_kernel.getModule(KernelModuleIds.OFFICE_REGISTRY));
         _lendingPool = USDCLendingPoolApp(_kernel.getModule(KernelModuleIds.USDC_LENDING_POOL_APP));
         _decisionApp = DecisionApp(_kernel.getModule(KernelModuleIds.DECISION_APP));
+        _stakingVault = LLMStakingVault(_kernel.getModule(KernelModuleIds.LLM_STAKING_VAULT));
+        _llmTokenAddress = _stakingVault.token();
+        _validateLlmToken();
         _genesisCitizenCount = _identityRegistry.totalIdentityCount();
         _genesisSenateSeatCount = _senateSeatRegistry.occupiedSeatCount();
         require(_genesisCitizenCount == vm.envUint("GENESIS_CITIZEN_COUNT"), "genesis roll count changed");
+        require(_genesisSenateSeatCount == vm.envUint("GENESIS_SENATE_SEAT_COUNT"), "genesis Senate count changed");
 
         address preparedJustice = _moduleAddressOrZero(KernelModuleIds.JUSTICE_APP);
         require((preparedJustice != address(0)) == _justiceEnabled, "prepared justice profile mismatch");
@@ -390,7 +397,6 @@ contract Deploy is DeploymentScriptBase {
             _membershipRegistry = MembershipRegistry(_kernel.getModule(KernelModuleIds.MEMBERSHIP_REGISTRY));
             _justiceDecisions = JusticeDecisions(_kernel.getModule(KernelModuleIds.JUSTICE_DECISIONS));
             _justiceCompensation = JusticeCompensation(_kernel.getModule(KernelModuleIds.JUSTICE_COMPENSATION));
-            _stakingVault = LLMStakingVault(_kernel.getModule(KernelModuleIds.LLM_STAKING_VAULT));
             _citizenEligibilityPolicy =
                 CitizenEligibilityPolicy(_kernel.getModule(KernelModuleIds.CITIZEN_ELIGIBILITY_POLICY));
         }
@@ -443,7 +449,27 @@ contract Deploy is DeploymentScriptBase {
                 wallet: _identityRegistry.activeWalletOf(personId),
                 activeStake: _stakeRegistry.activeStakeOf(personId)
             });
+            require(
+                personId == vm.envBytes32(_indexedGenesisKey("GENESIS_CITIZEN_", index, "_PERSON_ID"))
+                    && citizens[index].wallet == vm.envAddress(_indexedGenesisKey("GENESIS_CITIZEN_", index, "_WALLET"))
+                    && citizens[index].activeStake
+                        >= vm.envUint(_indexedGenesisKey("GENESIS_CITIZEN_", index, "_ACTIVE_STAKE")),
+                "genesis roll mismatch"
+            );
         }
+        for (uint32 seat; seat < _genesisSenateSeatCount; ++seat) {
+            uint256 index = _readGenesisCitizenIndex(
+                _indexedGenesisKey("GENESIS_SENATE_SEAT_", seat, "_CITIZEN_INDEX"), citizens.length
+            );
+            require(
+                _senateSeatRegistry.getSeatRecord(seat).holderPersonId == citizens[index].personId,
+                "genesis Senate mismatch"
+            );
+        }
+        uint256 president = _readGenesisCitizenIndex("GENESIS_PRESIDENT_CITIZEN_INDEX", citizens.length);
+        require(
+            _presidentRegistry.currentPresidentPersonId() == citizens[president].personId, "genesis President mismatch"
+        );
     }
 
     /// @dev Reads the governed treasury spending asset set (TREASURY_ASSET_COUNT plus indexed ADDRESS and clerk
@@ -505,6 +531,7 @@ contract Deploy is DeploymentScriptBase {
         require(llmToken.decimals() == EthereumMainnetParameters.LLM_DECIMALS, "LLM token must use 18 decimals");
         require(llmToken.cap() == EthereumMainnetParameters.LLM_MAX_SUPPLY, "LLM token cap must be 70000000");
         require(llmToken.totalSupply() <= EthereumMainnetParameters.LLM_MAX_SUPPLY, "LLM total supply exceeds cap");
+        require(_llmTokenAddress.codehash == _meritRuntimeHash, "unexpected Merit runtime");
     }
 
     /// @dev Pins lending to native Ethereum USDC. An optional legacy environment value must match the pin.
@@ -1011,29 +1038,23 @@ contract Deploy is DeploymentScriptBase {
     }
 
     /// Keep election creation closed until the setup authority imports the continuing Congress term.
-    function _activateStandingCongressAuthority() internal {
-        require(
-            _kernel.getModule(KernelModuleIds.CONGRESS_CANDIDATE_REGISTRY_AUTHORITY) == address(_initialSetupAuthority),
-            "unexpected genesis congress authority"
-        );
-        _kernel.bootstrapSetModule(KernelModuleIds.CONGRESS_CANDIDATE_REGISTRY_AUTHORITY, address(_congressElectionApp));
+    function _finishGenesis(GenesisCitizen[] memory citizens) internal {
+        _seedGenesisCongressTerm(citizens);
+        _activateStandingAuthority(KernelModuleIds.CONGRESS_CANDIDATE_REGISTRY_AUTHORITY, address(_congressElectionApp));
+        _activateStandingAuthority(KernelModuleIds.REFERENDUM_REGISTRY_AUTHORITY, address(_referendumApp));
+        if (_justiceEnabled) {
+            _activateStandingAuthority(KernelModuleIds.IDENTITY_REGISTRY_AUTHORITY, address(_justiceIdentityWriter));
+        }
+        _assertReadyForBootstrapDisable();
+        _sealAndDisableBootstrap();
     }
 
-    /// @dev No citizen may freeze a partial genesis electorate into a referendum. Activate only after seeding.
-    function _activateStandingReferendumAuthority() internal {
-        require(
-            _kernel.getModule(KernelModuleIds.REFERENDUM_REGISTRY_AUTHORITY) == address(_initialSetupAuthority),
-            "unexpected genesis referendum authority"
-        );
-        _kernel.bootstrapSetModule(KernelModuleIds.REFERENDUM_REGISTRY_AUTHORITY, address(_referendumApp));
-    }
-
-    function _activateStandingJusticeAuthority() internal {
-        require(
-            _kernel.getModule(KernelModuleIds.IDENTITY_REGISTRY_AUTHORITY) == address(_initialSetupAuthority),
-            "justice identity authority not parked"
-        );
-        _kernel.bootstrapSetModule(KernelModuleIds.IDENTITY_REGISTRY_AUTHORITY, address(_justiceIdentityWriter));
+    /// @dev A resumed run may only advance a parked authority or confirm its expected replacement.
+    function _activateStandingAuthority(bytes32 key, address next) private {
+        address current = _kernel.getModule(key);
+        if (current == next) return;
+        require(current == address(_initialSetupAuthority), "unexpected genesis authority");
+        _kernel.bootstrapSetModule(key, next);
     }
 
     function _assertJusticeGenesis() internal view {
@@ -1177,9 +1198,25 @@ contract Deploy is DeploymentScriptBase {
         }
 
         uint64 continuityEnd = _requireProductionCongressCycleEnd(vm.envUint("GENESIS_CONGRESS_CYCLE_END_TIMESTAMP"));
-        (, _genesisCongressContinuityCycleId) =
-            _initialSetupAuthority.seedCongressContinuityTerm(members, continuityEnd);
         _genesisCongressContinuityEnd = continuityEnd;
+        uint256 latest = _congressCandidateRegistry.latestCycleId();
+        if (latest == 0) {
+            (, _genesisCongressContinuityCycleId) =
+                _initialSetupAuthority.seedCongressContinuityTerm(members, continuityEnd);
+            return;
+        }
+
+        // Both cycles are created in a single transaction. Never reseed or accept a different slate on retry.
+        require(
+            latest == 2 && _congressCandidateRegistry.getCurrentOfficeTerm().cycleId == 1
+                && _congressCandidateRegistry.getCycle(latest).votingEnd == continuityEnd
+                && _congressCandidateRegistry.getCycleCandidateCount(1) == members.length,
+            "genesis congress mismatch"
+        );
+        for (uint256 i; i < members.length; ++i) {
+            require(_congressCandidateRegistry.getCycleCandidateAt(1, i) == members[i], "genesis slate changed");
+        }
+        _genesisCongressContinuityCycleId = latest;
     }
 
     /// @dev Imports the remaining pre-migration term as an absolute timestamp at 18:00 CET (17:00 UTC).
@@ -1198,6 +1235,10 @@ contract Deploy is DeploymentScriptBase {
 
     function _seedGenesisPresident(GenesisCitizen[] memory citizens) internal {
         uint256 citizenIndex = _readGenesisCitizenIndex("GENESIS_PRESIDENT_CITIZEN_INDEX", citizens.length);
+        require(
+            _senateSeatRegistry.isActiveSeatHolderPerson(citizens[citizenIndex].personId),
+            "president must hold a Senate seat"
+        );
         bytes32 mandateHash = vm.envBytes32("GENESIS_PRESIDENT_MANDATE_HASH");
         require(mandateHash != bytes32(0), "invalid president mandate");
 
@@ -1243,15 +1284,24 @@ contract Deploy is DeploymentScriptBase {
 
     /// @dev Seals the one-time setup authority and only then disables the bootstrap authorities.
     function _sealAndDisableBootstrap() internal {
-        _initialSetupAuthority.seal();
+        if (!_initialSetupAuthority.isSealed()) _initialSetupAuthority.seal();
         // Confirm the seal while bootstrap is still available. No setup writes should survive activation.
         require(_initialSetupAuthority.isSealed(), "setup authority not sealed");
-        _officeExecutor.disableBootstrapAuthority();
-        _router.disableBootstrapAuthority();
+        if (_officeExecutor.bootstrapAuthority() != address(0)) _officeExecutor.disableBootstrapAuthority();
+        if (_router.bootstrapAuthority() != address(0)) _router.disableBootstrapAuthority();
+        require(
+            _officeExecutor.bootstrapAuthority() == address(0) && _router.bootstrapAuthority() == address(0),
+            "bootstrap authorities still active"
+        );
         _kernel.disableBootstrapAuthority();
+        require(_kernel.bootstrapAuthority() == address(0), "kernel bootstrap still active");
     }
 
     function _assertReadyForBootstrapDisable() internal view {
+        require(
+            _senateSeatRegistry.isActiveSeatHolderPerson(_presidentRegistry.currentPresidentPersonId()),
+            "president must hold a Senate seat"
+        );
         require(
             _kernel.getModule(KernelModuleIds.COUNTRY_REPRESENTATIVE_ELECTIONS)
                     == address(_countryRepresentativeElections)
@@ -1296,6 +1346,14 @@ contract Deploy is DeploymentScriptBase {
             _genesisCitizenCount, _genesisSenateSeatCount, _genesisCongressSeatCount, requiredOfficeIds
         );
         require(_presidentRegistry.currentPresident() != address(0), "genesis president not set");
+        require(
+            VerifiedOfficer.personId(_identityRegistry, _officeRegistry.getOfficeRecord(LAND_OFFICE_ID).admin)
+                    != bytes32(0)
+                && VerifiedOfficer.personId(
+                    _identityRegistry, _officeRegistry.getOfficeRecord(COMPANY_REGISTRY_OFFICE_ID).admin
+                ) != bytes32(0),
+            "registry admins must be verified"
+        );
         if (_justiceEnabled) {
             _assertJusticeGenesis();
             require(_justiceApp.isCurrent(), "justice module topology mismatch");

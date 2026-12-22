@@ -22,8 +22,8 @@ check who can propose an action and when it can run.
 | [Country representatives](docs/Country-Representatives.md) | Eligible adult citizens with at least 5,000 staked Merits can vote once per country per round, regardless of nationality. A sole eligible candidate wins without a ballot. The Foreign Minister manages the country list. |
 | [Identity and Justice](docs/phase-a/JUSTICE.md) | Each person has one active wallet at most. At genesis the operator selects either collective Justice decisions or the legacy officer and civic appeal process. The choice determines who handles admission, restrictions and lost keys. |
 | [Merit and staking](docs/Production-Assets.md) | Liberland Merit (LLM) has 18 decimals and a 70 million cap. Supply is fixed at creation. The staking vault holds the tokens that back recorded stake. |
-| [Treasury and lending](docs/Lending-And-Treasury.md) | Approved budgets limit payouts. Two distinct Finance officers must authorize them. Eligible borrowers can borrow USDC against stake above the protected minimum. |
-| [Land and companies](docs/Land-Cadastre.md) | Transfers require both parties' consent. Two officials must approve dispute actions. Company records track directors, filings and shares. |
+| [Treasury and lending](docs/Lending-And-Treasury.md) | Two Finance officers authorize budget payouts. A ministry administrator can spend the ministry's own balance directly. Mainnet starts with deposits open and borrowing disabled. |
+| [Land and companies](docs/Land-Cadastre.md) | Both parties sign a land title transfer. Two officials must approve dispute actions. Company records track directors, filings and shares. |
 
 Governance can replace several related modules in one transaction. Replacing a module leaves its
 records, assets and open cases where they are. See [Architecture](docs/Architecture.md) and
@@ -44,7 +44,7 @@ forge test -vvv
 OpenZeppelin Contracts 5.7.0 limits some source files to Solidity 0.8.x. The preparation script copies
 the imported files and changes only the incompatible compiler declarations. It checks the resulting
 files against a pinned hash. Review the [build inputs](docs/Build.md) and the
-[four storage changes](docs/Gas-and-Storage.md) before using this version.
+[storage and migration requirements](docs/Gas-and-Storage.md#integration-and-storage) before using this version.
 
 The [verification guide](docs/Release-Verification.md) covers Slither, coverage, invariant tests,
 Python checks and frontend ABI checks. See [Contributing](CONTRIBUTING.md) for change guidelines.

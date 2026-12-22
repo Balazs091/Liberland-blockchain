@@ -20,7 +20,17 @@ contract JusticeDecisions is IJusticeDecisions, KernelModule {
     /// @inheritdoc IJusticeDecisions
     mapping(bytes32 subject => uint256 revision) public recoveryRevisionOf;
 
+    /// @inheritdoc IJusticeDecisions
+    mapping(bytes32 commitment => uint64 recordedAt) public noticeRecordedAt;
+
     constructor(address kernelAddress) KernelModule(kernelAddress) {}
+
+    /// @inheritdoc IJusticeDecisions
+    function recordNotice(bytes32 commitment) external {
+        if (commitment == bytes32(0) || noticeRecordedAt[commitment] != 0) revert InvalidNoticeCommitment(commitment);
+        noticeRecordedAt[commitment] = uint64(block.timestamp);
+        emit NoticeRecorded(commitment, uint64(block.timestamp));
+    }
 
     /// @inheritdoc IJusticeDecisions
     function consume(bytes32 decisionId) external {

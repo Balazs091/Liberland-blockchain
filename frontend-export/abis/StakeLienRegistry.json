@@ -480,32 +480,6 @@
   },
   {
     "type": "error",
-    "name": "RetiredLoanCollateralExceeded",
-    "inputs": [
-      {
-        "name": "personId",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
-      {
-        "name": "priorLien",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "seizedStake",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "remainingLien",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ]
-  },
-  {
-    "type": "error",
     "name": "UnauthorizedStakeLienRegistryCaller",
     "inputs": [
       {

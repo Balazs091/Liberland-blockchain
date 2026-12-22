@@ -89,10 +89,10 @@ Only the proposed Phase D accounting depends on these conditions.
 
 ## Land remedy catalog and registry limits
 
-The original [office policy](../../contracts/policies/OfficePermissionPolicy.sol) assigned dispute
-finalization to the registrar. The [current app](../../contracts/apps/LandRegistryApp.sol) also
-requires a distinct verified clerk's approval. Ordinary sales require both parties' signatures,
-a nonce, a deadline, current signers and matching versions.
+The [current app](../../contracts/apps/LandRegistryApp.sol) requires two verified officers for
+[registry decisions](../Land-Cadastre.md#office-workflow) and disputes. Ordinary sales require both
+parties' signatures, a nonce, a deadline, current signers and matching versions. Additional owner
+or beneficiary consent for the proposed remedies below remains a legal decision.
 
 | Candidate typed remedy / fact operation | Current registry method | Conditions and implementation limit |
 | --- | --- | --- |

@@ -73,6 +73,35 @@ contract LendingPoolRetirementTest is LlmBackedUSDCFixture {
         assertEq(lendingPool.currentDebtOf(BORROWER_PERSON_ID), 1_000 * USDC_UNIT);
     }
 
+    function test_PoolRetirement_PledgedCureSurvivesReplacementWithoutAdditionalDebt() public {
+        _borrow(1_250 * USDC_UNIT);
+        _setPrice(USDC_UNIT / 2);
+        uint256 beforePledge = lendingPool.healthFactorOf(BORROWER_PERSON_ID);
+        assertLt(beforePledge, lendingPool.HEALTH_FACTOR_SCALE());
+        vm.prank(address(stakeAuthority));
+        stakeRegistry.increaseStake(BORROWER_PERSON_ID, 2_500 * ONE_LLM);
+        assertEq(lendingPool.healthFactorOf(BORROWER_PERSON_ID), beforePledge);
+
+        vm.prank(BORROWER);
+        lendingPool.pledgeStake(2_000 * ONE_LLM);
+        uint256 cured = lendingPool.healthFactorOf(BORROWER_PERSON_ID);
+        assertGt(cured, lendingPool.HEALTH_FACTOR_SCALE());
+        USDCLendingPoolApp successor = _replacePool();
+        assertEq(lendingPool.healthFactorOf(BORROWER_PERSON_ID), cured);
+        assertEq(lendingPool.currentDebtOf(BORROWER_PERSON_ID), 1_250 * USDC_UNIT);
+        assertEq(stakeRegistry.requiredActiveStakeFloorOf(BORROWER_PERSON_ID), 12_000 * ONE_LLM);
+        vm.prank(LIQUIDATOR);
+        vm.expectPartialRevert(IUSDCLendingPoolApp.LiquidationNotAllowed.selector);
+        lendingPool.liquidate(BORROWER_PERSON_ID, 100 * USDC_UNIT);
+
+        vm.startPrank(BORROWER);
+        vm.expectRevert(IUSDCLendingPoolApp.RetiredLendingPool.selector);
+        lendingPool.pledgeStake(1);
+        vm.expectPartialRevert(IUSDCLendingPoolApp.NoDebt.selector);
+        successor.pledgeStake(1);
+        vm.stopPrank();
+    }
+
     function test_PoolRetirement_ReplacementCannotReuseOutstandingCollateral() public {
         _borrow(1_500 * USDC_UNIT);
         USDCLendingPoolApp successor = _replacePool();
@@ -233,13 +262,13 @@ contract LendingPoolRetirementTest is LlmBackedUSDCFixture {
         stakeLienRegistry.closeLoan(BORROWER_PERSON_ID);
     }
 
-    function test_PoolRetirement_TypedSettlementRejectsLienIncreaseAndFloorBreach() public {
+    function test_PoolRetirement_TypedSettlementRejectsLienIncreaseAndExcessSeizure() public {
         _borrow(1_000 * USDC_UNIT);
         _replacePool();
         vm.startPrank(address(lendingPool));
         vm.expectPartialRevert(IStakeLienRegistry.InvalidLiquidationSettlement.selector);
         stakeLienRegistry.settleLiquidation(BORROWER_PERSON_ID, LIQUIDATOR_PERSON_ID, 1, 5_000 * ONE_LLM + 1, false);
-        vm.expectPartialRevert(IStakeLienRegistry.LienExceedsActiveStake.selector);
+        vm.expectPartialRevert(IStakeLienRegistry.InvalidLiquidationSettlement.selector);
         stakeLienRegistry.settleLiquidation(BORROWER_PERSON_ID, LIQUIDATOR_PERSON_ID, 5_000 * ONE_LLM + 1, 0, true);
         vm.expectPartialRevert(IStakeLienRegistry.InvalidLiquidationSettlement.selector);
         stakeLienRegistry.settleLiquidation(BORROWER_PERSON_ID, LIQUIDATOR_PERSON_ID, 1, 1, true);

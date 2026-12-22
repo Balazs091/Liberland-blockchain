@@ -131,7 +131,7 @@ contract LandPartyPolicy is ILandPartyPolicy {
         }
         if (party.namespace == _OFFICE_NAMESPACE) {
             IOfficeRegistry offices = _currentOfficeRegistry();
-            return offices.officeExists(party.id) && offices.isOfficeAdminAppointment(party.id, signer);
+            return offices.isOfficeAdmin(party.id, signer);
         }
         return false;
     }

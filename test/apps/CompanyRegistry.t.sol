@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.9.0;
 
-import {Test} from "forge-std/Test.sol";
+import {RegistryApprovalFixture} from "../helpers/RegistryApprovalFixture.sol";
+import {IRegistryApproval} from "../../contracts/interfaces/IRegistryApproval.sol";
 
 import {CompanyRegistryApp} from "../../contracts/apps/CompanyRegistryApp.sol";
 import {ConstitutionKernel} from "../../contracts/core/ConstitutionKernel.sol";
@@ -22,7 +23,7 @@ import {OfficeTypes} from "../../contracts/types/OfficeTypes.sol";
 
 /// @title CompanyRegistryTest
 /// @notice Covers public incorporation and office-authorized company lifecycle operations.
-contract CompanyRegistryTest is Test {
+contract CompanyRegistryTest is RegistryApprovalFixture {
     bytes32 internal constant COMPANY_REGISTRY_OFFICE_ID = keccak256("office.company-registry");
     bytes32 internal constant COMPANY_ID = keccak256("company.one");
     bytes32 internal constant COMPANY_TWO_ID = keccak256("company.two");
@@ -62,6 +63,11 @@ contract CompanyRegistryTest is Test {
             COMPANY_REGISTRY_OFFICE_ID
         );
 
+        IdentityRegistry identity = new IdentityRegistry(address(kernel));
+        kernel.bootstrapSetModule(KernelModuleIds.IDENTITY_REGISTRY, address(identity));
+        kernel.bootstrapSetModule(KernelModuleIds.IDENTITY_REGISTRY_AUTHORITY, address(this));
+        _registerOfficer(identity, COMPANY_CLERK);
+        _registerOfficer(identity, COMPANY_ADMIN);
         kernel.bootstrapSetModule(KernelModuleIds.OFFICE_REGISTRY, address(officeRegistry));
         kernel.bootstrapSetModule(KernelModuleIds.OFFICE_REGISTRY_AUTHORITY, address(this));
         kernel.bootstrapSetModule(KernelModuleIds.OFFICE_PERMISSION_POLICY, address(officePermissionPolicy));
@@ -80,6 +86,100 @@ contract CompanyRegistryTest is Test {
         );
         officeRegistry.setClerkStatus(COMPANY_REGISTRY_OFFICE_ID, COMPANY_CLERK, true);
         kernel.disableBootstrapAuthority();
+        skip(1);
+    }
+
+    function test_DirectorDecisionRequiresExactApprovalAndTwoCurrentOfficers() public {
+        _approveLandCompany();
+        bytes32 role = keccak256("director");
+        bytes memory action = abi.encodeCall(companyRegistryApp.setDirector, (COMPANY_ID, DIRECTOR, role, true));
+        bytes32[] memory ids = _recordIds(COMPANY_ID);
+        bytes32 state = companyRegistryApp.registryStateHash(ids);
+
+        vm.expectPartialRevert(IRegistryApproval.MissingRegistryApproval.selector);
+        vm.prank(COMPANY_ADMIN);
+        companyRegistryApp.setDirector(COMPANY_ID, DIRECTOR, role, true);
+        vm.expectPartialRevert(IRegistryApproval.InvalidRegistryOfficer.selector);
+        vm.prank(COMPANY_ADMIN);
+        companyRegistryApp.approveRegistryAction(keccak256(action), ids, state, uint64(block.timestamp + 1 days));
+
+        _approveRecords(companyRegistryApp, COMPANY_CLERK, ids, action);
+        vm.expectPartialRevert(IRegistryApproval.InvalidRegistryOfficer.selector);
+        vm.prank(COMPANY_CLERK);
+        companyRegistryApp.setDirector(COMPANY_ID, DIRECTOR, role, true);
+        vm.expectPartialRevert(IRegistryApproval.MissingRegistryApproval.selector);
+        vm.prank(COMPANY_ADMIN);
+        companyRegistryApp.setDirector(COMPANY_ID, INVESTOR, role, true);
+
+        officeRegistry.setClerkStatus(COMPANY_REGISTRY_OFFICE_ID, COMPANY_CLERK, false);
+        officeRegistry.setClerkStatus(COMPANY_REGISTRY_OFFICE_ID, COMPANY_CLERK, true);
+        vm.expectPartialRevert(IRegistryApproval.StaleRegistryApproval.selector);
+        vm.prank(COMPANY_ADMIN);
+        companyRegistryApp.setDirector(COMPANY_ID, DIRECTOR, role, true);
+        _executeCompanyAction(COMPANY_ID, action);
+        assertTrue(companyRegistry.getDirector(COMPANY_ID, DIRECTOR).active);
+        assertFalse(companyRegistry.getDirector(COMPANY_ID, INVESTOR).active);
+        assertEq(companyRegistryApp.getRegistryApproval(keccak256(action), state).clerk, address(0));
+        vm.expectPartialRevert(IRegistryApproval.MissingRegistryApproval.selector);
+        vm.prank(COMPANY_ADMIN);
+        companyRegistryApp.setDirector(COMPANY_ID, DIRECTOR, role, true);
+    }
+
+    function test_ShareDecisionCannotOutliveSameBlockChangesWithdrawalOrExpiry() public {
+        _approveLandCompany();
+        _executeCompanyAction(
+            COMPANY_ID,
+            abi.encodeCall(
+                companyRegistryApp.registerShareClass, (COMPANY_ID, SHARE_CLASS_A, keccak256("class"), 100, 1, false)
+            )
+        );
+        bytes32 document = keccak256("issue");
+        bytes memory issue =
+            abi.encodeCall(companyRegistryApp.issueShares, (COMPANY_ID, SHARE_CLASS_A, FOUNDER, 5, document));
+        bytes32[] memory ids = _recordIds(COMPANY_ID);
+        bytes32 state = companyRegistryApp.registryStateHash(ids);
+        _approveRecords(companyRegistryApp, COMPANY_CLERK, ids, issue);
+        _setDirector(DIRECTOR, true);
+        vm.prank(COMPANY_ADMIN);
+        vm.expectPartialRevert(IRegistryApproval.MissingRegistryApproval.selector);
+        companyRegistryApp.issueShares(COMPANY_ID, SHARE_CLASS_A, FOUNDER, 5, document);
+        vm.prank(COMPANY_CLERK);
+        vm.expectRevert(IRegistryApproval.InvalidRegistryApproval.selector);
+        companyRegistryApp.approveRegistryAction(keccak256(issue), ids, state, uint64(block.timestamp + 1 days));
+
+        state = companyRegistryApp.registryStateHash(ids);
+        _approveRecords(companyRegistryApp, COMPANY_CLERK, ids, issue);
+        vm.prank(OUTSIDER);
+        vm.expectPartialRevert(IRegistryApproval.MissingRegistryApproval.selector);
+        companyRegistryApp.withdrawRegistryApproval(keccak256(issue), state);
+        vm.prank(COMPANY_CLERK);
+        companyRegistryApp.withdrawRegistryApproval(keccak256(issue), state);
+        vm.prank(COMPANY_ADMIN);
+        vm.expectPartialRevert(IRegistryApproval.MissingRegistryApproval.selector);
+        companyRegistryApp.issueShares(COMPANY_ID, SHARE_CLASS_A, FOUNDER, 5, document);
+
+        vm.prank(COMPANY_CLERK);
+        vm.expectRevert(IRegistryApproval.InvalidRegistryApproval.selector);
+        companyRegistryApp.approveRegistryAction(keccak256(issue), ids, state, uint64(block.timestamp + 15 days));
+        _approveRecords(companyRegistryApp, COMPANY_CLERK, ids, issue);
+        skip(1 days);
+        vm.prank(COMPANY_ADMIN);
+        vm.expectPartialRevert(IRegistryApproval.MissingRegistryApproval.selector);
+        companyRegistryApp.issueShares(COMPANY_ID, SHARE_CLASS_A, FOUNDER, 5, document);
+        assertEq(companyRegistry.shareBalanceOf(COMPANY_ID, SHARE_CLASS_A, FOUNDER), 0);
+    }
+
+    function test_NewSubmissionCannotReuseApprovalForRejectedCompany() public {
+        companyRegistryApp.submitIncorporation(COMPANY_ID, _companyInput("first", 0));
+        bytes memory action = abi.encodeCall(companyRegistryApp.approveCompany, (COMPANY_ID, REGISTRATION_NUMBER_HASH));
+        _approveCompanyAction(COMPANY_ID, action);
+        _executeCompanyAction(
+            COMPANY_ID, abi.encodeCall(companyRegistryApp.rejectCompany, (COMPANY_ID, keccak256("incomplete")))
+        );
+        companyRegistryApp.submitIncorporation(COMPANY_ID, _companyInput("second", 0));
+        vm.prank(COMPANY_ADMIN);
+        vm.expectPartialRevert(IRegistryApproval.MissingRegistryApproval.selector);
+        companyRegistryApp.approveCompany(COMPANY_ID, REGISTRATION_NUMBER_HASH);
     }
 
     function test_InterfacesExposeSelectors() public pure {
@@ -99,38 +199,55 @@ contract CompanyRegistryTest is Test {
         assertEq(companyRegistry.companyByNameHash(keccak256("company.one.name")), COMPANY_ID);
         assertEq(companyRegistry.totalCompanyCount(), 1);
 
-        vm.prank(COMPANY_CLERK);
-        companyRegistryApp.approveCompany(COMPANY_ID, REGISTRATION_NUMBER_HASH);
+        _executeCompanyAction(
+            COMPANY_ID, abi.encodeCall(companyRegistryApp.approveCompany, (COMPANY_ID, REGISTRATION_NUMBER_HASH))
+        );
 
         companyRecord = companyRegistry.getCompany(COMPANY_ID);
         assertEq(companyRecord.registrationNumberHash, REGISTRATION_NUMBER_HASH);
         assertEq(uint256(companyRecord.status), uint256(CompanyTypes.CompanyStatus.Active));
 
-        vm.prank(COMPANY_ADMIN);
-        companyRegistryApp.setDirector(COMPANY_ID, DIRECTOR, keccak256("director.ceo"), true);
+        _executeCompanyAction(
+            COMPANY_ID,
+            abi.encodeCall(companyRegistryApp.setDirector, (COMPANY_ID, DIRECTOR, keccak256("director.ceo"), true))
+        );
 
         CompanyTypes.DirectorRecord memory directorRecord = companyRegistry.getDirector(COMPANY_ID, DIRECTOR);
         assertTrue(directorRecord.active);
         assertEq(directorRecord.roleHash, keccak256("director.ceo"));
 
-        vm.prank(COMPANY_CLERK);
-        companyRegistryApp.registerShareClass(
-            COMPANY_ID, SHARE_CLASS_A, keccak256("class.a.metadata"), 1_000, 10_000, false
+        _executeCompanyAction(
+            COMPANY_ID,
+            abi.encodeCall(
+                companyRegistryApp.registerShareClass,
+                (COMPANY_ID, SHARE_CLASS_A, keccak256("class.a.metadata"), 1_000, 10_000, false)
+            )
         );
 
-        vm.prank(COMPANY_CLERK);
-        companyRegistryApp.issueShares(COMPANY_ID, SHARE_CLASS_A, FOUNDER, 700, keccak256("shares.issue"));
+        _executeCompanyAction(
+            COMPANY_ID,
+            abi.encodeCall(
+                companyRegistryApp.issueShares, (COMPANY_ID, SHARE_CLASS_A, FOUNDER, 700, keccak256("shares.issue"))
+            )
+        );
         assertEq(companyRegistry.shareBalanceOf(COMPANY_ID, SHARE_CLASS_A, FOUNDER), 700);
 
-        vm.prank(COMPANY_ADMIN);
-        companyRegistryApp.transferShares(
-            COMPANY_ID, SHARE_CLASS_A, FOUNDER, INVESTOR, 250, keccak256("shares.transfer")
+        _executeCompanyAction(
+            COMPANY_ID,
+            abi.encodeCall(
+                companyRegistryApp.transferShares,
+                (COMPANY_ID, SHARE_CLASS_A, FOUNDER, INVESTOR, 250, keccak256("shares.transfer"))
+            )
         );
         assertEq(companyRegistry.shareBalanceOf(COMPANY_ID, SHARE_CLASS_A, FOUNDER), 450);
         assertEq(companyRegistry.shareBalanceOf(COMPANY_ID, SHARE_CLASS_A, INVESTOR), 250);
 
-        vm.prank(COMPANY_ADMIN);
-        companyRegistryApp.burnShares(COMPANY_ID, SHARE_CLASS_A, INVESTOR, 50, keccak256("shares.burn"));
+        _executeCompanyAction(
+            COMPANY_ID,
+            abi.encodeCall(
+                companyRegistryApp.burnShares, (COMPANY_ID, SHARE_CLASS_A, INVESTOR, 50, keccak256("shares.burn"))
+            )
+        );
 
         CompanyTypes.ShareClassRecord memory shareClassRecord = companyRegistry.getShareClass(COMPANY_ID, SHARE_CLASS_A);
         assertEq(shareClassRecord.issuedShares, 650);
@@ -152,16 +269,24 @@ contract CompanyRegistryTest is Test {
         companyRegistryApp.submitIncorporation(COMPANY_TWO_ID, _companyInput("second", REGISTRATION_NUMBER_HASH));
         assertEq(companyRegistry.companyByRegistrationNumberHash(REGISTRATION_NUMBER_HASH), bytes32(0));
 
-        vm.startPrank(COMPANY_ADMIN);
-        companyRegistryApp.approveCompany(COMPANY_TWO_ID, REGISTRATION_NUMBER_HASH);
+        _executeCompanyAction(
+            COMPANY_TWO_ID,
+            abi.encodeCall(companyRegistryApp.approveCompany, (COMPANY_TWO_ID, REGISTRATION_NUMBER_HASH))
+        );
+        _approveCompanyAction(
+            COMPANY_ID, abi.encodeCall(companyRegistryApp.approveCompany, (COMPANY_ID, REGISTRATION_NUMBER_HASH))
+        );
         vm.expectPartialRevert(ICompanyRegistry.RegistrationNumberAlreadyRegistered.selector);
+        vm.prank(COMPANY_ADMIN);
         companyRegistryApp.approveCompany(COMPANY_ID, REGISTRATION_NUMBER_HASH);
-        companyRegistryApp.rejectCompany(COMPANY_ID, keccak256("rejected"));
-        vm.stopPrank();
+        _executeCompanyAction(
+            COMPANY_ID, abi.encodeCall(companyRegistryApp.rejectCompany, (COMPANY_ID, keccak256("rejected")))
+        );
         assertEq(companyRegistry.companyByRegistrationNumberHash(REGISTRATION_NUMBER_HASH), COMPANY_TWO_ID);
         companyRegistryApp.submitIncorporation(COMPANY_ID, _companyInput("first", keccak256("requested")));
-        vm.prank(COMPANY_ADMIN);
-        companyRegistryApp.approveCompany(COMPANY_ID, REGISTRATION_TWO_NUMBER_HASH);
+        _executeCompanyAction(
+            COMPANY_ID, abi.encodeCall(companyRegistryApp.approveCompany, (COMPANY_ID, REGISTRATION_TWO_NUMBER_HASH))
+        );
         assertEq(companyRegistry.companyByRegistrationNumberHash(REGISTRATION_TWO_NUMBER_HASH), COMPANY_ID);
     }
 
@@ -172,8 +297,10 @@ contract CompanyRegistryTest is Test {
         vm.expectPartialRevert(ICompanyRegistryApp.InvalidOfficeRegistry.selector);
         companyRegistryApp.approveCompany(COMPANY_ID, REGISTRATION_NUMBER_HASH);
         kernel.governanceUpdateModule(KernelModuleIds.OFFICE_REGISTRY, address(officeRegistry));
-        vm.prank(COMPANY_ADMIN);
-        companyRegistryApp.approveCompany(COMPANY_ID, REGISTRATION_NUMBER_HASH);
+        skip(1);
+        _executeCompanyAction(
+            COMPANY_ID, abi.encodeCall(companyRegistryApp.approveCompany, (COMPANY_ID, REGISTRATION_NUMBER_HASH))
+        );
         assertEq(companyRegistry.companyByRegistrationNumberHash(REGISTRATION_NUMBER_HASH), COMPANY_ID);
     }
 
@@ -197,6 +324,13 @@ contract CompanyRegistryTest is Test {
         vm.prank(FOUNDER);
         companyRegistryApp.submitIncorporation(COMPANY_TWO_ID, _companyInput("company.two", bytes32(0)));
 
+        _approveCompanyAction(
+            COMPANY_TWO_ID,
+            abi.encodeCall(
+                companyRegistryApp.registerShareClass,
+                (COMPANY_TWO_ID, SHARE_CLASS_A, keccak256("class.metadata"), 100, 10_000, false)
+            )
+        );
         vm.prank(COMPANY_ADMIN);
         vm.expectRevert(
             abi.encodeWithSelector(ICompanyRegistry.InvalidCompanyStatus.selector, CompanyTypes.CompanyStatus.Pending)
@@ -210,24 +344,35 @@ contract CompanyRegistryTest is Test {
         vm.prank(FOUNDER);
         companyRegistryApp.submitIncorporation(COMPANY_TWO_ID, _companyInput("company.two", bytes32(0)));
 
+        _approveCompanyAction(
+            COMPANY_TWO_ID,
+            abi.encodeCall(companyRegistryApp.setDirector, (COMPANY_TWO_ID, DIRECTOR, keccak256("director.ceo"), true))
+        );
         vm.prank(COMPANY_ADMIN);
         vm.expectRevert(
             abi.encodeWithSelector(ICompanyRegistry.InvalidCompanyStatus.selector, CompanyTypes.CompanyStatus.Pending)
         );
         companyRegistryApp.setDirector(COMPANY_TWO_ID, DIRECTOR, keccak256("director.ceo"), true);
 
-        vm.prank(COMPANY_ADMIN);
-        companyRegistryApp.rejectCompany(COMPANY_TWO_ID, keccak256("incomplete"));
+        _executeCompanyAction(
+            COMPANY_TWO_ID, abi.encodeCall(companyRegistryApp.rejectCompany, (COMPANY_TWO_ID, keccak256("incomplete")))
+        );
 
         vm.prank(FOUNDER);
         companyRegistryApp.submitIncorporation(COMPANY_TWO_ID, _companyInput("company.two.revised", bytes32(0)));
-        vm.prank(COMPANY_ADMIN);
-        companyRegistryApp.approveCompany(COMPANY_TWO_ID, REGISTRATION_TWO_NUMBER_HASH);
+        _executeCompanyAction(
+            COMPANY_TWO_ID,
+            abi.encodeCall(companyRegistryApp.approveCompany, (COMPANY_TWO_ID, REGISTRATION_TWO_NUMBER_HASH))
+        );
 
-        vm.startPrank(COMPANY_ADMIN);
-        companyRegistryApp.setDirector(COMPANY_TWO_ID, DIRECTOR, keccak256("director.ceo"), true);
-        companyRegistryApp.setDirector(COMPANY_TWO_ID, DIRECTOR, bytes32(0), false);
-        vm.stopPrank();
+        _executeCompanyAction(
+            COMPANY_TWO_ID,
+            abi.encodeCall(companyRegistryApp.setDirector, (COMPANY_TWO_ID, DIRECTOR, keccak256("director.ceo"), true))
+        );
+        _executeCompanyAction(
+            COMPANY_TWO_ID,
+            abi.encodeCall(companyRegistryApp.setDirector, (COMPANY_TWO_ID, DIRECTOR, bytes32(0), false))
+        );
 
         assertEq(companyRegistry.getCompany(COMPANY_TWO_ID).activeDirectorCount, 0);
         assertFalse(companyRegistry.getDirector(COMPANY_TWO_ID, DIRECTOR).active);
@@ -243,8 +388,9 @@ contract CompanyRegistryTest is Test {
         companyRegistryApp.recordFiling(COMPANY_ID, FILING_ID, CompanyTypes.FilingType.Compliance, keccak256("filing"));
         assertEq(companyRegistry.getFiling(FILING_ID).filingId, bytes32(0));
 
-        vm.prank(COMPANY_ADMIN);
-        companyRegistryApp.rejectCompany(COMPANY_ID, keccak256("incomplete"));
+        _executeCompanyAction(
+            COMPANY_ID, abi.encodeCall(companyRegistryApp.rejectCompany, (COMPANY_ID, keccak256("incomplete")))
+        );
         vm.prank(OUTSIDER);
         companyRegistryApp.submitIncorporation(COMPANY_ID, _companyInput("company.revised", bytes32(0)));
         assertEq(companyRegistry.getFiling(FILING_ID).filingId, bytes32(0));
@@ -253,11 +399,18 @@ contract CompanyRegistryTest is Test {
     function test_SuspendedCompanyCanStillRecordComplianceFiling() public {
         vm.prank(FOUNDER);
         companyRegistryApp.submitIncorporation(COMPANY_ID, _companyInput("company.one", bytes32(0)));
-        vm.startPrank(COMPANY_ADMIN);
-        companyRegistryApp.approveCompany(COMPANY_ID, REGISTRATION_NUMBER_HASH);
-        companyRegistryApp.setCompanyStatus(COMPANY_ID, CompanyTypes.CompanyStatus.Suspended, keccak256("suspended"));
+        _executeCompanyAction(
+            COMPANY_ID, abi.encodeCall(companyRegistryApp.approveCompany, (COMPANY_ID, REGISTRATION_NUMBER_HASH))
+        );
+        _executeCompanyAction(
+            COMPANY_ID,
+            abi.encodeCall(
+                companyRegistryApp.setCompanyStatus,
+                (COMPANY_ID, CompanyTypes.CompanyStatus.Suspended, keccak256("suspended"))
+            )
+        );
+        vm.prank(COMPANY_ADMIN);
         companyRegistryApp.recordFiling(COMPANY_ID, FILING_ID, CompanyTypes.FilingType.Compliance, keccak256("filing"));
-        vm.stopPrank();
         assertEq(companyRegistry.getFiling(FILING_ID).companyId, COMPANY_ID);
     }
 
@@ -265,42 +418,79 @@ contract CompanyRegistryTest is Test {
         vm.prank(FOUNDER);
         companyRegistryApp.submitIncorporation(COMPANY_TWO_ID, _companyInput("company.two", bytes32(0)));
 
-        vm.prank(COMPANY_ADMIN);
-        companyRegistryApp.approveCompany(COMPANY_TWO_ID, REGISTRATION_TWO_NUMBER_HASH);
-        vm.prank(COMPANY_ADMIN);
-        companyRegistryApp.setCompanyStatus(
-            COMPANY_TWO_ID, CompanyTypes.CompanyStatus.ComplianceWarning, keccak256("compliance.warning")
+        _executeCompanyAction(
+            COMPANY_TWO_ID,
+            abi.encodeCall(companyRegistryApp.approveCompany, (COMPANY_TWO_ID, REGISTRATION_TWO_NUMBER_HASH))
+        );
+        _executeCompanyAction(
+            COMPANY_TWO_ID,
+            abi.encodeCall(
+                companyRegistryApp.setCompanyStatus,
+                (COMPANY_TWO_ID, CompanyTypes.CompanyStatus.ComplianceWarning, keccak256("compliance.warning"))
+            )
         );
 
-        vm.prank(COMPANY_CLERK);
-        companyRegistryApp.registerShareClass(
-            COMPANY_TWO_ID, SHARE_CLASS_B, keccak256("class.b.metadata"), 500, 10_000, false
+        _executeCompanyAction(
+            COMPANY_TWO_ID,
+            abi.encodeCall(
+                companyRegistryApp.registerShareClass,
+                (COMPANY_TWO_ID, SHARE_CLASS_B, keccak256("class.b.metadata"), 500, 10_000, false)
+            )
         );
-        vm.prank(COMPANY_CLERK);
-        companyRegistryApp.issueShares(COMPANY_TWO_ID, SHARE_CLASS_B, FOUNDER, 100, keccak256("warning.issue"));
+        _executeCompanyAction(
+            COMPANY_TWO_ID,
+            abi.encodeCall(
+                companyRegistryApp.issueShares,
+                (COMPANY_TWO_ID, SHARE_CLASS_B, FOUNDER, 100, keccak256("warning.issue"))
+            )
+        );
         assertEq(companyRegistry.shareBalanceOf(COMPANY_TWO_ID, SHARE_CLASS_B, FOUNDER), 100);
 
-        vm.prank(COMPANY_ADMIN);
-        companyRegistryApp.setCompanyStatus(
-            COMPANY_TWO_ID, CompanyTypes.CompanyStatus.Suspended, keccak256("suspended")
+        _executeCompanyAction(
+            COMPANY_TWO_ID,
+            abi.encodeCall(
+                companyRegistryApp.setCompanyStatus,
+                (COMPANY_TWO_ID, CompanyTypes.CompanyStatus.Suspended, keccak256("suspended"))
+            )
         );
 
-        vm.startPrank(COMPANY_CLERK);
+        _approveCompanyAction(
+            COMPANY_TWO_ID,
+            abi.encodeCall(
+                companyRegistryApp.issueShares,
+                (COMPANY_TWO_ID, SHARE_CLASS_B, FOUNDER, 1, keccak256("suspended.issue"))
+            )
+        );
         vm.expectRevert(
             abi.encodeWithSelector(ICompanyRegistry.InvalidCompanyStatus.selector, CompanyTypes.CompanyStatus.Suspended)
         );
+        vm.prank(COMPANY_ADMIN);
         companyRegistryApp.issueShares(COMPANY_TWO_ID, SHARE_CLASS_B, FOUNDER, 1, keccak256("suspended.issue"));
+        _approveCompanyAction(
+            COMPANY_TWO_ID,
+            abi.encodeCall(
+                companyRegistryApp.transferShares,
+                (COMPANY_TWO_ID, SHARE_CLASS_B, FOUNDER, INVESTOR, 1, keccak256("suspended.transfer"))
+            )
+        );
         vm.expectRevert(
             abi.encodeWithSelector(ICompanyRegistry.InvalidCompanyStatus.selector, CompanyTypes.CompanyStatus.Suspended)
         );
+        vm.prank(COMPANY_ADMIN);
         companyRegistryApp.transferShares(
             COMPANY_TWO_ID, SHARE_CLASS_B, FOUNDER, INVESTOR, 1, keccak256("suspended.transfer")
         );
+        _approveCompanyAction(
+            COMPANY_TWO_ID,
+            abi.encodeCall(
+                companyRegistryApp.burnShares, (COMPANY_TWO_ID, SHARE_CLASS_B, FOUNDER, 1, keccak256("suspended.burn"))
+            )
+        );
         vm.expectRevert(
             abi.encodeWithSelector(ICompanyRegistry.InvalidCompanyStatus.selector, CompanyTypes.CompanyStatus.Suspended)
         );
+        vm.prank(COMPANY_ADMIN);
         companyRegistryApp.burnShares(COMPANY_TWO_ID, SHARE_CLASS_B, FOUNDER, 1, keccak256("suspended.burn"));
-        vm.stopPrank();
     }
 
     function test_CompanyWithLandCanReplaceDirectorAndWindDownAfterTransfer() public {
@@ -312,13 +502,28 @@ contract CompanyRegistryTest is Test {
         assertEq(landRegistry.activeCompanyTitleCount(COMPANY_ID), 1);
 
         _setDirector(DIRECTOR, false);
+        _approveCompanyAction(
+            COMPANY_ID,
+            abi.encodeCall(companyRegistryApp.setDirector, (COMPANY_ID, INVESTOR, keccak256("director"), false))
+        );
         vm.expectRevert(abi.encodeWithSelector(ICompanyRegistry.CompanyHasActiveLandTitles.selector, COMPANY_ID));
-        _setDirector(INVESTOR, false);
+        vm.prank(COMPANY_ADMIN);
+        companyRegistryApp.setDirector(COMPANY_ID, INVESTOR, keccak256("director"), false);
         assertTrue(companyRegistry.getDirector(COMPANY_ID, INVESTOR).active);
 
         _setCompanyStatus(CompanyTypes.CompanyStatus.Dissolving);
+        _approveCompanyAction(
+            COMPANY_ID,
+            abi.encodeCall(
+                companyRegistryApp.setCompanyStatus,
+                (COMPANY_ID, CompanyTypes.CompanyStatus.Dissolved, keccak256("status.reason"))
+            )
+        );
         vm.expectRevert(abi.encodeWithSelector(ICompanyRegistry.CompanyHasActiveLandTitles.selector, COMPANY_ID));
-        _setCompanyStatus(CompanyTypes.CompanyStatus.Dissolved);
+        vm.prank(COMPANY_ADMIN);
+        companyRegistryApp.setCompanyStatus(
+            COMPANY_ID, CompanyTypes.CompanyStatus.Dissolved, keccak256("status.reason")
+        );
 
         _transferTitle(_personParty());
         assertEq(landRegistry.activeCompanyTitleCount(COMPANY_ID), 0);
@@ -341,18 +546,43 @@ contract CompanyRegistryTest is Test {
         bytes memory mismatch = abi.encodeWithSelector(
             ICompanyRegistry.LandRegistryWriterMismatch.selector, address(successor), address(this)
         );
+        _approveCompanyAction(
+            COMPANY_ID,
+            abi.encodeCall(companyRegistryApp.setDirector, (COMPANY_ID, DIRECTOR, keccak256("director"), false))
+        );
         vm.expectRevert(mismatch);
-        _setDirector(DIRECTOR, false);
+        vm.prank(COMPANY_ADMIN);
+        companyRegistryApp.setDirector(COMPANY_ID, DIRECTOR, keccak256("director"), false);
+        _approveCompanyAction(
+            COMPANY_ID,
+            abi.encodeCall(
+                companyRegistryApp.setCompanyStatus,
+                (COMPANY_ID, CompanyTypes.CompanyStatus.Dissolved, keccak256("status.reason"))
+            )
+        );
         vm.expectRevert(mismatch);
-        _setCompanyStatus(CompanyTypes.CompanyStatus.Dissolved);
+        vm.prank(COMPANY_ADMIN);
+        companyRegistryApp.setCompanyStatus(
+            COMPANY_ID, CompanyTypes.CompanyStatus.Dissolved, keccak256("status.reason")
+        );
         vm.expectRevert(abi.encodeWithSelector(ILandRegistry.UnauthorizedLandRegistryCaller.selector, address(this)));
         _transferTitle(_personParty(), titleVersion);
 
         kernel.governanceUpdateModule(KernelModuleIds.LAND_REGISTRY, address(landRegistry));
         assertTrue(companyRegistry.getDirector(COMPANY_ID, DIRECTOR).active);
         assertEq(landRegistry.activeCompanyTitleCount(COMPANY_ID), 1);
+        _approveCompanyAction(
+            COMPANY_ID,
+            abi.encodeCall(
+                companyRegistryApp.setCompanyStatus,
+                (COMPANY_ID, CompanyTypes.CompanyStatus.Dissolved, keccak256("status.reason"))
+            )
+        );
         vm.expectRevert(abi.encodeWithSelector(ICompanyRegistry.CompanyHasActiveLandTitles.selector, COMPANY_ID));
-        _setCompanyStatus(CompanyTypes.CompanyStatus.Dissolved);
+        vm.prank(COMPANY_ADMIN);
+        companyRegistryApp.setCompanyStatus(
+            COMPANY_ID, CompanyTypes.CompanyStatus.Dissolved, keccak256("status.reason")
+        );
         _transferTitle(_personParty(), titleVersion);
         _setCompanyStatus(CompanyTypes.CompanyStatus.Dissolved);
     }
@@ -390,8 +620,18 @@ contract CompanyRegistryTest is Test {
 
         vm.warp(expiresAt);
         assertEq(landRegistry.activeCompanyTitleCount(COMPANY_ID), 1);
+        _approveCompanyAction(
+            COMPANY_ID,
+            abi.encodeCall(
+                companyRegistryApp.setCompanyStatus,
+                (COMPANY_ID, CompanyTypes.CompanyStatus.Dissolved, keccak256("status.reason"))
+            )
+        );
         vm.expectRevert(abi.encodeWithSelector(ICompanyRegistry.CompanyHasActiveLandTitles.selector, COMPANY_ID));
-        _setCompanyStatus(CompanyTypes.CompanyStatus.Dissolved);
+        vm.prank(COMPANY_ADMIN);
+        companyRegistryApp.setCompanyStatus(
+            COMPANY_ID, CompanyTypes.CompanyStatus.Dissolved, keccak256("status.reason")
+        );
 
         LandTypes.TitleRecord memory title = landRegistry.getTitle(TITLE_ID);
         landRegistry.closeTitle(PARCEL_ID, TITLE_ID, title.versionHash, _anchor(title.versionHash), keccak256("close"));
@@ -409,13 +649,14 @@ contract CompanyRegistryTest is Test {
         assertTrue(policy.isAuthorizedSigner(company, DIRECTOR));
 
         CompanyRegistry successor = new CompanyRegistry(address(kernel));
-        kernel.governanceUpdateModule(KernelModuleIds.COMPANY_REGISTRY, address(successor));
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                ICompanyRegistry.UnauthorizedCompanyRegistryCaller.selector, address(companyRegistryApp)
-            )
+        _approveCompanyAction(
+            COMPANY_ID,
+            abi.encodeCall(companyRegistryApp.setDirector, (COMPANY_ID, DIRECTOR, keccak256("director"), false))
         );
-        _setDirector(DIRECTOR, false);
+        kernel.governanceUpdateModule(KernelModuleIds.COMPANY_REGISTRY, address(successor));
+        vm.expectRevert(IRegistryApproval.InactiveRegistryAuthority.selector);
+        vm.prank(COMPANY_ADMIN);
+        companyRegistryApp.setDirector(COMPANY_ID, DIRECTOR, keccak256("director"), false);
         assertTrue(companyRegistry.getDirector(COMPANY_ID, DIRECTOR).active);
         vm.expectRevert(
             abi.encodeWithSelector(ILandPartyPolicy.InvalidCompanyRegistry.selector, address(companyRegistry))
@@ -423,21 +664,34 @@ contract CompanyRegistryTest is Test {
         policy.isAuthorizedSigner(company, DIRECTOR);
     }
 
+    function _executeCompanyAction(bytes32 companyId, bytes memory action) private {
+        _executeRecord(companyRegistryApp, COMPANY_CLERK, COMPANY_ADMIN, companyId, action);
+    }
+
+    function _approveCompanyAction(bytes32 companyId, bytes memory action) private {
+        _approveRecord(companyRegistryApp, COMPANY_CLERK, companyId, action);
+    }
+
     function _approveLandCompany() private {
         vm.prank(FOUNDER);
         companyRegistryApp.submitIncorporation(COMPANY_ID, _companyInput("company.land", bytes32(0)));
-        vm.prank(COMPANY_ADMIN);
-        companyRegistryApp.approveCompany(COMPANY_ID, REGISTRATION_NUMBER_HASH);
+        _executeCompanyAction(
+            COMPANY_ID, abi.encodeCall(companyRegistryApp.approveCompany, (COMPANY_ID, REGISTRATION_NUMBER_HASH))
+        );
     }
 
     function _setDirector(address director, bool active) private {
-        vm.prank(COMPANY_ADMIN);
-        companyRegistryApp.setDirector(COMPANY_ID, director, keccak256("director"), active);
+        _executeCompanyAction(
+            COMPANY_ID,
+            abi.encodeCall(companyRegistryApp.setDirector, (COMPANY_ID, director, keccak256("director"), active))
+        );
     }
 
     function _setCompanyStatus(CompanyTypes.CompanyStatus status) private {
-        vm.prank(COMPANY_ADMIN);
-        companyRegistryApp.setCompanyStatus(COMPANY_ID, status, keccak256("status.reason"));
+        _executeCompanyAction(
+            COMPANY_ID,
+            abi.encodeCall(companyRegistryApp.setCompanyStatus, (COMPANY_ID, status, keccak256("status.reason")))
+        );
     }
 
     function _activateParcel() private {

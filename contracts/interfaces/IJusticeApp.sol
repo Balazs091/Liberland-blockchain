@@ -13,6 +13,7 @@ interface IJusticeApp is IKernelModule {
     error InvalidEffect();
     error InvalidApproval(bytes32 personId);
     error InsufficientApproval(JusticeTypes.Body body, uint256 required);
+    error InvalidNotice();
     error NoticePending(uint256 earliest);
     error ProtectedOffice(bytes32 personId);
 

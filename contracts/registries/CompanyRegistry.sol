@@ -25,6 +25,11 @@ contract CompanyRegistry is ICompanyRegistry, KernelModule {
 
     constructor(address kernelAddress) KernelModule(kernelAddress) {}
 
+    /// @notice Monotonic counter for the record and the rights attached to it.
+    function reviewRevision(bytes32 recordId) external view returns (uint64) {
+        return _companies[recordId].reviewRevision;
+    }
+
     /// @inheritdoc ICompanyRegistry
     function getCompany(bytes32 companyId) external view returns (CompanyTypes.CompanyRecord memory record) {
         return _companies[companyId];
@@ -121,7 +126,8 @@ contract CompanyRegistry is ICompanyRegistry, KernelModule {
             shareClassCount: 0,
             submittedAt: currentTimestamp,
             approvedAt: 0,
-            updatedAt: currentTimestamp
+            updatedAt: currentTimestamp,
+            reviewRevision: _companies[companyId].reviewRevision + 1
         });
         _companyByNameHash[input.nameHash] = companyId;
         if (!isResubmission) {
@@ -133,7 +139,7 @@ contract CompanyRegistry is ICompanyRegistry, KernelModule {
 
     /// @inheritdoc ICompanyRegistry
     function approveCompany(bytes32 companyId, bytes32 registrationNumberHash) external {
-        _requireRegistryAuthority(msg.sender);
+        _beginDecision(companyId);
         CompanyTypes.CompanyRecord storage companyRecord = _getCompanyRecord(companyId);
         if (companyRecord.status != CompanyTypes.CompanyStatus.Pending) {
             revert InvalidCompanyStatus(companyRecord.status);
@@ -150,7 +156,7 @@ contract CompanyRegistry is ICompanyRegistry, KernelModule {
 
     /// @inheritdoc ICompanyRegistry
     function rejectCompany(bytes32 companyId, bytes32 reasonHash) external {
-        _requireRegistryAuthority(msg.sender);
+        _beginDecision(companyId);
         CompanyTypes.CompanyRecord storage companyRecord = _getCompanyRecord(companyId);
         if (companyRecord.status != CompanyTypes.CompanyStatus.Pending || reasonHash == bytes32(0)) {
             revert InvalidCompanyStatus(companyRecord.status);
@@ -165,7 +171,7 @@ contract CompanyRegistry is ICompanyRegistry, KernelModule {
 
     /// @inheritdoc ICompanyRegistry
     function setCompanyStatus(bytes32 companyId, CompanyTypes.CompanyStatus status, bytes32 reasonHash) external {
-        _requireRegistryAuthority(msg.sender);
+        _beginDecision(companyId);
         CompanyTypes.CompanyRecord storage companyRecord = _getCompanyRecord(companyId);
         // Source-status guard: only operating companies may transition here. Pending is handled by
         // approveCompany/rejectCompany, and Dissolved/Rejected are terminal (no resurrection).
@@ -199,7 +205,7 @@ contract CompanyRegistry is ICompanyRegistry, KernelModule {
 
     /// @inheritdoc ICompanyRegistry
     function updateCompanyMetadata(bytes32 companyId, bytes32 metadataHash, bytes32 articlesHash) external {
-        _requireRegistryAuthority(msg.sender);
+        _beginDecision(companyId);
         CompanyTypes.CompanyRecord storage companyRecord = _getMutableCompanyRecord(companyId);
         if (metadataHash == bytes32(0) || articlesHash == bytes32(0)) {
             revert InvalidCompanyPayload(companyId);
@@ -214,7 +220,7 @@ contract CompanyRegistry is ICompanyRegistry, KernelModule {
 
     /// @inheritdoc ICompanyRegistry
     function setDirector(bytes32 companyId, address director, bytes32 roleHash, bool active) external {
-        _requireRegistryAuthority(msg.sender);
+        _beginDecision(companyId);
         CompanyTypes.CompanyRecord storage companyRecord = _getOperatingCompanyRecord(companyId);
         if (director == address(0) || (active && roleHash == bytes32(0))) {
             revert InvalidDirector(director);
@@ -256,7 +262,7 @@ contract CompanyRegistry is ICompanyRegistry, KernelModule {
         uint16 votingWeightBps,
         bool fractional
     ) external {
-        _requireRegistryAuthority(msg.sender);
+        _beginDecision(companyId);
         CompanyTypes.CompanyRecord storage companyRecord = _getOperatingCompanyRecord(companyId);
         if (classId == bytes32(0) || metadataHash == bytes32(0) || authorizedShares == 0 || votingWeightBps > 10_000) {
             revert InvalidShareClass(classId);
@@ -286,7 +292,7 @@ contract CompanyRegistry is ICompanyRegistry, KernelModule {
 
     /// @inheritdoc ICompanyRegistry
     function setShareClassStatus(bytes32 companyId, bytes32 classId, bool active) external {
-        _requireRegistryAuthority(msg.sender);
+        _beginDecision(companyId);
         _getMutableCompanyRecord(companyId);
         CompanyTypes.ShareClassRecord storage shareClassRecord = _getShareClassRecord(companyId, classId);
         shareClassRecord.active = active;
@@ -299,7 +305,7 @@ contract CompanyRegistry is ICompanyRegistry, KernelModule {
     function issueShares(bytes32 companyId, bytes32 classId, address to, uint256 amount, bytes32 documentHash)
         external
     {
-        _requireRegistryAuthority(msg.sender);
+        _beginDecision(companyId);
         _getOperatingCompanyRecord(companyId);
         CompanyTypes.ShareClassRecord storage shareClassRecord = _getActiveShareClassRecord(companyId, classId);
         if (to == address(0) || amount == 0 || documentHash == bytes32(0)) {
@@ -326,7 +332,7 @@ contract CompanyRegistry is ICompanyRegistry, KernelModule {
         uint256 amount,
         bytes32 documentHash
     ) external {
-        _requireRegistryAuthority(msg.sender);
+        _beginDecision(companyId);
         _getOperatingCompanyRecord(companyId);
         _getActiveShareClassRecord(companyId, classId);
         if (from == address(0) || to == address(0) || from == to || amount == 0 || documentHash == bytes32(0)) {
@@ -342,7 +348,7 @@ contract CompanyRegistry is ICompanyRegistry, KernelModule {
     function burnShares(bytes32 companyId, bytes32 classId, address from, uint256 amount, bytes32 documentHash)
         external
     {
-        _requireRegistryAuthority(msg.sender);
+        _beginDecision(companyId);
         _getOperatingCompanyRecord(companyId);
         CompanyTypes.ShareClassRecord storage shareClassRecord = _getActiveShareClassRecord(companyId, classId);
         if (from == address(0) || amount == 0 || documentHash == bytes32(0)) {
@@ -514,6 +520,11 @@ contract CompanyRegistry is ICompanyRegistry, KernelModule {
         if (landRegistry.activeCompanyTitleCount(companyId) != 0) {
             revert CompanyHasActiveLandTitles(companyId);
         }
+    }
+
+    function _beginDecision(bytes32 companyId) private {
+        _requireRegistryAuthority(msg.sender);
+        ++_companies[companyId].reviewRevision;
     }
 
     function _requireRegistryAuthority(address caller) private view {

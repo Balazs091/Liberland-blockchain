@@ -2,28 +2,33 @@
 pragma solidity 0.9.0;
 
 import {ICompanyRegistry} from "../interfaces/ICompanyRegistry.sol";
-import {IConstitutionKernel} from "../interfaces/IConstitutionKernel.sol";
+import {RegistryApproval} from "../base/RegistryApproval.sol";
 import {ICompanyRegistryApp} from "../interfaces/ICompanyRegistryApp.sol";
 import {IOfficePermissionPolicy} from "../interfaces/IOfficePermissionPolicy.sol";
-import {IOfficeRegistry} from "../interfaces/IOfficeRegistry.sol";
 import {KernelModuleIds} from "../libraries/KernelModuleIds.sol";
 import {CompanyTypes} from "../types/CompanyTypes.sol";
 import {OfficeTypes} from "../types/OfficeTypes.sol";
 
 /// @title CompanyRegistryApp
-/// @notice Public incorporation submission and office-authorized company registry workflows.
-contract CompanyRegistryApp is ICompanyRegistryApp {
+/// @notice Anyone can apply to incorporate. A clerk and a separate administrator approve company and share changes.
+/// @dev An authorized officer can record a filing without a second approval.
+contract CompanyRegistryApp is ICompanyRegistryApp, RegistryApproval {
     ICompanyRegistry private immutable _companyRegistry;
-    IConstitutionKernel private immutable _kernel;
-    IOfficeRegistry private immutable _officeRegistry;
-    bytes32 private immutable _companyRegistryOfficeId;
 
     constructor(
         address companyRegistryAddress,
         address officeRegistryAddress,
         address officePermissionPolicyAddress,
         bytes32 companyRegistryOfficeId_
-    ) {
+    )
+        RegistryApproval(
+            companyRegistryAddress,
+            officeRegistryAddress,
+            companyRegistryOfficeId_,
+            KernelModuleIds.COMPANY_REGISTRY,
+            KernelModuleIds.COMPANY_REGISTRY_AUTHORITY
+        )
+    {
         if (companyRegistryAddress == address(0) || companyRegistryAddress.code.length == 0) {
             revert InvalidCompanyRegistry(companyRegistryAddress);
         }
@@ -38,9 +43,6 @@ contract CompanyRegistryApp is ICompanyRegistryApp {
         }
 
         _companyRegistry = ICompanyRegistry(companyRegistryAddress);
-        _kernel = IConstitutionKernel(_companyRegistry.kernel());
-        _officeRegistry = IOfficeRegistry(officeRegistryAddress);
-        _companyRegistryOfficeId = companyRegistryOfficeId_;
     }
 
     /// @inheritdoc ICompanyRegistryApp
@@ -60,7 +62,7 @@ contract CompanyRegistryApp is ICompanyRegistryApp {
 
     /// @inheritdoc ICompanyRegistryApp
     function companyRegistryOfficeId() external view returns (bytes32 officeId) {
-        return _companyRegistryOfficeId;
+        return _registryOfficeId;
     }
 
     /// @inheritdoc ICompanyRegistryApp
@@ -70,31 +72,31 @@ contract CompanyRegistryApp is ICompanyRegistryApp {
 
     /// @inheritdoc ICompanyRegistryApp
     function approveCompany(bytes32 companyId, bytes32 registrationNumberHash) external {
-        _requireCompanyRegistryOfficeAction(msg.sender);
+        _authorizeDecision(companyId);
         _companyRegistry.approveCompany(companyId, registrationNumberHash);
     }
 
     /// @inheritdoc ICompanyRegistryApp
     function rejectCompany(bytes32 companyId, bytes32 reasonHash) external {
-        _requireCompanyRegistryOfficeAction(msg.sender);
+        _authorizeDecision(companyId);
         _companyRegistry.rejectCompany(companyId, reasonHash);
     }
 
     /// @inheritdoc ICompanyRegistryApp
     function setCompanyStatus(bytes32 companyId, CompanyTypes.CompanyStatus status, bytes32 reasonHash) external {
-        _requireCompanyRegistryOfficeAction(msg.sender);
+        _authorizeDecision(companyId);
         _companyRegistry.setCompanyStatus(companyId, status, reasonHash);
     }
 
     /// @inheritdoc ICompanyRegistryApp
     function updateCompanyMetadata(bytes32 companyId, bytes32 metadataHash, bytes32 articlesHash) external {
-        _requireCompanyRegistryOfficeAction(msg.sender);
+        _authorizeDecision(companyId);
         _companyRegistry.updateCompanyMetadata(companyId, metadataHash, articlesHash);
     }
 
     /// @inheritdoc ICompanyRegistryApp
     function setDirector(bytes32 companyId, address director, bytes32 roleHash, bool active) external {
-        _requireCompanyRegistryOfficeAction(msg.sender);
+        _authorizeDecision(companyId);
         _companyRegistry.setDirector(companyId, director, roleHash, active);
     }
 
@@ -107,7 +109,7 @@ contract CompanyRegistryApp is ICompanyRegistryApp {
         uint16 votingWeightBps,
         bool fractional
     ) external {
-        _requireCompanyRegistryOfficeAction(msg.sender);
+        _authorizeDecision(companyId);
         _companyRegistry.registerShareClass(
             companyId, classId, metadataHash, authorizedShares, votingWeightBps, fractional
         );
@@ -115,7 +117,7 @@ contract CompanyRegistryApp is ICompanyRegistryApp {
 
     /// @inheritdoc ICompanyRegistryApp
     function setShareClassStatus(bytes32 companyId, bytes32 classId, bool active) external {
-        _requireCompanyRegistryOfficeAction(msg.sender);
+        _authorizeDecision(companyId);
         _companyRegistry.setShareClassStatus(companyId, classId, active);
     }
 
@@ -123,7 +125,7 @@ contract CompanyRegistryApp is ICompanyRegistryApp {
     function issueShares(bytes32 companyId, bytes32 classId, address to, uint256 amount, bytes32 documentHash)
         external
     {
-        _requireCompanyRegistryOfficeAction(msg.sender);
+        _authorizeDecision(companyId);
         _companyRegistry.issueShares(companyId, classId, to, amount, documentHash);
     }
 
@@ -136,7 +138,7 @@ contract CompanyRegistryApp is ICompanyRegistryApp {
         uint256 amount,
         bytes32 documentHash
     ) external {
-        _requireCompanyRegistryOfficeAction(msg.sender);
+        _authorizeDecision(companyId);
         _companyRegistry.transferShares(companyId, classId, from, to, amount, documentHash);
     }
 
@@ -144,7 +146,7 @@ contract CompanyRegistryApp is ICompanyRegistryApp {
     function burnShares(bytes32 companyId, bytes32 classId, address from, uint256 amount, bytes32 documentHash)
         external
     {
-        _requireCompanyRegistryOfficeAction(msg.sender);
+        _authorizeDecision(companyId);
         _companyRegistry.burnShares(companyId, classId, from, amount, documentHash);
     }
 
@@ -156,19 +158,24 @@ contract CompanyRegistryApp is ICompanyRegistryApp {
         _companyRegistry.recordFiling(companyId, filingId, filingType, documentHash, msg.sender);
     }
 
+    function _authorizeDecision(bytes32 companyId) private {
+        _requireCompanyRegistryOfficeAction(msg.sender);
+        _consumeRecord(companyId);
+    }
+
     function _requireCompanyRegistryOfficeAction(address caller) private view {
         OfficeTypes.OfficeActionClass actionClass = OfficeTypes.OfficeActionClass.ManageCompanyRegistry;
         if (_kernel.getModule(KernelModuleIds.OFFICE_REGISTRY) != address(_officeRegistry)) {
             revert InvalidOfficeRegistry(address(_officeRegistry));
         }
-        (OfficeTypes.OfficeKind kind,) = _officeRegistry.getOfficeStatus(_companyRegistryOfficeId);
+        (OfficeTypes.OfficeKind kind,) = _officeRegistry.getOfficeStatus(_registryOfficeId);
         if (kind != OfficeTypes.OfficeKind.CompanyRegistryOffice) {
-            revert InvalidCompanyRegistryOffice(_companyRegistryOfficeId);
+            revert InvalidCompanyRegistryOffice(_registryOfficeId);
         }
 
-        OfficeTypes.OfficeRole officeRole = _officeRegistry.roleOf(_companyRegistryOfficeId, caller);
+        OfficeTypes.OfficeRole officeRole = _officeRegistry.roleOf(_registryOfficeId, caller);
         if (!_currentOfficePermissionPolicy().isActionAuthorized(kind, officeRole, actionClass)) {
-            revert UnauthorizedCompanyRegistryOfficeAction(caller, _companyRegistryOfficeId, actionClass);
+            revert UnauthorizedCompanyRegistryOfficeAction(caller, _registryOfficeId, actionClass);
         }
     }
 

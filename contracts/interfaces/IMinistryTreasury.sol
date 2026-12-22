@@ -13,6 +13,7 @@ interface IMinistryTreasury is IKernelModule {
     error InsufficientMinistryPoolShares(bytes32 officeId, address pool, uint256 available, uint256 required);
     error InvalidAmount(uint256 amount);
     error InvalidAsset(address asset);
+    error InvalidFundingAllowance(uint256 amount, uint256 approved);
     error InvalidMinistryOffice(bytes32 officeId);
     error InvalidRecipient(address recipient);
     error NoMinistryPoolShares(bytes32 officeId, address pool);
@@ -56,11 +57,10 @@ interface IMinistryTreasury is IKernelModule {
     /// @notice Returns how much a clerk has spent of an asset in the current day window for an office.
     function clerkSpentToday(bytes32 officeId, address clerk, address asset) external view returns (uint256 amount);
 
-    /// @notice Credits an office's balance. Restricted to the Congress-decision funding authority.
+    /// @notice Credits an office only when the current DecisionApp is also the designated funding authority.
     /// @param officeId The office/ministry to credit.
     /// @param asset The ERC20 asset to fund.
-    /// @param from The funding source wallet; must have approved this treasury for the amount. Only the gating
-    ///        funding authority (the caller) can trigger the pull, so the approval cannot be spent arbitrarily.
+    /// @param from The source wallet must approve this treasury for the exact amount. Unlimited approvals revert.
     /// @param amount The amount to fund in the asset's smallest units.
     function fund(bytes32 officeId, address asset, address from, uint256 amount) external;
 

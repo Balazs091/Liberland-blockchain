@@ -17,6 +17,7 @@ contract PresidentRegistry is IPresidentRegistry, KernelModule {
     uint64 private _termStart;
     uint64 private _termEnd;
     uint64 private _presidencyNonce;
+    uint8 private _seniorSlot;
 
     address[VICE_PRESIDENT_SLOT_COUNT] private _vicePresidents;
     bytes32[VICE_PRESIDENT_SLOT_COUNT] private _vicePresidentPersonIds;
@@ -120,6 +121,11 @@ contract PresidentRegistry is IPresidentRegistry, KernelModule {
     }
 
     /// @inheritdoc IPresidentRegistry
+    function seniorVicePresidentPersonId() external view returns (bytes32) {
+        return _vicePresidentPersonIds[_seniorSlot];
+    }
+
+    /// @inheritdoc IPresidentRegistry
     function setVicePresident(uint8 slot, address vp, bytes32 vpPersonId) external {
         _requireRegistryAuthority(msg.sender);
         _requireValidSlot(slot);
@@ -132,6 +138,11 @@ contract PresidentRegistry is IPresidentRegistry, KernelModule {
         }
 
         address previousVicePresident = _vicePresidents[slot];
+        // Record appointment order even within one block. Relinking the same person preserves seniority.
+        if (_vicePresidentPersonIds[slot] != vpPersonId) {
+            uint8 other = slot == 0 ? 1 : 0;
+            _seniorSlot = _vicePresidentPersonIds[other] == bytes32(0) ? slot : other;
+        }
         _vicePresidents[slot] = vp;
         _vicePresidentPersonIds[slot] = vpPersonId;
 

@@ -1,4 +1,4 @@
-# Lending and Treasury
+# Lending and treasury
 
 The contracts use ERC20 tokens. LLM supplies stake and rewards. The lending pool uses USDC.
 Use ETH only for gas. The protocol does not accept `msg.value`.
@@ -9,25 +9,37 @@ its balance but cannot issue tokens. Verify the exact code and controllers befor
 
 ## Treasury vault and spending
 
-- `TreasuryVault` holds and disburses ERC20 assets only.
-- Budget envelopes and disbursement payloads bind a nonzero asset address.
-- `TreasurySpendingPolicy` is an explicit per-asset allowlist with per-asset clerk limits.
-- Referendum proposal fees are pulled in the policy's fee asset into the treasury.
-- Treasury disbursements execute only through the typed router/timelock path.
-- The current vault independently requires the payload request ID, budget ID, amount, and asset to match an active
-  stable-registry budget commitment. It marks `BudgetEnvelopeRegistry.isRequestExecuted(requestId)` before the
-  transfer. Token failure rolls back both this permanent marker and the vault-local execution receipt.
-- Outbound transfers require the recipient's balance to increase by the exact requested amount. A transfer fee
-  that leaves the recipient short causes the whole transaction to revert.
-- The proposer and approver each sign from the active wallet of a different verified person. The executor rechecks
-  both identities and appointments before routing. Each approval records the identity registry, person and appointment
-  together. Reassigning a wallet to a new person requires fresh approval.
-- An office cancellation of a routed payout first cancels its queued timelock action. Only then may `PayoutQueue`
-  mark it canceled and release the budget commitment. If the Senate has already canceled the action,
-  `OfficeExecutor.cancelPayout` instead synchronizes the existing cancellation, preserves the `Vetoed` outcome,
-  and releases the commitment without attempting to cancel twice.
-- Anyone may call `syncPayoutState` to reconcile an executed, Senate-canceled, or expired timelock action. For
-  execution, it checks `isDisbursementExecuted(requestId)` on the vault named in that action, even after a replacement.
+`TreasuryVault` holds ERC20 assets, including referendum proposal fees in the policy's fee asset.
+Finance payouts require two officers and the governance timelock. [Ministry balances](#ministry-treasury)
+have separate spending rules.
+
+1. A Finance officer proposes a payment against an approved budget. The budget and payment must
+   specify the same nonzero ERC20 address.
+2. A second verified officer approves. Both officers must use their active wallets. The queue stores
+   an authorization hash for each officer covering the identity registry, person ID and appointment.
+   The executor rechecks both hashes before routing. Reassigning a wallet to another person requires
+   fresh authorization.
+3. After the office delay, an authorized officer routes the request to the timelock. The queue checks
+   the budget's office, payment type and asset, then reserves the amount. At execution the vault
+   checks the request ID, budget ID, amount and asset against an active commitment in
+   `BudgetEnvelopeRegistry`.
+4. The vault records payment in both the registry and its local receipts before transferring tokens.
+   If the transfer fails or the recipient receives less or more than requested, the transaction
+   reverts, including both receipts.
+
+To cancel a routed payout, `OfficeExecutor.cancelPayout` cancels the timelock action before
+`PayoutQueue` releases the commitment. If the Senate has already canceled it, the executor
+preserves the `Vetoed` outcome and releases the commitment.
+
+### Cash and delegated limits
+
+A budget authorizes an amount. It does not reserve tokens in the vault. Check the actual cash balance
+before routing. A cancellation covers its request ID. Review a replacement request independently,
+even if it names the same recipient and amount.
+
+`TreasurySpendingPolicy` lists the allowed assets and limits each Finance clerk proposal by asset
+and payment type. Operations and refunds share a per-request limit. Salaries have a separate limit.
+Only a Finance admin can propose a grant, capital expenditure or LLM contribution reward.
 
 ### Execution receipts and deferred reconciliation
 
@@ -43,22 +55,22 @@ replacement queues and vaults that retain this ledger. It cannot detect a duplic
 A cancellation before payment leaves the ID unused in the ledger. The original queue still enforces
 its own uniqueness rules. Only the current vault can call `markExecution` during payment.
 
-Call `syncPayoutState(requestId)` on the queue that owns the request. That queue checks the action's pinned
-vault-local receipt before moving committed budget to spent. Replacement vaults may correctly return false for an
+Anyone can call `syncPayoutState(requestId)` on the original queue after execution, a Senate cancellation
+or expiry. The queue checks `isDisbursementExecuted(requestId)` on the vault named in the action
+before moving committed budget to spent. Replacement vaults may correctly return false for an
 old payment while the stable ledger returns true. Only the current accounting authority can reserve new funds.
 The original writer can still settle its outstanding commitments. For both writers, `releaseBudget`
 rejects paid requests and `recordDisbursement` requires proof of payment.
 
-Before replacing an office registry, finish or cancel pending requests. Office actions require the executor’s
-pinned office registry to remain current. After a replacement, switch to its compatible executor. Anyone can still
-synchronize a previously routed request on its original queue.
+Before replacing the office registry, executor, queue or vault, list all pending requests and
+complete or cancel them where possible. `OfficeExecutor` uses the queue and office registry set at
+construction. Changing only `PAYOUT_QUEUE` does not redirect it. Replacing the office registry
+requires a compatible executor.
 
-Before queue/executor/vault replacement, inventory proposed and routed requests. `OfficeExecutor` immutably pins
-its queue, so moving only the kernel `PAYOUT_QUEUE` ID does not redirect it. Prefer completing/canceling requests
-before transition. Unexecuted actions pinned to a replaced vault cannot execute on its successor. Cancel
-through an available authorized route or wait for expiry, then synchronize the original queue. Pending proposals
-and officer approvals are not copied into a new queue. A budget-registry migration must separately preserve consumed
-request IDs as well as envelopes and commitments.
+Pending proposals and approvals stay in the old queue. A routed action can pay only through its
+original vault. If that vault is retired, cancel the action or wait for expiry, then synchronize
+the original queue. A budget registry migration must preserve consumed request IDs, envelopes and
+commitments.
 
 ### Contribution rewards
 
@@ -73,18 +85,22 @@ request IDs as well as envelopes and commitments.
 
 ## Political stake custody
 
-`LLMStakingVault` holds the LLM backing every redeemable active-stake unit in `StakeRegistry`.
+`LLMStakingVault` holds the LLM backing active stake in `StakeRegistry`. Deposits, credits and
+withdrawals require the current vault, identity registry and stake registry. Anyone can deposit
+LLM for an existing person ID. The vault checks the exact amount received. The active setup
+authority or registered stake authority can credit only the surplus already in the vault.
 
-- deposits, credits and withdrawals require the vault and both its identity and stake registries to be current
-- deposits check the exact token balance delta
-- a person ID must already exist before stake can be credited
-- genesis credits can consume only already funded backing surplus
-- unstaking reduces aggregate active stake before transferring the exact LLM amount to the active wallet
-- unstaking, liquidation, and slashing cannot move active stake below the required protected/lien floor
-- `StakeRegistry.totalActiveStake()` is the aggregate accounting side of the backing invariant
-- liquidation transfers active stake between person IDs and never releases liquid LLM
+On mainnet, each withdrawal releases at most `10.64% × 30 / 365`, about **0.875% of current
+active stake**, rounded down to whole base units. The vault pays the active wallet immediately
+after reducing aggregate stake. A 30-day welfare period then blocks the next withdrawal.
+Waiting longer does not accumulate extra withdrawals.
 
-During normal operation, verify this condition.
+Unstaking and slashing must leave the personal protected floor intact. For an open loan, the
+minimum remaining stake is the outstanding lien plus the higher of the protected floor and
+the loan's retained floor. Liquidation transfers pledged stake between person IDs without
+releasing liquid LLM.
+
+During normal operation, check the following balance after each change.
 
 `LLM.balanceOf(stakingVault) >= StakeRegistry.totalActiveStake()`
 
@@ -93,25 +109,44 @@ opening the successor for use.
 
 ## Stake-backed lending pool
 
-Anyone can supply USDC to `USDCLendingPoolApp`. Eligible citizens can borrow against active LLM
-above the retained floor. A lien prevents unstaking or slashing the pledged amount. Anyone may call
-`repayFor(personId, amount)` even if the borrower has lost or changed wallets.
+**Mainnet starts with borrowing disabled.** The risk policy sets the maximum loan-to-value ratio
+(LTV) to zero. `maxBorrowable` returns zero and `borrow` reverts with `BorrowingDisabled()` before
+consulting the oracle. Anyone can still supply USDC. A zero LTV also leaves withdrawals, repayments,
+collateral pledges, liquidation and loss settlement available under their usual rules.
 
-Suppliers can set the minimum shares they accept with `depositWithMinShares` and the maximum they will burn with `withdrawWithMaxShares`. The pool applies the limit after updating accrued interest. The two-argument deposit and withdrawal accept the execution-time exchange rate.
+The credit policy requires an active wallet, verified adult citizenship, at least 5,000 active LLM,
+no final suspension and no current welfare period. Under the Justice policy, membership removal and
+political or appointment restrictions alone do not revoke credit eligibility. If the credit query
+reverts, the pool falls back to `isCitizenInGoodStanding`. Check both paths before replacing the policy.
+
+When borrowing is enabled, each draw pledges all of the eligible citizen's active LLM above the
+higher of the protected floor and the loan's retained floor. The lien prevents unstaking or
+slashing that amount. Staking more LLM alone leaves the lien and loan health unchanged.
+The borrower's active wallet can call `pledgeStake(amount)` on the current pool to lock additional
+active LLM against an open loan without taking on more debt.
+
+For example, with 10,000 LLM staked and a 5,000 LLM floor, a draw pledges 5,000 LLM. If the
+borrower then stakes another 2,000 LLM and pledges 500 LLM, the loan has 5,500 LLM of collateral.
+The remaining 1,500 LLM stays outside the lien unless the borrower pledges it or borrows again.
+
+Suppliers can set a minimum number of shares to receive with `depositWithMinShares` and a maximum
+to burn with `withdrawWithMaxShares`. The pool applies these limits after updating interest. The
+two-argument deposit and withdrawal functions accept the exchange rate at execution.
 
 The pool scales each person's debt by a global borrow index in RAY (`1e27`). Interest compounds
 through this index. `currentDebtOf(personId)` includes interest through the current timestamp.
 `totalBorrows()` and `borrowIndex()` return stored values until `accrueInterest()` or another pool
 operation updates them.
 
-`maxBorrowable` previews aggregate debt, borrower limits and reserve-adjusted cash at one current borrow index.
-It conservatively inverts scaled-debt rounding and returns zero for ineligible people. A quote can change with time or other transactions.
-Simulate `borrow` before submission.
+`maxBorrowable` accounts for interest, debt limits, rounding and cash available after reserves.
+It returns zero for ineligible people. Simulate `borrow` before submission because the quote can
+change with time or other transactions.
 
+Anyone may call `repayFor(personId, amount)` even if the borrower has lost or changed wallets.
 Ordinary partial repayment leaves the lien in place. Full repayment clears it. Liquidation
-recalculates it against remaining debt and collateral.
+reduces the lien by the stake seized and releases any remainder if it clears the debt.
 
-The pool reads three modules from the kernel.
+The pool reads the following lending policies from the kernel.
 
 | Module | Inputs |
 | --- | --- |
@@ -119,126 +154,152 @@ The pool reads three modules from the kernel.
 | `KinkedInterestRatePolicy` | Borrow and supply rates by utilization |
 | `LLM_USDC_PRICE_ORACLE_POLICY` | Collateral price |
 
-The pool checkpoints the borrow rate and reserve factor governing each elapsed interval. A direct USDC donation,
-utilization change, or governed policy replacement affects only future intervals. The six-argument pool constructor leaves
-the interest policy replaceable.
+The pool records the borrow rate and reserve factor for each interval. A direct USDC donation,
+utilization change or policy replacement affects only future intervals.
 
 ### Interest units and numerical operating bounds
 
-Annual rate parameters are nominal APR, divided into a per-second rate and compounded every second.
-They are not effective annual yields (APY), and debt does not follow a simple-interest formula. At a constant
-rate for a full 365-day year, the configured 5%, 13% and 113% nominal APR correspond to approximately 5.13%,
-13.88% and 209.57% effective debt growth, respectively. Actual utilization can change the rate between checkpoints.
-Frontends must label both units accurately. The 113% high-utilization ceiling needs explicit economic review.
+Interest compounds every second. If utilization stays constant for a 365-day year, the launch rates
+give the following debt growth.
+
+| Utilization | Nominal APR | Effective annual debt growth |
+| --- | ---: | ---: |
+| 0% | 5% | 5.13% |
+| 80% | 13% | 13.88% |
+| 100% | 113% | 209.57% |
+
+Label nominal rates and effective yields separately in the interface. Confirm that the 113%
+rate at full utilization is acceptable before enabling loans.
 
 `InterestRateBounds` caps the sum of the three policy rate inputs at 20,000 basis points (200% nominal APR).
-This numerical ceiling preserves the existing 113% launch configuration. The pool independently requires the
-policy's `ray()` to equal `1e27` and rejects a per-second borrow rate above the same ceiling before storing it.
+The pool requires the policy's `ray()` to equal `1e27` and rejects a per-second borrow rate above
+the same ceiling before storing it.
 If a replacement fails these checks, governance must install a compatible policy. Until then,
 operations that depend on the policy may stop. Accrual resumes under the last accepted rate.
 
-The numerical limit considered here is 50 years of accrual at the maximum rate on 1,000,000 USDC,
-followed by full repayment. A large index makes scaled-debt rounding coarser. When the last loan is repaid,
-liquidated or absorbed, the pool resets the index to `1e27` and emits `EmptyBookIndexReset`. Cash, LP shares
-and reserves stay unchanged. A pool with continuously outstanding debt needs a separate review of rounding,
-overflow limits and possible migration.
+The [numerical scenario](../test/security/LendingRateBounds.t.sol) uses 50 years of accrual at
+the maximum rate on 1,000,000 USDC followed by full repayment with synthetic USDC. A large index
+makes scaled-debt rounding coarser. When the last loan closes, the pool resets the index to `1e27`
+and emits `EmptyBookIndexReset` if the index changed. The reset itself leaves cash, LP shares and
+reserves unchanged. If debt remains outstanding continuously, assess rounding, overflow limits
+and migration separately.
 
-Both launch manifests use 30% LTV, a 40% liquidation threshold, a 15% liquidation bonus, a 15% reserve factor, a
-1,000,000 USDC total borrow cap, and a fixed 1 LLM = 2 USDC oracle. Production additionally caps debt at 100,000
-USDC per person. The demo has no per-person cap. The fixed oracle ignores market prices, so borrowers
-can remain eligible even if market prices fall. Governance can replace the oracle without redeploying
-the pool.
+### Pricing and lending limits
+
+The Sepolia demo allows borrowing at 30% maximum LTV with no per-person cap. Mainnet starts at
+0% LTV with a 100,000 USDC per-person cap. Both profiles configure a 40% liquidation threshold,
+15% liquidation bonus, 15% reserve factor and 1,000,000 USDC total borrow cap.
+
+The initial oracle always quotes 2 USDC per LLM. A market price drop alone cannot change that quote
+or trigger liquidation. The pool checks the oracle's asset address. Governance must verify quote units,
+freshness and exposure limits before enabling loans. One whole LLM is `1e18` stake units and one USDC
+is `1e6` asset units.
+
+**Install and verify the approved oracle before raising the maximum LTV.** Replacing the oracle alone
+leaves borrowing disabled. A positive maximum LTV enables draws even with the fixed oracle in place.
+See the [mainnet procedure](Ethereum-Mainnet-Deployment.md).
 
 `LendingRiskParameterPolicy` rejects a configuration where
 `liquidationThreshold * (1 + liquidationBonus) > 100%`. This ensures a liquidation performed exactly at the
 threshold cannot require more collateral, including bonus, than the position's full quoted collateral value.
 
-That constructor condition does not guarantee recovery after a large price fall or prolonged unliquidated
-interest. For an already deeply underwater position, fixed-bonus partial liquidation can lower the remaining
-collateral-to-debt ratio even though it returns USDC and reduces debt. The pool allows this.
-Requiring every partial liquidation to improve that ratio would block recovery precisely when no repayment can
-satisfy it. Seizure remains limited to recoverable collateral and retained floors. Changing the bonus, introducing
-an auction or mandating an atomic collateral-exhaustion/write-off procedure would change loss allocation and needs
-separate economic approval. Suppliers are not promised full principal recovery.
+Suppliers can lose principal after a large price fall or prolonged interest accrual. When debt
+already exceeds collateral value, a partial liquidation with a fixed bonus can reduce debt while
+leaving a lower collateral-to-debt ratio. The pool permits this so liquidators can still return
+some USDC. Changing the bonus, introducing an auction or requiring liquidation and write-off in
+one transaction would change who bears losses and requires separate economic approval.
 
-When a person's first lien is created, `StakeLienRegistry` snapshots the current citizenship retained-stake floor.
+When a person's first lien is created, `StakeLienRegistry` records the current citizenship stake minimum.
 That floor and the originating pool remain on record until the loan closes. A liquidation can exhaust
 the lien while leaving debt. Later increases in the citizenship minimum do not change the recorded
 floor. A higher personal protected floor still applies, but updates cannot push required stake above
 active stake.
 
-Liquidators receive active stake. `absorbBadDebt(personId)` computes the smallest USDC repayment that
-reduces scaled debt. It applies the same bonus, price conversion and rounding as liquidation. The call
-reverts while the resulting seizure fits within recoverable collateral.
+Liquidation requires a health factor below `1e18`. The liquidator must use an active wallet linked
+to a person other than the borrower and receives active stake. `absorbBadDebt(personId)` computes
+the smallest USDC repayment that reduces scaled debt. It applies the same bonus, price conversion
+and rounding as liquidation. The call reverts while the resulting seizure fits within recoverable
+collateral.
 
-The active pool can use all active stake above the protected and retained floors. A retired pool can
-use at most its remaining lien. When the required seizure exceeds recoverable collateral,
+Both current and retired pools use the smaller of the remaining lien and active stake above both
+floors for loan health, liquidation and write-offs. When the required seizure exceeds that amount,
 absorption clears the remaining debt. Reserves cover losses first. Any shortfall
 reduces LP share value. Treasury support would require separate approval.
 
-Protocol reserves accrue from borrow interest and remain locked in the pool as first-loss capital. There is no reserve-withdrawal entrypoint. A future withdrawal would require a new bounded governance action and separate review.
+Protocol reserves accrue from interest and stay in the pool to cover losses. There is no reserve
+withdrawal function. Introducing one would require a new governance action with explicit limits.
 
 ## Retirement and custody transitions
 
-`StakeLienRegistry.loanBookOf(personId)` identifies the sole pool for an open loan. Only the pool jointly selected
-by the current pool, lien-authority and liquidation-authority IDs may add borrowing, and its immutable
-identity/stake/lien registries must match the canonical ledger IDs. Retired pools cannot originate
-or top up loans. `maxBorrowable` returns zero for retirement or an open loan owned by another pool. A successor must
-wait for the old book to close. Debt and LP shares remain in their original pool.
+`StakeLienRegistry.loanBookOf(personId)` identifies the sole pool for that person's open loan.
+New borrowing requires the same pool under all three kernel IDs for lending, lien authority and
+liquidation authority. The pool's identity, stake and lien registries must also be current.
+A retired pool cannot issue or increase loans. `maxBorrowable` returns zero on a retired pool and
+for a borrower with an open loan elsewhere. The borrower must close that loan before borrowing
+from the successor. Debt and LP shares stay in their original pool.
 
 A retired pool can process repayments, liquidations and write-offs for its own loans through the lien registry.
-A retired origin's settlement requires `seizedStake + remainingLien <= priorLien` and checks retained/protected
-floors before the atomic collateral transfer. Its health/liquidation/bad-debt calculations use at most the lesser of
-current surplus and recorded lien, so newly added unpledged stake cannot revive or enlarge old liquidation rights.
+It cannot accept new pledges. A borrower can still improve a retired loan's health by repaying debt.
+The registry checks both floors and enforces `seizedStake + remainingLien <= priorLien` before every
+liquidation transfer, including those by the current pool. Replacing a pool alone leaves loan health unchanged.
 Pools have no general direct stake-transfer permission. Old deposits/withdrawals remain callable, subject to
 liquidity, token and policy constraints. Do not market a retired pool as the current source of new loans.
 
-A debt-free withdrawal and a repayment closing the entire global loan book do not need to select future rate/risk
-terms. They accrue the already validated interval, preserve reserves, require exact receipt and close the lien
-normally, then invalidate future configuration until valid policies are checked again. This permits those bounded
-exits if a replaceable future policy is broken. Partial repayment, closing only one of several borrowers and
-withdrawal with outstanding debt remain strict. New deposits/borrowing/liquidation do not gain a policy bypass.
-An ongoing-debt fallback requires the separate economic/legal decision in [Recovery Decisions](Recovery-Decisions.md).
+If a replacement rate or risk policy fails, a supplier can still withdraw available cash from a
+debt-free pool. A payer can also repay the last loan in full. The pool applies the last valid
+rate and reserve factor through repayment, checks the incoming USDC and releases the lien.
+It then clears its rate configuration until it can read valid policies again.
 
-After approved same-ledger LLM vault replacement, anyone may call the retired vault's `handoffBacking()` to send its
-complete balance to the exact current governed successor, with matching kernel, token and identity/stake ledgers,
-exact receipt and aggregate-backing checks. Treasury `handoffAsset(asset)` similarly has one exact same-kernel
-successor and exact token receipt. The old vault retains historical disbursement receipts. Neither operation
-imports facts, debt, LP shares or cases. Original budget accounting writers can reconcile their own existing
-commitments after replacement. Only the current writer can reserve new funds.
+Partial repayment, closing one of several loans and withdrawing while debt remains still require
+working policies. Deposits, new borrowing and liquidation also need them. Restore compatible policies
+through governance. A fallback for outstanding debt requires a separate decision under
+[Recovery decisions](Recovery-Decisions.md).
 
-See [Upgrade and Liveness](Upgrade-And-Liveness.md) for dependency closure, temporary transition availability,
-individually executable batch members and the retained governance recovery limits.
+After a staking vault replacement, anyone can call `handoffBacking()` on the retired vault. The
+successor must report the same kernel, token, identity registry and stake registry. It must receive
+the entire balance and hold enough LLM to cover active stake. Verify the successor's code before
+switching. Staking and withdrawals can stop between activation and handoff.
+
+For `TreasuryVault`, call `handoffAsset(asset)` once per asset. The current vault must use the same
+kernel and receive the entire balance. Historical payment receipts stay on the original vault.
+Neither handoff migrates registry data, loans or pool shares. Follow the
+[upgrade procedure](Upgrade-And-Liveness.md) for ordering and recovery limits.
 
 Congress and ministry wallet-funded decisions require the current DecisionApp and identity registry, plus the
 current Congress or office registry for the respective decision. Congress office actions also require the current
-office registry. Before replacing DecisionApp, list pending decisions and revoke unspent token allowances. The
-source can still withdraw its explicit consent on the retired app. Prepare outstanding business on the successor.
+office registry. Follow the [funding upgrade procedure](Upgrade-And-Liveness.md#ministry-funding-upgrades)
+before replacing `DecisionApp` or `MinistryTreasury`.
 
 ## Ministry treasury
 
-`MinistryTreasury` is a shared ERC20 treasury keyed by office ID.
+`MinistryTreasury` holds ERC20 balances by office and asset. Sending tokens directly to the
+contract credits no office and provides no recovery right.
 
-- Both configurations assign `MINISTRY_TREASURY_FUNDING_AUTHORITY` to `DecisionApp`.
-  `fund(officeId, asset, from, amount)` pulls tokens only after the source has authorized the exact Congress decision
-  and approved the treasury.
-- The office admin may spend the office's balance.
-- Clerks are limited by a minister-configured per-asset UTC-day allowance. Zero blocks clerk spending.
-- Clerk spend accounting uses full-width values and resets by UTC day bucket.
-- The minister may supply stablecoin balances to the lending pool and withdraw them.
-- Idle balances are isolated by office ID. Pool shares are isolated by both office ID and lending-pool address.
-- `poolSharesOf(officeId)` and the ordinary supply/withdraw functions use the current kernel-governed pool.
-- After a pool replacement, `poolSharesAt(officeId, oldPool)` and
-  `withdrawFromPoolAt(officeId, oldPool, amount)` let the office recover its own remaining old-pool shares without
-  mixing them with another office or the replacement pool.
+**Funding.** Only the contract registered under both `DECISION_APP` and
+`MINISTRY_TREASURY_FUNDING_AUTHORITY` can call `fund(officeId, asset, from, amount)`.
+`DecisionApp` checks Congress support and payer consent for that decision ID. The payer must
+separately approve the treasury for exactly the funding amount. Insufficient, excess and unlimited
+allowances fail. The treasury checks the exact amount received.
 
-Pool withdrawals remain limited by available pool liquidity. An office that needs guaranteed short-term liquidity must retain an operating-cash buffer outside the pool.
+**Spending.** The office admin may spend the full office balance directly without a second approval.
+The admin sets a daily limit per asset for clerks. Zero blocks clerk spending. Spending resets at
+midnight UTC and counts separately for each office, clerk address and asset. Several clerks can
+each spend the full limit.
+
+**Pool deposits.** The admin can supply and withdraw USDC at the exchange rate when the transaction
+executes. The ministry functions do not accept minimum or maximum share limits. Keep cash for
+upcoming bills outside the pool because withdrawals depend on available liquidity.
+
+The treasury tracks shares by office and pool address. `poolSharesOf(officeId)` and the ordinary
+supply and withdrawal functions use the current pool. After replacement, check
+`poolSharesAt(officeId, oldPool)` and use `withdrawFromPoolAt(officeId, oldPool, amount)` to
+withdraw against the office's remaining shares in that pool.
 
 ## Deployment
 
-Both `scripts/Deploy.s.sol` and `scripts/DeployDemo.s.sol` deploy the lending pool, launch oracle, risk/interest
-policies, stake-lien registry, `MinistryTreasury`, and `DecisionApp`. Production pins [Ethereum USDC](Production-Assets.md). The Sepolia
-demo deploys `MockUSDC`.
+Both `scripts/Deploy.s.sol` and `scripts/DeployDemo.s.sol` deploy the lending pool, fixed oracle,
+risk and interest policies, stake lien registry, `MinistryTreasury` and `DecisionApp`. Production
+pins [Ethereum USDC](Production-Assets.md). The Sepolia demo deploys `MockUSDC`.
 
 Before launch, obtain an independent review of the economics and accounting invariants. Rehearse
 deployment on a mainnet fork. If governance later proposes a market oracle, review the averaging window,

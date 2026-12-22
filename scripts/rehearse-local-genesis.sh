@@ -31,8 +31,8 @@ test "$(cast call "$LLM_TOKEN" 'totalSupply()(uint256)' --rpc-url "$genesis_rpc"
 export JUSTICE_ENABLED=false
 export FINANCE_ADMIN=$(printf '0x%040x' 4097)
 export IDENTITY_ADMIN=$(printf '0x%040x' 4098)
-export LAND_ADMIN=$(printf '0x%040x' 4099)
-export COMPANY_REGISTRY_ADMIN=$(printf '0x%040x' 4100)
+export LAND_ADMIN=$(printf '0x%040x' 8195)
+export COMPANY_REGISTRY_ADMIN=$(printf '0x%040x' 8196)
 for genesis_index in {0..4}; do
   export "CIVIC_REVIEWER_${genesis_index}=$(printf '0x%040x' "$((12288+genesis_index))")"
 done

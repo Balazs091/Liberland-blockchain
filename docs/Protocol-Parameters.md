@@ -64,9 +64,12 @@ The mainnet script selects [Justice](phase-a/JUSTICE.md) with `JUSTICE_ENABLED=t
 | Appointed body size | 3–15 people |
 | Approval per body | More than half the appointed roster |
 | Ordinary wallet migration | Both wallets consent before the request expires |
-| Exceptional recovery | Council and Panel majorities, destination consent and at least 30 days from service |
-| Fraud annulment, restriction, membership removal or compensation | At least 21 days from service |
+| Exceptional recovery | Council and Panel majorities, destination consent and at least 30 days from the signed notice date |
+| Fraud annulment, restriction, membership removal or compensation | At least 21 days from the signed notice date |
 | Temporary restriction | Charter limit, at most 365 days |
+
+Use the later of delivery and the [on-chain notice timestamp](phase-a/JUSTICE.md#starting-the-notice-period)
+as the signed notice date. The contract checks the timestamp. Officers verify delivery.
 
 ### Legacy identity profile
 
@@ -127,11 +130,13 @@ path. After setup, new live processes on both networks use the current-epoch las
 | Senate negative-power support | Strict occupied-seat majority, at least 2 direct votes |
 | Disbursement suspension period | 30 days, bounded by action expiry |
 | Public repeal petition threshold | 2 eligible citizens initiate a referendum |
-| President term | 1,825 days |
+| President term | 1,825 days from election. A successor serves the remainder. |
+| Minister dismissal | Majority of occupied Congress seats and the appointing Prime Minister's election tally. If the appointing Prime Minister opens the motion, a majority alone suffices. |
 | Prime Minister term | 1,825 days |
 | Minister term | 1,825 days |
 
-The President cannot substitute votes for silent seats. Production genesis must occupy at least two Senate seats. Political role authority
+The President cannot substitute votes for silent seats. Production genesis requires at least two
+occupied Senate seats, including one held by the President. Political role authority
 follows the person's current active wallet after an approved migration. President-election ballots cannot be cast
 while a President remains in term. Public-petition support counts currently eligible supporters until submission.
 The signatures then remain historical. Repeal requires an ordinary citizen-origin referendum (10,000 LLM turnout,
@@ -139,8 +144,9 @@ weighted For > Against), seven days of voting, the ordinary adoption delay and t
 tier is eligible. A failed/canceled petition may restart with
 fresh signatures and a fresh nonce. See [Governance](Governance.md) for operational limits.
 
-Ordinary repeal has no separate minimum supporting headcount. Two eligible 5,000-LLM voters can satisfy the quorum
-and pass an unopposed referendum if everyone else abstains. This applies on both networks.
+The two signatures open the vote. The vote itself has no headcount minimum. One eligible
+voter with 10,000 LLM of voting power can pass an unopposed repeal if everyone else abstains.
+This applies on both networks.
 The Senate requires 51 direct votes when all 100 seats are occupied.
 
 ## Timelocks and treasury
@@ -156,7 +162,8 @@ The Senate requires 51 direct votes when all 100 seats are occupied.
 | Standard office payout pre-route delay | 6 hours |
 | Sensitive payout pre-route delay | 1 day |
 
-Every Finance payout requires two distinct current officers, with appointment-bound approval. An admin must
+Every budget payout requires two distinct current Finance officers, with approval tied to their appointments.
+These limits do not cover a ministry administrator spending the ministry's own balance. A Finance admin must
 propose grants, contribution rewards and capital expenditure. These payouts take at least 3 days
 (1 day at the office plus 2 days in the timelock). Standard payouts take at least 54 hours. Every asset is explicitly allowlisted, and production clerk limits are environment inputs in the asset's
 smallest unit. The following clerk limits apply per payment in the Sepolia demo.
@@ -172,7 +179,7 @@ smallest unit. The following clerk limits apply per payment in the Sepolia demo.
 | --- | ---: | ---: |
 | Borrow asset | [Canonical Ethereum USDC](Production-Assets.md) | Deployed `MockUSDC` |
 | Fixed launch price | 1 LLM = 2 USDC | 1 LLM = 2 USDC |
-| Maximum LTV | 30% | 30% |
+| Maximum loan-to-value ratio (LTV) | 0% (borrowing disabled) | 30% |
 | Liquidation threshold | 40% | 40% |
 | Liquidation bonus | 15% | 15% |
 | Reserve factor | 15% | 15% |
@@ -188,8 +195,13 @@ constructor caps the sum of base rate and both slopes at 20,000 bps (200% nomina
 checks the matching per-second ceiling and RAY scale when reading replacement rate policies. At the ceiling, long accrual periods can still exceed the supported numerical range. Review the
 proposed rates and the economics of the pool before changing them.
 
-The launch oracle does not track the market. Its fixed price can diverge from the price available to liquidators. The initial 30% LTV means approximately 333% collateralization
-at borrowing. The 40% threshold corresponds to 250% collateralization at liquidation. Oracle, interest, and risk
+At zero maximum LTV the pool rejects new borrowing, including additional draws on existing loans.
+Deposits, withdrawals and loan settlement keep their usual rules. A zero per-person debt cap has a
+different meaning. It removes that individual limit, as in the Sepolia demo.
+
+The launch oracle does not track the market. Its fixed price can diverge from the price available to
+liquidators. On the demo, borrowing at 30% LTV requires collateral worth about 333% of the loan.
+The 40% threshold corresponds to 250% collateralization at liquidation. Oracle, interest, and risk
 policies can be replaced by governance. Replacing the state-bearing pool requires a reviewed retirement or
 migration plan. Existing debt and LP shares remain in the old pool. Its limited own-loan settlement rights survive,
 while only the jointly selected current pool may add loans. Changing a pointer does not copy state.
@@ -203,17 +215,19 @@ per-person scaled debt under one global `1e27` borrow index. The rate and reserv
 interval are checkpointed, so later cash donations or policy replacement do not retroactively reprice that interval.
 The citizenship retained-stake floor and originating pool are retained until explicit loan closure after full
 repayment, liquidation or bad-debt absorption, even if a liquidation has already exhausted the lien.
-Protected and retained stake stays outside the recoverable collateral.
+Each draw pledges all stake above the higher of the protected and retained floors. Later deposits
+only count after the borrower calls `pledgeStake` or draws again. Current and retired pools use the
+smaller of the remaining lien and the stake above both floors for health, liquidation and write-offs.
 `absorbBadDebt` rejects only while recoverable collateral can cover the rounded seizure for the smallest asset
-repayment that actually reduces scaled debt. The active pool uses surplus stake. A retired pool also caps collateral at its remaining lien
-when calculating health, liquidation and bad debt.
+repayment that actually reduces scaled debt.
 
 ## Production values supplied at deployment
 
 Obtain independent approval for the following inputs before broadcast.
 
 - Exact LLM and USDC addresses, bytecode and proxy status
-- Four distinct, nonzero office-admin wallets, all different from the deployer
+- Four distinct, nonzero office-admin wallets, all different from the deployer. The Land and
+  Company Registry administrators must use active wallets on the verified genesis roll.
 - For Justice, supply the adopted charter hash, term end, rights mask, duration limit and five rosters
   of eligible genesis person IDs
 - For the legacy profile, supply `CIVIC_REVIEWER_0` through `CIVIC_REVIEWER_4`, five independently controlled
@@ -221,6 +235,7 @@ Obtain independent approval for the following inputs before broadcast.
 - Treasury asset allowlist and per-asset clerk limits
 - At least seven genesis citizens, with enough eligible people to fill all roles under the selected
   profile, and the complete person, wallet, metadata and stake-backing records
-- Senate occupants, seven to nine ranked Congress candidates, President and mandate hash
+- Senate occupants, seven to nine ranked Congress candidates, a President selected from the Senate
+  and a nonzero mandate hash
 - Imported Congress cycle end timestamp
 - Treasury LLM contribution-reward reserve and the first enacted budget envelopes
