@@ -27,7 +27,8 @@ interface IModuleUpgradePlanRegistry is IKernelModule {
         returns (bytes32 planId);
 
     /// @notice Publishes a structurally valid immutable plan, including a preplanned rollback.
-    /// @dev Does not change pointers or approve a vote. Expected pointers are enforced at queue/execution time.
+    /// @dev The timelock may queue an approved return to the current addresses before cutover.
+    ///      Execution always requires every expected incumbent to match.
     function publishPlan(GovernanceTypes.ModuleUpdate[] calldata updates, bytes32 evidenceHash)
         external
         returns (bytes32 planId);

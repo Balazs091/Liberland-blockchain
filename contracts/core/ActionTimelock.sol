@@ -283,8 +283,9 @@ contract ActionTimelock is IActionTimelock {
 
     function _executeAction(GovernanceTypes.ActionRecord storage actionRecord) private {
         if (actionRecord.actionType == GovernanceTypes.ActionType.ModuleBundleUpdate) {
-            GovernanceTypes.ModuleUpdate[] memory updates =
-                _decodeModuleBundlePayload(actionRecord.payload, actionRecord.actionId, actionRecord.targetModule);
+            GovernanceTypes.ModuleUpdate[] memory updates = _decodeModuleBundlePayload(
+                actionRecord.payload, actionRecord.actionId, actionRecord.targetModule, false
+            );
             _kernel.governanceUpdateModules(updates);
             return;
         }
@@ -406,7 +407,7 @@ contract ActionTimelock is IActionTimelock {
     function _validateQueuedAction(GovernanceTypes.ActionRequest calldata request, bytes32 actionId) private view {
         if (request.actionType == GovernanceTypes.ActionType.ModuleBundleUpdate) {
             if (request.origin != GovernanceTypes.ActionOrigin.Referendum) revert InvalidActionPayload(actionId);
-            _decodeModuleBundlePayload(request.payload, actionId, request.targetModule);
+            _decodeModuleBundlePayload(request.payload, actionId, request.targetModule, true);
             return;
         }
         if (request.actionType == GovernanceTypes.ActionType.LegislationRepeal) {
@@ -457,7 +458,7 @@ contract ActionTimelock is IActionTimelock {
     }
 
     /// @dev Only immutable exact plan content is consumed. The context target is this timelock, never a Core update.
-    function _decodeModuleBundlePayload(bytes memory payloadData, bytes32 actionId, bytes32 targetModule)
+    function _decodeModuleBundlePayload(bytes memory payloadData, bytes32 actionId, bytes32 targetModule, bool queueing)
         private
         view
         returns (GovernanceTypes.ModuleUpdate[] memory updates)
@@ -484,11 +485,17 @@ contract ActionTimelock is IActionTimelock {
             revert InvalidActionPayload(actionId);
         }
         ModuleUpgradeRules.validateCount(updates.length);
-        bytes32 previousId;
+        bytes32 previousId = bytes32(0);
+        // A separate vote can queue a return to the entire current set before the new app takes over.
+        // Execution always requires every expected incumbent, even for an early rollback approval.
+        bool reverse = false;
         for (uint256 i; i < updates.length; ++i) {
             GovernanceTypes.ModuleUpdate memory update = updates[i];
+            address current = _kernel.getModule(update.moduleId);
+            if (i == 0) reverse = queueing && current == update.newModuleAddress;
+            if (reverse && current != update.newModuleAddress) revert InvalidActionPayload(actionId);
             ModuleUpgradeRules.validateEntry(
-                update, previousId, _kernel.moduleClass(update.moduleId), _kernel.getModule(update.moduleId), true
+                update, previousId, _kernel.moduleClass(update.moduleId), current, !reverse
             );
             previousId = update.moduleId;
         }

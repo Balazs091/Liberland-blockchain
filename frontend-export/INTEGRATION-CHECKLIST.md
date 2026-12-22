@@ -26,6 +26,9 @@ enabling writes.
   its exact registry and plan ID. Show all expected incumbents, successors, runtime hashes and evidence commitment.
   Publishing the plan grants no execution authority. Bundles always require constitutional thresholds and contain at most
   16 sorted distinct non-Core IDs, excluding Senate and constitutional review.
+- Show an early rollback as queued until all expected replacements are active. Display the
+  separate vote, timelock, vetoes and expiry. Anyone may execute an approved rollback during its
+  window even if the new version is healthy. See [rollback rules](../docs/Recovery-Plan.md#queue-a-rollback-before-activation).
 - Legacy `executeActions` batches retain individually executable members. A bundle has one indivisible action.
   Senate and review exceptions apply only to their own exact replacement. They can still block each other.
   A broken referendum dependency or electorate can stop all replacement voting. See

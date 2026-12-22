@@ -256,6 +256,41 @@ contract ModuleBundleReferendaTest is Test {
         assertEq(uint8(timelock.getActionState(action)), uint8(GovernanceTypes.ActionState.Executed));
     }
 
+    function test_PrequeuedRollbackRestoresVotingWhenTheNewAppFails() public {
+        ReferendumApp replacement = _newApp();
+        bytes32 forwardId = _approveAppChange(address(app), address(replacement));
+        bytes32 rollbackId = _approveAppChange(address(replacement), address(app));
+        uint64 end = referenda.getReferendum(forwardId).endTime;
+        bytes32 forward = _finalize(forwardId, end);
+        bytes32 rollback = _finalize(rollbackId, end);
+
+        vm.warp(timelock.getAction(rollback).earliestExecutionTime);
+        assertFalse(timelock.isActionExecutable(rollback));
+        vm.expectRevert();
+        timelock.executeAction(rollback);
+        timelock.executeAction(forward);
+        assertEq(router.originAuthority(GovernanceTypes.ActionOrigin.Referendum), address(replacement));
+        assertEq(kernel.getModule(KernelModuleIds.REFERENDUM_REGISTRY_AUTHORITY), address(replacement));
+
+        // The replacement stops handling proposals after activation. No further vote can open there.
+        vm.etch(address(replacement), address(oldA).code);
+        ReferendumTypes.ModuleBundleProposal memory proposal = _proposal(_publish(false), "after recovery", 7 days);
+        vm.expectRevert();
+        vm.prank(ALICE);
+        replacement.createCitizenModuleBundleReferendum(proposal);
+        assertTrue(timelock.isActionExecutable(rollback));
+        vm.prank(CAROL);
+        timelock.executeAction(rollback);
+        assertEq(router.originAuthority(GovernanceTypes.ActionOrigin.Referendum), address(app));
+        assertEq(kernel.getModule(KernelModuleIds.REFERENDUM_REGISTRY_AUTHORITY), address(app));
+
+        vm.prank(ALICE);
+        bytes32 id = app.createCitizenModuleBundleReferendum(proposal);
+        _support(id);
+        _execute(_finalize(id, proposal.endTime));
+        _assertPointers(true);
+    }
+
     function test_NormalSenatePendingAndReviewBoundariesStillApplyToPublicBundle() public {
         ReferendumTypes.ModuleBundleProposal memory proposal = _proposal(_publish(false), "negative controls", 7 days);
         vm.prank(ALICE);
@@ -400,6 +435,18 @@ contract ModuleBundleReferendaTest is Test {
         );
         identity.setWalletLink(id, wallet, IdentityTypes.WalletLinkStatus.Active);
         stake.increaseStake(id, amount);
+    }
+
+    function _approveAppChange(address from, address to) private returns (bytes32 id) {
+        GovernanceTypes.ModuleUpdate[] memory updates = new GovernanceTypes.ModuleUpdate[](2);
+        updates[0] = _entry(KernelModuleIds.REFERENDUM_APP, from, to);
+        updates[1] = _entry(KernelModuleIds.REFERENDUM_REGISTRY_AUTHORITY, from, to);
+        _sort(updates);
+        bytes32 planId = plans.publishPlan(updates, keccak256(abi.encode(from, to)));
+        ReferendumTypes.ModuleBundleProposal memory proposal = _proposal(planId, "referendum app and writer", 7 days);
+        vm.prank(ALICE);
+        id = app.createCitizenModuleBundleReferendum(proposal);
+        _support(id);
     }
 
     function _publish(bool inverse) private returns (bytes32) {

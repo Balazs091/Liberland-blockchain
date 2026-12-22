@@ -32,11 +32,29 @@ what its branch can propose. The timelock requires the referendum origin for bun
 repeals. For a single module update it checks the replacement address and code presence, leaving
 proposal authority to the app. Check every replacement origin's allowed actions before approval.
 
+## Protect the next vote
+
+The kernel checks changes to the referendum app, writer, registry, voting policies and their
+identity, stake, electorate and Justice dependencies. It checks the complete result of a bundle
+once. A failed check reverts every pointer change, the electorate rebuild and the timelock's
+execution record. The previously installed contracts keep their authority.
+
+- Replace the referendum app and its registry writer in one bundle. Changing eligibility or the
+  electorate also requires a voting policy that uses the new source.
+- The kernel checks the app's router and registries, policy bindings, ballot configuration and
+  voting schedule. The policy must accept unanimous support for both single and bundled upgrades
+  within the limits of the registered population and total staked Merit.
+- During a rebuild these totals give an upper bound. They cannot establish how many people
+  actually qualify or whether the app can finish a vote. Rehearse a full second vote against
+  the intended roll and [queue a rollback](Recovery-Plan.md#queue-a-rollback-before-activation)
+  before a change that could disrupt voting.
+
 ## Governance can still become unavailable
 
 - `ReferendumApp` is the only public route for a replacement vote. It depends on identity, stake,
-  eligibility, voting and referendum policies, and a certified electorate. A broken dependency can
-  stop the very vote needed to replace it. There is no second upgrade ballot.
+  eligibility, voting and referendum policies, and a certified electorate. A later fault can stop
+  new votes. An approved rollback already in the timelock can still run within its window.
+  There is no second upgrade ballot.
 - Anyone can repair a missed electorate update with `syncPerson` or a batched `rebuild`. Wait one
   block after synchronization. A rebuild cannot repair broken code. Replacing citizen policy itself
   calls the current electorate's rebuild hook.
@@ -96,8 +114,9 @@ Senate app, even if a replacement claims to act for a referendum.
    finalization, quorum, Senate clearance and a working execution path.
 4. Publish one immutable plan for up to 16 distinct, sorted, existing non-Core IDs. Include the
    evidence hash, expected incumbent, replacement address and runtime code hash. Rehearse rollback.
-   Obtain one constitutional-threshold `ModuleBundle` approval. The timelock checks each expected
-   incumbent at queueing and execution. Register new IDs separately. The Senate and constitutional
+   Obtain one constitutional-threshold `ModuleBundle` approval. At queueing the whole plan must
+   start from the current addresses or return to them. Execution always checks every expected
+   incumbent. Register new IDs separately. The Senate and constitutional
    review hooks also require separate replacement actions.
 5. Execute the delayed `ModuleBundleUpdate` once the applicable restrictions clear. All changes
    take effect together or the transaction reverts. Separate actions passed to `executeActions`

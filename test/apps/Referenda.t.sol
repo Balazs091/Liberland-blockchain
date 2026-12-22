@@ -533,15 +533,56 @@ contract ReferendaTest is Test {
         assertTrue(outcome.passed);
     }
 
+    function _pairedUpdates(bytes32 firstId, address first, bytes32 secondId, address second)
+        private
+        view
+        returns (GovernanceTypes.ModuleUpdate[] memory updates)
+    {
+        updates = new GovernanceTypes.ModuleUpdate[](2);
+        updates[firstId < secondId ? 0 : 1] =
+            GovernanceTypes.ModuleUpdate(firstId, kernel.getModule(firstId), first, first.codehash);
+        updates[firstId < secondId ? 1 : 0] =
+            GovernanceTypes.ModuleUpdate(secondId, kernel.getModule(secondId), second, second.codehash);
+    }
+
+    function _citizenUpdates(uint256 minimum) private returns (GovernanceTypes.ModuleUpdate[] memory) {
+        CitizenEligibilityPolicy citizen =
+            new CitizenEligibilityPolicy(address(identityRegistry), address(stakeRegistry), minimum);
+        VotingPowerPolicy voting = new VotingPowerPolicy(
+            address(identityRegistry), address(stakeRegistry), address(citizen), address(electorateRegistry)
+        );
+        return _pairedUpdates(
+            KernelModuleIds.CITIZEN_ELIGIBILITY_POLICY,
+            address(citizen),
+            KernelModuleIds.VOTING_POWER_POLICY,
+            address(voting)
+        );
+    }
+
+    function _raiseCitizenStakeMinimum() private {
+        GovernanceTypes.ModuleUpdate[] memory updates = _citizenUpdates(7_000);
+        vm.prank(address(timelock));
+        kernel.governanceUpdateModules(updates);
+    }
+
+    function test_ImpossibleStakeMinimumRollsBackBothPoliciesAndRebuild() public {
+        GovernanceTypes.ModuleUpdate[] memory updates = _citizenUpdates(10_000);
+        uint64 epoch = electorateRegistry.epoch();
+        vm.expectRevert(ConstitutionKernel.InvalidReferendumConfiguration.selector);
+        vm.prank(address(timelock));
+        kernel.governanceUpdateModules(updates);
+        assertEq(electorateRegistry.epoch(), epoch);
+        assertTrue(electorateRegistry.isReady());
+        assertEq(kernel.getModule(KernelModuleIds.CITIZEN_ELIGIBILITY_POLICY), address(citizenEligibilityPolicy));
+        assertEq(kernel.getModule(KernelModuleIds.VOTING_POWER_POLICY), address(votingPowerPolicy));
+    }
+
     function test_ElectorateCheckpoint_RebuildsAfterCitizenPolicyReplacement() public {
         (uint256 citizenCount, uint256 votingPower) = electorateRegistry.snapshot();
         assertEq(citizenCount, 3);
         assertEq(votingPower, 19_000);
 
-        CitizenEligibilityPolicy replacementPolicy =
-            new CitizenEligibilityPolicy(address(identityRegistry), address(stakeRegistry), 7_000);
-        vm.prank(address(timelock));
-        kernel.governanceUpdateModule(KernelModuleIds.CITIZEN_ELIGIBILITY_POLICY, address(replacementPolicy));
+        _raiseCitizenStakeMinimum();
 
         vm.expectRevert(
             abi.encodeWithSelector(IElectorateRegistry.ElectorateCheckpointIncomplete.selector, 0, 3, uint64(2))
@@ -561,10 +602,7 @@ contract ReferendaTest is Test {
     }
 
     function test_CreateReferendum_RejectsSnapshotBlockInsideIncompleteElectorateRebuild() public {
-        CitizenEligibilityPolicy replacementPolicy =
-            new CitizenEligibilityPolicy(address(identityRegistry), address(stakeRegistry), 7_000);
-        vm.prank(address(timelock));
-        kernel.governanceUpdateModule(KernelModuleIds.CITIZEN_ELIGIBILITY_POLICY, address(replacementPolicy));
+        _raiseCitizenStakeMinimum();
         uint48 incompleteBlock = uint48(block.number);
         vm.roll(block.number + 1);
 
@@ -580,10 +618,7 @@ contract ReferendaTest is Test {
     }
 
     function test_CreateReferendum_WaitsUntilBlockAfterPolicyRebuildCompletion() public {
-        CitizenEligibilityPolicy replacementPolicy =
-            new CitizenEligibilityPolicy(address(identityRegistry), address(stakeRegistry), 7_000);
-        vm.prank(address(timelock));
-        kernel.governanceUpdateModule(KernelModuleIds.CITIZEN_ELIGIBILITY_POLICY, address(replacementPolicy));
+        _raiseCitizenStakeMinimum();
         electorateRegistry.rebuild(0, 10);
 
         uint48 completionBlock = uint48(block.number);
@@ -604,6 +639,10 @@ contract ReferendaTest is Test {
         vm.prank(WALLET_THREE);
         bytes32 referendumId = referendumApp.createCitizenLegislationReferendum(proposal);
         assertEq(referendumRegistry.getReferendum(referendumId).votingPowerSnapshotBlock, completionBlock);
+        assertEq(
+            referendumRegistry.getReferendum(referendumId).votingPowerPolicy,
+            kernel.getModule(KernelModuleIds.VOTING_POWER_POLICY)
+        );
     }
 
     function test_ElectorateReplacement_BlocksMismatchedNewProcessButNotActiveVoting() public {
@@ -613,9 +652,17 @@ contract ReferendaTest is Test {
 
         ElectorateRegistry replacementElectorate =
             new ElectorateRegistry(address(kernel), address(identityRegistry), address(stakeRegistry));
+        vm.expectRevert(ConstitutionKernel.InvalidReferendumConfiguration.selector);
         vm.prank(address(timelock));
         kernel.governanceUpdateModule(KernelModuleIds.ELECTORATE_REGISTRY, address(replacementElectorate));
+        assertEq(kernel.getModule(KernelModuleIds.ELECTORATE_REGISTRY), address(electorateRegistry));
 
+        // Simulate an existing mismatch to exercise the app's own check independently of the kernel.
+        vm.mockCall(
+            address(kernel),
+            abi.encodeCall(kernel.getModule, (KernelModuleIds.ELECTORATE_REGISTRY)),
+            abi.encode(address(replacementElectorate))
+        );
         ReferendumTypes.LegislationProposal memory newProposal =
             _defaultProposal("measure-mismatched-electorate", "proposal-mismatched-electorate", "law-mismatched");
         vm.prank(WALLET_ONE);
@@ -632,6 +679,7 @@ contract ReferendaTest is Test {
         vm.prank(WALLET_ONE);
         referendumApp.castVote(activeReferendumId, ReferendumTypes.VoteOption.For);
         assertEq(referendumRegistry.getVoteReceipt(activeReferendumId, PERSON_ONE_ID).weight, 6_000);
+        vm.clearMockedCalls();
     }
 
     function testReplacementReferendumAppCannotUseAnotherLedgerForExistingReceipts() public {
@@ -645,8 +693,17 @@ contract ReferendaTest is Test {
             address(router),
             address(votingPowerPolicy)
         );
+        GovernanceTypes.ModuleUpdate[] memory updates = _pairedUpdates(
+            KernelModuleIds.REFERENDUM_APP,
+            address(replacement),
+            KernelModuleIds.REFERENDUM_REGISTRY_AUTHORITY,
+            address(replacement)
+        );
+        vm.expectRevert(ConstitutionKernel.InvalidReferendumConfiguration.selector);
         vm.prank(address(timelock));
-        kernel.governanceUpdateModule(KernelModuleIds.REFERENDUM_REGISTRY_AUTHORITY, address(replacement));
+        kernel.governanceUpdateModules(updates);
+        assertEq(kernel.getModule(KernelModuleIds.REFERENDUM_APP), address(referendumApp));
+        assertEq(kernel.getModule(KernelModuleIds.REFERENDUM_REGISTRY_AUTHORITY), address(referendumApp));
         vm.expectRevert(abi.encodeWithSelector(VotingPowerPolicy.InvalidRegistry.selector, address(other)));
         vm.prank(WALLET_ONE);
         replacement.castVote(id, ReferendumTypes.VoteOption.For);
@@ -660,16 +717,22 @@ contract ReferendaTest is Test {
         referendumApp.castVote(referendumId, ReferendumTypes.VoteOption.For);
 
         IdentityRegistry next = new IdentityRegistry(address(kernel));
+        vm.expectRevert(ConstitutionKernel.InvalidReferendumConfiguration.selector);
         vm.prank(address(timelock));
         kernel.governanceUpdateModule(KernelModuleIds.IDENTITY_REGISTRY, address(next));
+        assertEq(kernel.getModule(KernelModuleIds.IDENTITY_REGISTRY), address(identityRegistry));
+        vm.mockCall(
+            address(kernel),
+            abi.encodeCall(kernel.getModule, (KernelModuleIds.IDENTITY_REGISTRY)),
+            abi.encode(address(next))
+        );
         vm.expectRevert(abi.encodeWithSelector(VotingPowerPolicy.InvalidRegistry.selector, address(identityRegistry)));
         vm.prank(WALLET_TWO);
         referendumApp.castVote(referendumId, ReferendumTypes.VoteOption.For);
         assertFalse(referendumRegistry.hasVoted(referendumId, PERSON_TWO_ID));
         assertEq(referendumRegistry.getVoteReceipt(referendumId, PERSON_ONE_ID).weight, 6_000);
 
-        vm.prank(address(timelock));
-        kernel.governanceUpdateModule(KernelModuleIds.IDENTITY_REGISTRY, address(identityRegistry));
+        vm.clearMockedCalls();
         vm.prank(WALLET_TWO);
         referendumApp.castVote(referendumId, ReferendumTypes.VoteOption.For);
         vm.warp(proposal.endTime);
@@ -766,16 +829,6 @@ contract ReferendaTest is Test {
             CONSTITUTIONAL_FOR_VOTER_QUORUM,
             CONSTITUTIONAL_FOR_STAKE_BPS
         );
-        ReferendumApp feeApp = new ReferendumApp(
-            address(identityRegistry),
-            address(legislationRegistry),
-            address(referendumRegistry),
-            address(feePolicy),
-            address(router),
-            address(votingPowerPolicy)
-        );
-        vm.prank(address(timelock));
-        kernel.governanceUpdateModule(KernelModuleIds.REFERENDUM_REGISTRY_AUTHORITY, address(feeApp));
         vm.prank(address(timelock));
         kernel.governanceUpdateModule(KernelModuleIds.REFERENDUM_POLICY, address(feePolicy));
 
@@ -784,9 +837,9 @@ contract ReferendaTest is Test {
 
         llmToken.mint(WALLET_ONE, proposalFee);
         vm.prank(WALLET_ONE);
-        llmToken.approve(address(feeApp), proposalFee);
+        llmToken.approve(address(referendumApp), proposalFee);
         vm.prank(WALLET_ONE);
-        bytes32 referendumId = feeApp.createCitizenLegislationReferendum(proposal);
+        bytes32 referendumId = referendumApp.createCitizenLegislationReferendum(proposal);
 
         assertEq(llmToken.balanceOf(address(treasuryVault)), treasuryBalanceBefore + proposalFee);
         assertEq(llmToken.balanceOf(WALLET_ONE), 0);

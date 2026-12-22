@@ -15,12 +15,12 @@ baseline. Record the affected rule and a way to exercise it.
 | Severity | Reports | Detectors |
 | --- | ---: | --- |
 | High | 4 | `arbitrary-send-erc20` (2), `weak-prng` (1), `incorrect-exp` (1) |
-| Medium | 89 | `unused-return` (34), `incorrect-equality` (23), `uninitialized-local` (13), `divide-before-multiply` (10), `reentrancy-no-eth` (9) |
-| Low | 361 | `calls-loop` (161), `timestamp` (143), `reentrancy-events` (50), `reentrancy-benign` (6), `shadowing-local` (1) |
+| Medium | 86 | `unused-return` (34), `incorrect-equality` (23), `uninitialized-local` (10), `divide-before-multiply` (10), `reentrancy-no-eth` (9) |
+| Low | 365 | `calls-loop` (164), `timestamp` (144), `reentrancy-events` (50), `reentrancy-benign` (6), `shadowing-local` (1) |
 | Informational | 193 | `assembly` (104), `costly-loop` (63), `too-many-digits` (7), `cyclomatic-complexity` (6), `solc-version` (4), `low-level-calls` (4), `naming-convention` (3), `pragma` (1), `unimplemented-functions` (1) |
 | Optimization | 0 | None |
 
-There are 647 reports and 642 distinct fingerprints.
+There are 648 reports and 643 distinct fingerprints.
 
 ## High reports
 
@@ -69,9 +69,13 @@ whole entry index before multiplying by the three-byte stride. Check rounding at
   and Justice rosters contain 3 to 15 people. Review the cost of electorate rebuilds, welfare expiries,
   initial seeding and caller-sized batches on representative inputs. A registry approval covers at
   most 16 records. Senate counting visits at most 100 seats, even after a change of occupants.
+  The timelock reads the kernel for each bundle member. At queueing the whole set must match
+  one direction. At execution every expected address must match.
 - **Time.** Office terms, country nominations, ballots, civic notices, land approvals and membership
   orders each have their own deadline. Check immediately before, at and after it. Country removal
-  must leave open elections intact. A land approval must follow module activation.
+  must leave open elections intact. A land approval must follow module activation. The kernel's
+  referendum configuration check reads the module address from a record that also stores
+  timestamps. The address check itself has no deadline.
 - **Event order.** Identity and Justice events can follow a successful external write. Check that
   failure restores the decision receipt and leaves no apparent completed event. The foundation and
   governed Sepolia controllers use different authorities and callback paths.

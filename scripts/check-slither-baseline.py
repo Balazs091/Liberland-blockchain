@@ -16,8 +16,8 @@ from pathlib import Path
 # See docs/Static-Analysis.md for the detector list and its assumptions.
 EXPECTED_COUNTS = {
     "High": 4,
-    "Medium": 89,
-    "Low": 361,
+    "Medium": 86,
+    "Low": 365,
     "Informational": 193,
     "Optimization": 0,
 }

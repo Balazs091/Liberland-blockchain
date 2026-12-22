@@ -448,6 +448,11 @@
   },
   {
     "type": "error",
+    "name": "InvalidReferendumConfiguration",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "ModuleAddressUnchanged",
     "inputs": [
       {

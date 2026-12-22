@@ -40,11 +40,9 @@ identifies the additional rules needed if those limits are unacceptable.
 4. **Rehearse both directions.** On a disposable fork or synthetic staging deployment, exercise the real voting
    route and timelock, an already-open process, representative users, token failure, state/custody handoff and the
    intended rollback. Include any temporary or irreversible steps. A successful address update is insufficient.
-5. **Prepare the rollback before the risky cutover.** For compatible policy changes, an original-address rollback
-   ballot can be opened while that address is still current. Cast its required votes under its pinned rules and
-   retain it in a legally executable state. Finalize it **after** the cutover when needed, so its queued action
-   captures the actual new incumbent. Finalizing it early can leave a stale target after cutover. This technique
-   depends on a still-functioning authorised finalizer, its writer, pinned rules and all applicable negative powers.
+5. **Prepare the rollback.** If the change could interrupt voting, obtain a separate vote and
+   [queue the reverse bundle](#queue-a-rollback-before-activation) before the switch.
+   An open ballot still depends on a working app and writer to finalize it.
 6. **Review the execution window.** Record voting/adoption ends, queue readiness and expiry, consent deadlines,
    custody handoff timing, and the time needed for public observation and execution. Assign a primary operator and
    an independent observer; permissionless transactions may be submitted by another person if the primary is absent.
@@ -69,6 +67,30 @@ plans whose expected incumbents become current only after the forward cutover.
 Keep the plan registry stable during routine upgrades. Its address is part of each plan's domain, so copying the
 same entries into another registry does not preserve their IDs or authorise already-open ballots/actions. Drain or
 explicitly preserve that registry's pending plans before replacing it, including any pre-opened rollback plan.
+
+### Queue a rollback before activation
+
+1. Publish a second bundle. For each affected ID, name the replacement as the expected incumbent
+   and the current contract as the destination. Include the current contract's runtime hash.
+   At queueing, **every** destination must be the current address. A plan cannot mix directions.
+2. Obtain a separate constitutional-threshold vote for the return. Finalize it through the
+   existing app before the switch. Check both action IDs, approvals, earliest execution times,
+   expiry times and veto status. Leave enough time after the switch to detect and correct a failure.
+3. Before the switch, the reverse action must be queued but unable to execute. After the switch,
+   verify all expected addresses, destination hashes, records and custody. Simulate both a new
+   referendum and the return to the original contracts.
+4. Once all expected addresses match, anyone can execute the approved return during its window
+   under the usual controls. A failure of the replacement app alone cannot prevent that call to
+   the timelock. Confirm the restored pointers and exercise a new vote.
+
+**Approval authorizes a return even if the upgrade works.** The timelock cannot decide whether a
+fault occurred. Keep both versions compatible throughout the window and defer irreversible asset
+or record migrations. Cancellation and expiry end this authority. If neither direction can safely
+handle new writes, postpone the switch.
+
+Single-module proposals still pin the live address at finalization. To authorize a return in advance
+for one eligible ID, use a one-entry bundle. Senate and constitutional review replacements remain
+outside the bundle path.
 
 ### Ballot source changes
 
@@ -133,9 +155,9 @@ to make an eligibility or readiness check pass.
 
 ### When no authorized route remains
 
-If a faulty ReferendumApp or required dependency prevents all suitable proposal/finalisation paths, no suitable
-pre-opened repair exists, or Senate/review powers form a cross-lock, this ordinary runbook cannot authorise an
-override. The same applies when required keys/quorum are unavailable or the immutable core is defective. Preserve
+If voting stops, check for a usable queued return first. If none exists or the Senate and review
+hooks block one another, operators cannot override the result. The same applies when the required
+keys or quorum are unavailable or the permanent core is defective. Preserve
 evidence and claims, identify the exact unavailable authority and use the decision process in
 [Recovery decisions](Recovery-Decisions.md). Announcing an emergency, changing a UI or possessing the deployment key
 does not restore retired bootstrap authority.

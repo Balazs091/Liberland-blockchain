@@ -30,9 +30,10 @@ expiry, membership restrictions and restoration across wallet and Justice app ch
    proposal. Check the same rule for a treaty.
 2. Create a budget that would expire before voting and the longer of the adoption and queue delays
    can finish. Creation must reject it. A valid approval can still leave too little time for a payout.
-3. Rehearse a replacement and a reverse plan. Verify the old pointer, new code hash and voting window.
-   A queued action against a stale target must fail. A pre-opened reverse ballot still needs a working
-   finalizer and the right target at queue time.
+3. Reject an incompatible referendum policy and verify that a second vote can still run. Approve
+   and queue both directions of an app and writer change. The return must fail before the switch.
+   After the switch, simulate an unavailable app, execute the return and complete a new vote.
+   Repeat with a canceled or expired return and verify that it cannot run.
 4. Force one member of a bundle to fail. All its changes must roll back. For separate actions, also
    check every order in which the members can execute independently.
 5. Transfer or vacate a Senate seat before, at and after a vote deadline. Only changes before the deadline

@@ -180,15 +180,15 @@ contract GovernanceTransitionsTest is Test {
         bytes32 repairId = app.createCitizenModuleGovernanceReferendum(repair);
         _vote(repairId, ALICE);
         _vote(repairId, BOB);
-        MockModule broken = new MockModule(keccak256("broken-after-repair-opened"));
-        _execute(_approveModule("break-after-repair-opened", KernelModuleIds.REFERENDUM_POLICY, address(broken)));
-        assertEq(kernel.getModule(KernelModuleIds.REFERENDUM_POLICY), address(broken));
+        ReferendumPolicy replacement = _newPolicy(13_000);
+        _execute(_approveModule("policy-cutover", KernelModuleIds.REFERENDUM_POLICY, address(replacement)));
+        assertEq(kernel.getModule(KernelModuleIds.REFERENDUM_POLICY), address(replacement));
         assertEq(referenda.getReferendum(repairId).referendumPolicy, address(policy));
         vm.warp(repair.endTime);
         app.finalizeReferendum(repairId);
         bytes32 repairAction = referenda.getReferendumResult(repairId).enactmentActionId;
         // The queue records the incumbent at finalization, after the replacement takes effect.
-        assertEq(timelock.getAction(repairAction).targetModuleAddress, address(broken));
+        assertEq(timelock.getAction(repairAction).targetModuleAddress, address(replacement));
         _execute(repairAction);
         assertEq(kernel.getModule(KernelModuleIds.REFERENDUM_POLICY), address(policy));
         ReferendumTypes.LegislationProposal memory newLaw = _law("governance-restored", bytes32(0));
@@ -196,7 +196,7 @@ contract GovernanceTransitionsTest is Test {
         assertTrue(referenda.referendumExists(app.createCitizenLegislationReferendum(newLaw)));
     }
 
-    function testClosedGovernanceVoteCanRestoreItsOwnStakeLedgerAfterCutover() public {
+    function testClosedVoteRemainsUsableWhenAnIncompatibleStakeLedgerIsRejected() public {
         ReferendumTypes.ModuleGovernanceProposal memory rollback =
             _module("reconcile-stake", KernelModuleIds.STAKE_REGISTRY, address(stake));
         vm.prank(ALICE);
@@ -216,16 +216,15 @@ contract GovernanceTransitionsTest is Test {
         assertGe(block.timestamp, rollback.endTime);
         referenda.certifyClosedVoting(id);
         assertTrue(referenda.closedVotingCertified(id));
-        _execute(forward);
-        assertEq(kernel.getModule(KernelModuleIds.STAKE_REGISTRY), address(replacement));
+        vm.warp(timelock.getAction(forward).earliestExecutionTime);
+        vm.expectRevert(ConstitutionKernel.InvalidReferendumConfiguration.selector);
+        timelock.executeAction(forward);
+        assertEq(kernel.getModule(KernelModuleIds.STAKE_REGISTRY), address(stake));
         vm.expectRevert();
         _vote(id, ALICE);
         app.finalizeReferendum(id);
         assertEq(referenda.getReferendum(id).forVotes, votes);
-        bytes32 inverse = referenda.getReferendumResult(id).enactmentActionId;
-        assertEq(timelock.getAction(inverse).targetModuleAddress, address(replacement));
-        _execute(inverse);
-        assertEq(kernel.getModule(KernelModuleIds.STAKE_REGISTRY), address(stake));
+        assertTrue(referenda.getReferendumResult(id).passed);
     }
 
     function test_DedicatedElectionPolicyProposalCanPreauthorizeOriginalAddressRollback() public {
@@ -306,7 +305,7 @@ contract GovernanceTransitionsTest is Test {
         assertTrue(legislation.legislationExists(oldLaw.proposedMeasureId));
     }
 
-    function test_ActualReferendumAppBundleUpgradeContinuesAnExistingRegistryBackedVote() public {
+    function test_SeparateAppAndWriterActionsCannotInterruptAnOpenReferendum() public {
         ReferendumTypes.LegislationProposal memory p = _law("continues-through-app-upgrade", bytes32(0));
         p.endTime = uint64(block.timestamp + 21 days);
         vm.prank(ALICE);
@@ -332,35 +331,48 @@ contract GovernanceTransitionsTest is Test {
         bytes32 appAction = referenda.getReferendumResult(appVote).enactmentActionId;
         bytes32 writerAction = referenda.getReferendumResult(writerVote).enactmentActionId;
         uint64 readyAt = timelock.getAction(writerAction).earliestExecutionTime;
-        // The second approved action completes the change even if the first executes separately.
         vm.warp(readyAt);
+        vm.expectRevert(ConstitutionKernel.InvalidReferendumConfiguration.selector);
         timelock.executeAction(appAction);
-        ReferendumTypes.LegislationProposal memory premature = _law("partial-bundle", bytes32(0));
-        vm.expectRevert();
-        vm.prank(ALICE);
-        replacement.createCitizenLegislationReferendum(premature);
+        vm.expectRevert(ConstitutionKernel.InvalidReferendumConfiguration.selector);
         timelock.executeAction(writerAction);
+        assertEq(kernel.getModule(KernelModuleIds.REFERENDUM_APP), address(app));
+        assertEq(kernel.getModule(KernelModuleIds.REFERENDUM_REGISTRY_AUTHORITY), address(app));
         vm.prank(BOB);
-        replacement.castVote(existingId, ReferendumTypes.VoteOption.Against);
-        vm.warp(p.endTime > block.timestamp ? p.endTime : block.timestamp);
-        replacement.finalizeReferendum(existingId);
+        app.castVote(existingId, ReferendumTypes.VoteOption.Against);
+        vm.warp(p.endTime);
+        app.finalizeReferendum(existingId);
         assertEq(referenda.getReferendum(existingId).forVotes, 12_000);
         assertEq(referenda.getReferendum(existingId).againstVotes, 8_000);
         _execute(referenda.getReferendumResult(existingId).enactmentActionId);
         assertTrue(legislation.legislationExists(p.proposedMeasureId));
     }
 
-    function test_ApprovedBrokenPolicyCanDisableTheOnlyRouteNeededToReplaceIt() public {
+    function test_IncompatiblePolicyRevertsAndTheNextUpgradeStillPasses() public {
         MockModule broken = new MockModule(keccak256("approved-incompatible-policy"));
         bytes32 action = _approveModule("broken-policy", KernelModuleIds.REFERENDUM_POLICY, address(broken));
-        _execute(action);
-        assertEq(kernel.getModule(KernelModuleIds.REFERENDUM_POLICY), address(broken));
-        ReferendumTypes.ModuleGovernanceProposal memory repair =
-            _module("repair", KernelModuleIds.REFERENDUM_POLICY, address(policy));
+        vm.warp(timelock.getAction(action).earliestExecutionTime);
         vm.expectRevert();
-        vm.prank(ALICE);
-        app.createCitizenModuleGovernanceReferendum(repair);
+        timelock.executeAction(action);
+        assertEq(kernel.getModule(KernelModuleIds.REFERENDUM_POLICY), address(policy));
+        assertEq(uint8(timelock.getActionState(action)), uint8(GovernanceTypes.ActionState.Queued));
+        assertFalse(kernel.isAuthorizedModule(address(broken)));
         assertEq(kernel.bootstrapAuthority(), address(0));
+
+        ReferendumPolicy compatible = _newPolicy(13_000);
+        _execute(_approveModule("new-policy", KernelModuleIds.REFERENDUM_POLICY, address(compatible)));
+        assertEq(kernel.getModule(KernelModuleIds.REFERENDUM_POLICY), address(compatible));
+    }
+
+    function test_ValidPolicyInterfaceWithImpossibleHeadcountCannotTakeEffect() public {
+        ReferendumPolicy impossible = new ReferendumPolicy(
+            address(citizen), address(voting), address(this), address(token), 0, 0, 10_000, 10_000, 6_000, 4, 6_500
+        );
+        bytes32 action = _approveModule("four-of-three", KernelModuleIds.REFERENDUM_POLICY, address(impossible));
+        vm.warp(timelock.getAction(action).earliestExecutionTime);
+        vm.expectRevert(ConstitutionKernel.InvalidReferendumConfiguration.selector);
+        timelock.executeAction(action);
+        assertEq(kernel.getModule(KernelModuleIds.REFERENDUM_POLICY), address(policy));
     }
 
     function test_BudgetExpiringBeforeVoteEndsIsRejectedBeforeVoting() public {

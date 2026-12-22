@@ -2,8 +2,16 @@
 pragma solidity 0.9.0;
 
 import {IConstitutionKernel} from "../interfaces/IConstitutionKernel.sol";
+import {ICitizenEligibilityPolicy} from "../interfaces/ICitizenEligibilityPolicy.sol";
 import {IElectorateRegistry} from "../interfaces/IElectorateRegistry.sol";
+import {IIdentityRegistry} from "../interfaces/IIdentityRegistry.sol";
+import {IReferendumApp} from "../interfaces/IReferendumApp.sol";
+import {IReferendumPolicy} from "../interfaces/IReferendumPolicy.sol";
+import {IReferendumRegistry} from "../interfaces/IReferendumRegistry.sol";
+import {IStakeRegistry} from "../interfaces/IStakeRegistry.sol";
+import {IVotingPowerPolicy} from "../interfaces/IVotingPowerPolicy.sol";
 import {GovernanceTypes} from "../types/GovernanceTypes.sol";
+import {ReferendumTypes} from "../types/ReferendumTypes.sol";
 import {KernelModuleIds} from "../libraries/KernelModuleIds.sol";
 import {ModuleUpgradeRules} from "../libraries/ModuleUpgradeRules.sol";
 
@@ -15,6 +23,7 @@ contract ConstitutionKernel is IConstitutionKernel {
     error InvalidBootstrapAuthority(address bootstrapAuthority_);
     error InvalidModuleBatchLength(uint256 moduleIdCount, uint256 moduleAddressCount);
     error InvalidModuleId(bytes32 moduleId);
+    error InvalidReferendumConfiguration();
     error ModuleAddressUnchanged(bytes32 moduleId, address moduleAddress);
     error NotBootstrapAuthority(address caller);
 
@@ -44,7 +53,7 @@ contract ConstitutionKernel is IConstitutionKernel {
     }
 
     /// @inheritdoc IConstitutionKernel
-    function getModule(bytes32 moduleId) external view returns (address moduleAddress) {
+    function getModule(bytes32 moduleId) public view returns (address moduleAddress) {
         GovernanceTypes.ModuleRecord storage moduleRecord = _moduleRecords[moduleId];
         if (moduleRecord.moduleAddress == address(0) || moduleRecord.status != GovernanceTypes.ModuleStatus.Active) {
             revert ModuleNotRegistered(moduleId);
@@ -112,14 +121,16 @@ contract ConstitutionKernel is IConstitutionKernel {
         _requireRepointableModule(moduleId);
 
         _setModule(moduleId, moduleAddress, false);
+        if (_affectsReferenda(moduleId)) _checkReferendumConfiguration();
     }
 
     /// @inheritdoc IConstitutionKernel
     function governanceUpdateModules(GovernanceTypes.ModuleUpdate[] calldata updates) external {
         _requireGovernanceCaller(msg.sender);
         ModuleUpgradeRules.validateCount(updates.length);
-        bytes32 previousId;
-        bool rebuildCitizenPolicy;
+        bytes32 previousId = bytes32(0);
+        bool rebuildCitizenPolicy = false;
+        bool checkReferenda = false;
         // Complete validation before the first write; no callback can observe a partially installed bundle.
         for (uint256 i; i < updates.length; ++i) {
             GovernanceTypes.ModuleUpdate calldata update = updates[i];
@@ -132,11 +143,13 @@ contract ConstitutionKernel is IConstitutionKernel {
             );
             previousId = update.moduleId;
             if (update.moduleId == KernelModuleIds.CITIZEN_ELIGIBILITY_POLICY) rebuildCitizenPolicy = true;
+            if (_affectsReferenda(update.moduleId)) checkReferenda = true;
         }
         for (uint256 i; i < updates.length; ++i) {
             _setModuleRecord(updates[i].moduleId, updates[i].newModuleAddress, false);
         }
         if (rebuildCitizenPolicy) _beginCitizenPolicyRebuild();
+        if (checkReferenda) _checkReferendumConfiguration();
         // A replacement rebuild callback cannot complete an unrelated queued action that changes this result.
         for (uint256 i; i < updates.length; ++i) {
             address actual = _moduleRecords[updates[i].moduleId].moduleAddress;
@@ -159,6 +172,68 @@ contract ConstitutionKernel is IConstitutionKernel {
         }
 
         _setModule(moduleId, moduleAddress, true);
+        if (_affectsReferenda(moduleId)) _checkReferendumConfiguration();
+    }
+
+    function _affectsReferenda(bytes32 id) private pure returns (bool) {
+        return id == KernelModuleIds.REFERENDUM_APP || id == KernelModuleIds.REFERENDUM_REGISTRY_AUTHORITY
+            || id == KernelModuleIds.REFERENDUM_REGISTRY || id == KernelModuleIds.REFERENDUM_POLICY
+            || id == KernelModuleIds.IDENTITY_REGISTRY || id == KernelModuleIds.STAKE_REGISTRY
+            || id == KernelModuleIds.ELECTORATE_REGISTRY || id == KernelModuleIds.VOTING_POWER_POLICY
+            || id == KernelModuleIds.CITIZEN_ELIGIBILITY_POLICY || id == KernelModuleIds.MEMBERSHIP_REGISTRY
+            || id == KernelModuleIds.JUSTICE_APP || id == KernelModuleIds.IDENTITY_WRITER;
+    }
+
+    /// @dev Validate the final configuration once, after all related writes. A policy change can
+    /// start an electorate rebuild, so a fresh voting snapshot need not exist in this transaction.
+    function _checkReferendumConfiguration() private view {
+        // The isolated token and membership profile has no referendum system.
+        if (_moduleRecords[KernelModuleIds.REFERENDUM_REGISTRY].moduleAddress == address(0)) return;
+        IReferendumApp app = IReferendumApp(getModule(KernelModuleIds.REFERENDUM_APP));
+        address registry = getModule(KernelModuleIds.REFERENDUM_REGISTRY);
+        address identity = getModule(KernelModuleIds.IDENTITY_REGISTRY);
+        address stake = getModule(KernelModuleIds.STAKE_REGISTRY);
+        address citizen = getModule(KernelModuleIds.CITIZEN_ELIGIBILITY_POLICY);
+        IVotingPowerPolicy voting = IVotingPowerPolicy(getModule(KernelModuleIds.VOTING_POWER_POLICY));
+        IReferendumPolicy policy = IReferendumPolicy(getModule(KernelModuleIds.REFERENDUM_POLICY));
+        if (
+            address(app) != getModule(KernelModuleIds.REFERENDUM_REGISTRY_AUTHORITY)
+                || app.governanceRouter() != getModule(KernelModuleIds.GOVERNANCE_ROUTER)
+                || app.referendumRegistry() != registry || IReferendumRegistry(registry).kernel() != address(this)
+                || app.identityRegistry() != identity || app.votingPowerPolicy() != address(voting)
+                || app.referendumPolicy() != address(policy)
+        ) revert InvalidReferendumConfiguration();
+        address electorate = getModule(KernelModuleIds.ELECTORATE_REGISTRY);
+        if (
+            IIdentityRegistry(identity).kernel() != address(this) || IStakeRegistry(stake).kernel() != address(this)
+                || IElectorateRegistry(electorate).kernel() != address(this) || voting.identityRegistry() != identity
+                || voting.stakeRegistry() != stake || voting.electorateRegistry() != electorate
+                || voting.citizenEligibilityPolicy() != citizen || policy.citizenEligibilityPolicy() != citizen
+                || policy.votingPowerPolicy() != address(voting) || policy.minimumVotingDuration() == 0
+                || policy.standardAdoptionDelay() > policy.maximumAdoptionDelay()
+        ) revert InvalidReferendumConfiguration();
+        voting.requireBallotConfiguration(address(this), identity);
+
+        // A rebuild can take several transactions. Bound the largest possible electorate without
+        // iterating over citizens or requiring a completed snapshot during activation.
+        uint256 weight = IStakeRegistry(stake).totalActiveStake();
+        uint256 people = IIdentityRegistry(identity).totalIdentityCount();
+        uint256 minimum = ICitizenEligibilityPolicy(citizen).minimumCitizenStake();
+        if (minimum != 0 && weight / minimum < people) people = weight / minimum;
+        _checkUpgradeVote(policy, ReferendumTypes.ReferendumClass.ModuleGovernance, people, weight);
+        _checkUpgradeVote(policy, ReferendumTypes.ReferendumClass.ModuleBundle, people, weight);
+    }
+
+    function _checkUpgradeVote(
+        IReferendumPolicy policy,
+        ReferendumTypes.ReferendumClass kind,
+        uint256 people,
+        uint256 weight
+    ) private view {
+        ReferendumTypes.PolicyOutcome memory outcome = policy.evaluateOutcome(
+            kind, ReferendumTypes.ProposalOrigin.Citizen, weight, 0, people, 0, people, weight, true
+        );
+        if (!outcome.passed) revert InvalidReferendumConfiguration();
     }
 
     function _setModule(bytes32 moduleId, address moduleAddress, bool allowRegistration) private {

@@ -118,7 +118,10 @@ contract has no live administrative or recovery controls.
 - read `actionTimelock.getAction(actionId)` for `earliestExecutionTime`, `expiresAt`, `targetModuleAddress`, and final state
 - use `actionTimelock.isActionExecutable(actionId)` for the execution button. It also detects a stale pinned target
 - a queued action reverts if its target module changes before execution
-- when a reviewed migration has separately approved app and authority-pointer actions, execute them atomically with `actionTimelock.executeActions(actionIds)` after every action reports executable
+- change the referendum app and its registry writer in one `ModuleBundleUpdate`. Separate actions
+  in `executeActions` must each leave a compatible referendum configuration
+- show the vote and expiry for a [preapproved return](../docs/Recovery-Plan.md#queue-a-rollback-before-activation).
+  Check all expected addresses and simulate execution even when the timelock reports readiness
 - for a `State` module replacement, require the migration manifest in the proposal UI. Updating a pointer leaves
   the old records and assets in place
 - hide Senate veto and cancellation controls for exact `SENATE_APP` replacement and constitutional amendments,

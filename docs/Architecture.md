@@ -129,12 +129,16 @@ The core accepts only the action types defined in `GovernanceTypes`.
   pointers before its one optional citizen-policy rebuild callback. Senate/review controls remain. Senate and
   constitutional-review replacements cannot be bundled, preserving their exact self-replacement exceptions
 
-Anyone can publish an immutable plan in `ModuleUpgradePlanRegistry`. Executing the plan requires a vote. Plan IDs bind chain, kernel and registry as well as contents. An action pins its
-original registry; repointing the canonical registry cannot reinterpret an existing plan. Future expected pointers
-allow a rollback ballot to open before cutover, but queueing and execution require the named incumbent then to be
-current. These plans do not migrate storage, custody or pending processes. `ReferendumApp` creates an immutable,
-read-only `ReferendumProposalValidator` helper to keep its runtime below Ethereum's size limit; the helper has no
-writer or governance authority. See [Recovery Plan](Recovery-Plan.md).
+Anyone can publish an immutable plan in `ModuleUpgradePlanRegistry`. Execution requires a vote.
+The plan ID binds the chain, kernel, registry and contents. Each action keeps its original registry.
+A second vote can authorize a [return to the current addresses](Recovery-Plan.md#queue-a-rollback-before-activation)
+before the upgrade takes effect. At execution every expected incumbent must match. Neither plan
+migrates storage, custody or pending processes.
+
+The kernel checks the final [referendum configuration](Upgrade-And-Liveness.md#protect-the-next-vote)
+when voting dependencies change. The app and its registry writer must change together.
+`ReferendumApp` creates a read-only `ReferendumProposalValidator` to keep its runtime below
+Ethereum's size limit. The helper has no writer or governance authority.
 
 The permanent timelock rejects zero or greater-than-`uint32.max` configured durations for every action class and
 its execution window. Schedules use widened arithmetic and reject unrepresentable timestamps. These are technical

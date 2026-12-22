@@ -338,9 +338,10 @@ path. Rehearse a rollback with records as well as addresses.
 
 Check every app that can originate governance actions. The router trusts those apps to limit
 which single-module updates they propose. Test both authorized and rejected actions.
-`ReferendumApp` is the only current path to create a referendum. A defective replacement can
-block its own repair. Rehearse creation, voting, finalization, enactment, vetoes and a second
-upgrade through the proposed app before submitting the first proposal.
+`ReferendumApp` is the only path to create a referendum. Change the app and registry writer
+in one bundle. Rehearse creation, voting, finalization, enactment, vetoes and a second upgrade
+through the proposed app. [Queue a separate approved return](Recovery-Plan.md#queue-a-rollback-before-activation)
+before activation so a later repair need not depend on the replacement app.
 
 Optional Senate/review probes have a 100,000-gas budget and require exact canonical ABI responses. A genuine
 over-budget/reverting/malformed hook is ignored; deliberate caller underfunding reverts rather than bypassing a

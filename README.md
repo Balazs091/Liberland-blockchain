@@ -25,8 +25,9 @@ check who can propose an action and when it can run.
 | [Treasury and lending](docs/Lending-And-Treasury.md) | Two Finance officers authorize budget payouts. A ministry administrator can spend the ministry's own balance directly. Mainnet starts with deposits open and borrowing disabled. |
 | [Land and companies](docs/Land-Cadastre.md) | Both parties sign a land title transfer. Two officials must approve dispute actions. Company records track directors, filings and shares. |
 
-Governance can replace several related modules in one transaction. Replacing a module leaves its
-records, assets and open cases where they are. See [Architecture](docs/Architecture.md) and
+Governance can replace several related modules in one transaction. The kernel rejects incompatible
+voting configurations. A separate vote can [authorize a return to the original contracts](docs/Recovery-Plan.md#queue-a-rollback-before-activation)
+before the switch. Replacing a module leaves its records, assets and open cases where they are. See [Architecture](docs/Architecture.md) and
 [Upgrade and recovery](docs/Upgrade-And-Liveness.md) before planning a change.
 
 ## Build and test

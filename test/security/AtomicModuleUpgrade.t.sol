@@ -236,19 +236,57 @@ contract AtomicModuleUpgradeTest is Test {
         }
     }
 
-    function test_FutureExpectedPointerAllowsAPlanForPreopenedRollback() public {
+    function test_PrequeuedRollbackNeedsEveryFutureIncumbentBeforeExecution() public {
+        GovernanceTypes.ModuleUpdate[] memory entries = new GovernanceTypes.ModuleUpdate[](2);
+        entries[0] = _entry(A, address(nextA), address(oldA));
+        entries[1] = _entry(B, address(nextB), address(oldB));
+        bytes32 id = plans.publishPlan(entries, EVIDENCE);
+        bytes32 rollback = _queue(address(plans), id, GovernanceTypes.ActionOrigin.Referendum);
+        bytes32 first = router.routeAction(_single(A, address(nextA), id));
+        bytes32 second = router.routeAction(_single(B, address(nextB), id));
+        _ready(rollback);
+        timelock.executeAction(first);
+        assertFalse(timelock.isActionExecutable(rollback));
+        vm.expectRevert();
+        timelock.executeAction(rollback);
+        assertEq(kernel.getModule(A), address(nextA));
+        assertEq(kernel.getModule(B), address(oldB));
+        timelock.executeAction(second);
+        assertTrue(timelock.isActionExecutable(rollback));
+        timelock.executeAction(rollback);
+        assertEq(kernel.getModule(A), address(oldA));
+        assertEq(kernel.getModule(B), address(oldB));
+    }
+
+    function test_QueueRejectsMixedDirectionsAndUnrelatedFuturePointers() public {
+        GovernanceTypes.ModuleUpdate[] memory entries = _pair();
+        entries[0] = _entry(A, address(nextA), address(oldA));
+        _expectQueueRejection(entries);
+        entries[1] = _entry(B, address(nextB), address(nextA));
+        _expectQueueRejection(entries);
+        entries[0] = _entry(A, address(oldA), address(nextA));
+        entries[1] = _entry(B, address(nextB), address(oldB));
+        _expectQueueRejection(entries);
+    }
+
+    function test_CanceledAndExpiredRollbacksStayUnavailableAfterCutover() public {
         GovernanceTypes.ModuleUpdate[] memory entries = new GovernanceTypes.ModuleUpdate[](1);
         entries[0] = _entry(A, address(nextA), address(oldA));
         bytes32 id = plans.publishPlan(entries, EVIDENCE);
-        vm.expectRevert();
-        _queue(address(plans), id, GovernanceTypes.ActionOrigin.Referendum);
-        bytes32 cutover = router.routeAction(_single(A, address(nextA), bytes32(uint256(123))));
+        bytes32 canceled = _queue(address(plans), id, GovernanceTypes.ActionOrigin.Referendum);
+        senate.cancel(router, canceled);
+        id = plans.publishPlan(entries, keccak256("separate approval"));
+        bytes32 expiring = _queue(address(plans), id, GovernanceTypes.ActionOrigin.Referendum);
+        bytes32 cutover = router.routeAction(_single(A, address(nextA), id));
         _ready(cutover);
         timelock.executeAction(cutover);
-        bytes32 rollback = _queue(address(plans), id, GovernanceTypes.ActionOrigin.Referendum);
-        _ready(rollback);
-        timelock.executeAction(rollback);
-        assertEq(kernel.getModule(A), address(oldA));
+        assertTrue(timelock.isActionExecutable(expiring));
+        vm.expectRevert();
+        timelock.executeAction(canceled);
+        vm.warp(uint256(timelock.getAction(expiring).expiresAt) + 1);
+        vm.expectRevert();
+        timelock.executeAction(expiring);
+        assertEq(kernel.getModule(A), address(nextA));
     }
 
     function test_BundleHasOneActionAndNoIndividuallyExecutableMembers() public {
@@ -439,6 +477,12 @@ contract AtomicModuleUpgradeTest is Test {
                 }
             }
         }
+    }
+
+    function _expectQueueRejection(GovernanceTypes.ModuleUpdate[] memory entries) private {
+        bytes32 id = plans.publishPlan(entries, EVIDENCE);
+        vm.expectRevert();
+        _queue(address(plans), id, GovernanceTypes.ActionOrigin.Referendum);
     }
 
     function _queue(address registry, bytes32 id, GovernanceTypes.ActionOrigin origin) private returns (bytes32) {

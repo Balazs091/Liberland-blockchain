@@ -34,9 +34,10 @@ before switching writers. Preserve outstanding votes, rights, liabilities and ev
 
 ## What can still block a decision
 
-**Governance dependencies.** A broken referendum app, identity registry, policy or electorate can
-prevent the vote required to replace it. A missed callback can be repaired through synchronization.
-A broken module may require a working replacement route. The kernel, router and timelock are permanent.
+**Governance dependencies.** The kernel rejects incompatible voting configurations. Before changing
+voting dependencies, rehearse a second vote and [queue the approved return](Recovery-Plan.md#queue-a-rollback-before-activation).
+A later fault can still prevent new votes. A missed callback can be repaired through synchronization.
+The kernel, router and timelock are permanent.
 
 **Mutual veto.** The Senate cannot stop its own exact replacement through the exempted controls.
 Constitutional review cannot pause its own exact replacement. Each can still block replacement of the

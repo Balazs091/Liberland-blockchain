@@ -253,8 +253,10 @@ International treaties use the same legislation tier and follow the same rule. O
 
 ## Compatibility and release
 
-There is no second upgrade ballot. Optional hooks have gas and ABI limits. A broken referendum
-dependency or a deadlock between Senate and constitutional review can still prevent an upgrade.
+The kernel checks the configuration needed to hold another vote. A separate referendum can
+[authorize a rollback before activation](Recovery-Plan.md#queue-a-rollback-before-activation).
+There is no emergency ballot. Optional hooks have gas and ABI limits. A later fault outside
+the rollback window or a deadlock between Senate and constitutional review can still prevent an upgrade.
 See [Upgrade and liveness](Upgrade-And-Liveness.md).
 
 Start with a fresh deployment or document how records, assets and open processes will move. Include
